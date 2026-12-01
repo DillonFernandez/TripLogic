@@ -124,7 +124,7 @@ Check the local API at `http://127.0.0.1:8000/health`. For a physical Android de
 
 The December 1, 2026 functional verification recorded **14 implementation batches, 41 work packages and 95 mapped requirements** passing in the approved scope. A debug build ran on a physical Samsung Galaxy A54. The verification combined live provider responses and Firestore readback with separately identified controlled cases.
 
-The approved regression runs recorded **266 backend and 22 Flutter tests passing**. These are historical results. The focused acceptance test files used for those runs were removed in a prior cleanup, so the current checkout cannot reproduce those exact runs as-is. This verification covers the approved implementation scope. Release signing, deployment and production safeguards remain separate.
+After all **23 previously removed regression test files** were restored, fresh automated runs reproduced **266 backend and 22 Flutter passes** in the approved test selection. The physical Samsung Galaxy A54 results above come from the earlier device verification. This verification covers the approved implementation scope. Release signing, deployment and production safeguards remain separate.
 
 ## Scope
 
