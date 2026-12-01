@@ -1,7 +1,13 @@
 from datetime import date
+import math
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
+from app.sri_lanka_boundary import is_supported_coordinate
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth import get_current_user
@@ -37,18 +43,43 @@ app = FastAPI(
 app.include_router(conversation_router)
 
 
+@app.exception_handler(RequestValidationError)
+async def coordinate_validation_error(request, error: RequestValidationError):
+    # Pydantic rejects non-finite coordinates, but FastAPI's default error
+    # response attempts to serialize the rejected infinity/NaN and returns 500.
+    # Keep normal validation handling; make coordinate errors JSON-safe only.
+    coordinate_fields = {"latitude", "longitude", "accuracyMetres", "accuracy_metres"}
+    if not any(coordinate_fields.intersection(item["loc"]) for item in error.errors()):
+        return await request_validation_exception_handler(request, error)
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(
+        error.errors(), custom_encoder={float: lambda value: value if math.isfinite(value) else None},
+    )})
+
+
 class RouteLocation(BaseModel):
     latitude: float = Field(
+        strict=True,
         ge=-90,
         le=90,
         description="Location latitude.",
     )
 
     longitude: float = Field(
+        strict=True,
         ge=-180,
         le=180,
         description="Location longitude.",
     )
+
+
+def _require_supported_coordinates(latitude: float, longitude: float) -> None:
+    if not is_supported_coordinate(latitude, longitude):
+        raise HTTPException(
+            status_code=422,
+            detail="The coordinates could not be verified inside Sri Lanka. "
+            "Choose an unambiguous Sri Lankan location; coastal boundary points "
+            "remain unverified.",
+        )
 
 
 class RouteMatrixRequest(BaseModel):
@@ -154,6 +185,7 @@ async def weather_forecast(
         Depends(get_current_user),
     ],
 ) -> dict[str, Any]:
+    _require_supported_coordinates(latitude, longitude)
     return await get_weather_forecast(
         latitude=latitude,
         longitude=longitude,
@@ -226,6 +258,7 @@ async def search_foursquare_places(
         ),
     ] = "RELEVANCE",
 ) -> dict[str, Any]:
+    _require_supported_coordinates(latitude, longitude)
     normalized_query = query.strip()
 
     places = await search_places(
@@ -256,6 +289,8 @@ async def calculate_route_matrix(
         Depends(get_current_user),
     ],
 ) -> dict[str, Any]:
+    for location in request.locations:
+        _require_supported_coordinates(location.latitude, location.longitude)
     locations = [
         (
             location.latitude,
@@ -281,6 +316,9 @@ async def create_recommendations(
         Depends(get_current_user),
     ],
 ) -> dict[str, Any]:
+    _require_supported_coordinates(request.location.latitude, request.location.longitude)
+    if request.location.country_code is not None and request.location.country_code.upper() != "LK":
+        raise HTTPException(status_code=422, detail="Only Sri Lankan locations are supported.")
     return await generate_recommendations(
         request,
     )

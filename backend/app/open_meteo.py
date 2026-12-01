@@ -3,6 +3,7 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
+from app.sri_lanka_boundary import is_supported_coordinate
 
 OPEN_METEO_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
@@ -101,6 +102,7 @@ async def search_sri_lankan_locations(
             or not math.isfinite(float(longitude))
             or not -90 <= float(latitude) <= 90
             or not -180 <= float(longitude) <= 180
+            or not is_supported_coordinate(latitude, longitude)
         ):
             continue
 

@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 
 from app.config import get_settings
 
-OPENROUTESERVICE_BASE_URL = "https://api.openrouteservice.org"
+OPENROUTESERVICE_BASE_URL = "https://api.heigit.org/openrouteservice"
 
 MAXIMUM_MATRIX_LOCATIONS = 20
 

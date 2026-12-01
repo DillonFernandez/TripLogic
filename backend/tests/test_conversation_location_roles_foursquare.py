@@ -446,7 +446,7 @@ class ConversationLocationRolesFoursquareTests(
         self.assertEqual(locations[0]["admin3"], "Nuwara Eliya Division")
         self.assertEqual(locations[0]["admin4"], "Nuwara Eliya Central")
 
-    def test_verifier_prefers_corroborated_locality_and_preserves_admins(self) -> None:
+    def test_verifier_clarifies_distinct_localities_despite_corroborated_rank(self) -> None:
         resolution = resolve_location_results(
             query="Ella",
             results=[
@@ -493,14 +493,17 @@ class ConversationLocationRolesFoursquareTests(
             ],
         )
 
-        self.assertTrue(resolution.is_verified)
-        self.assertEqual(resolution.location.display_name, "Ella Town, Ella Division, Badulla District")
-        self.assertEqual(resolution.location.latitude, 6.8756)
-        self.assertEqual(resolution.location.longitude, 81.0463)
-        self.assertEqual(resolution.location.admin1, "Uva Province")
-        self.assertEqual(resolution.location.admin2, "Badulla District")
-        self.assertEqual(resolution.location.admin3, "Ella Division")
-        self.assertEqual(resolution.location.admin4, "Ella")
+        self.assertEqual(resolution.status, LocationResolutionStatus.AMBIGUOUS)
+        self.assertIsNone(resolution.location)
+        self.assertEqual(len(resolution.candidate_locations), 3)
+        candidate = resolution.candidate_locations[0]
+        self.assertEqual(candidate.display_name, "Ella Town, Ella Division, Badulla District")
+        self.assertEqual(candidate.latitude, 6.8756)
+        self.assertEqual(candidate.longitude, 81.0463)
+        self.assertEqual(candidate.admin1, "Uva Province")
+        self.assertEqual(candidate.admin2, "Badulla District")
+        self.assertEqual(candidate.admin3, "Ella Division")
+        self.assertEqual(candidate.admin4, "Ella")
 
     def test_exact_name_without_corroboration_remains_ambiguous(self) -> None:
         resolution = resolve_location_results(

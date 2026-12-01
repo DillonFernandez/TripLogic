@@ -13,7 +13,12 @@ from app.conversation_models import (
     TravelRequestGroup,
     TravelRequestKind,
 )
+from app.conversation_itinerary_timing import overall_allowance_seconds
 from app.conversation_preference_rules import (
+    activity_interests,
+    activity_presets,
+    food_cuisine_key,
+    food_exclusion_key,
     provider_preferences,
 )
 from app.foursquare_categories import (
@@ -21,7 +26,6 @@ from app.foursquare_categories import (
     HOTEL_CATEGORY_ID,
     INTENT_CATEGORY_PRESETS,
     RESTAURANT_CATEGORY_ID,
-    resolve_attraction_intent_presets,
     strip_generic_attraction_signals,
 )
 from app.recommendation_models import (
@@ -30,6 +34,8 @@ from app.recommendation_models import (
     RecommendationLocation,
     RecommendationRequest,
 )
+from app.conversation_trip_window import window_problem
+from app.conversation_party import count_problem
 
 SUPPORTED_TRAVEL_MODES = {
     "driving",
@@ -103,10 +109,19 @@ class ConversationRecommendationTask:
 def build_recommendation_tasks(
     context: TravelContext,
 ) -> list[ConversationRecommendationTask]:
+    problem = window_problem(context.model_dump(mode="python"))
+    if problem is not None:
+        raise ConversationRecommendationAdapterError(problem)
     if not context.is_confirmed:
         raise ConversationRecommendationAdapterError(
             "The travel context must be confirmed first."
         )
+    party_problem = count_problem(
+        context.traveller_count,
+        hotel=any(group.kind is TravelRequestKind.HOTEL for group in context.request_groups),
+    )
+    if party_problem is not None:
+        raise ConversationRecommendationAdapterError(party_problem)
 
     route_location = _resolve_route_origin(context)
     route_origin = (
@@ -134,6 +149,7 @@ def build_recommendation_tasks(
 
     if (
         context.traveller_type is None
+        and not context.travel_party_description
         and not simple_route_independent_discovery
     ):
         raise ConversationRecommendationAdapterError("Traveller type is required.")
@@ -153,6 +169,25 @@ def build_recommendation_tasks(
             route_origin=route_origin,
             travel_mode=travel_mode,
         )
+        request.attach_party_context(
+            context.travel_party_description, context.traveller_count, context.traveller_ages,
+        )
+        if group.kind is not TravelRequestKind.HOTEL:
+            endpoint = next(
+                (place.location for place in context.fixed_places
+                 if place.role is FixedTravelPlaceRole.END_POINT and place.confirmed
+                 and place.location.is_route_ready),
+                None,
+            )
+            if endpoint is None and not any(place.role is FixedTravelPlaceRole.END_POINT for place in context.fixed_places):
+                if base := context.verified_booked_base:
+                    endpoint = base.location
+            request.attach_conversation_timing(
+                overall_allowance_seconds(context.daily_start_time, context.daily_end_time,
+                                          context.available_time_description),
+                _build_location(endpoint) if endpoint is not None else None,
+                (*context.preferences, group.query, *group.preferences),
+            )
 
         tasks.append(
             ConversationRecommendationTask(
@@ -239,6 +274,7 @@ def _build_group_request(
             travellers=context.traveller_count,
         )
 
+        request.attach_place_preferences(provider_preferences(group))
         request.attach_provider_filters(provider_filters)
         request.attach_route_origin(route_origin)
         return request
@@ -258,6 +294,7 @@ def _build_group_request(
             food_avoidances=group.food_avoidances,
             meal_intents=group.meal_intents,
         )
+        request.attach_place_preferences(provider_preferences(group))
         request.attach_provider_filters(provider_filters)
         request.attach_route_origin(route_origin)
         return request
@@ -268,6 +305,7 @@ def _build_group_request(
         startTime=start_time,
     )
 
+    request.attach_place_preferences(activity_interests(group))
     request.attach_provider_filters(provider_filters)
     request.attach_route_origin(route_origin)
     return request
@@ -281,6 +319,9 @@ def _resolve_route_origin(
         and context.starting_location.is_route_ready
     ):
         return context.starting_location
+
+    if base := context.verified_booked_base:
+        return base.location
 
     for place in context.fixed_places:
         if (
@@ -417,7 +458,7 @@ def _provider_search_query(
     group_query = group.query
 
     if group.kind is TravelRequestKind.ATTRACTION:
-        if not resolve_attraction_intent_presets(
+        if not activity_presets(
             (group.query, *group.preferences)
         ):
             return None
@@ -460,20 +501,14 @@ def _restaurant_provider_search_query(
 ) -> str | None:
     """Build positive discovery text without turning avoidances into matches."""
 
-    avoidances = {
-        " ".join(value.split()).casefold()
-        for value in group.food_avoidances
-        if value.strip()
-    }
+    avoidances = {food_exclusion_key(value) for value in group.food_avoidances}
 
     def is_avoided(value: str) -> bool:
-        normalized_value = " ".join(value.split()).casefold()
-
+        normalized_value = food_cuisine_key(value)
         return any(
-            normalized_value == avoidance
-            or normalized_value in avoidance
-            or avoidance in normalized_value
+            f" {avoidance} " in f" {normalized_value} "
             for avoidance in avoidances
+            if avoidance
         )
 
     primary_positive_values = [
@@ -501,6 +536,7 @@ def _restaurant_provider_search_query(
     if (
         normalized_group_query in GENERIC_RESTAURANT_QUERIES
         or NEGATIVE_PREFERENCE_PATTERN.search(group_query)
+        or is_avoided(group_query)
     ):
         group_query = ""
 
@@ -542,7 +578,7 @@ def _provider_category_groups(
             ]
         )
 
-    matched_presets = resolve_attraction_intent_presets(
+    matched_presets = activity_presets(
         (group.query, *group.preferences)
     )
 

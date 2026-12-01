@@ -12,8 +12,11 @@ from pydantic import (
     StringConstraints,
     field_validator,
     model_validator,
+    model_serializer,
 )
 from pydantic.alias_generators import to_camel
+from app.sri_lanka_boundary import is_supported_coordinate
+from app.traveller_limits import MAXIMUM_TRIP_TRAVELLERS
 
 Identifier = Annotated[
     str,
@@ -47,6 +50,7 @@ ShortText = Annotated[
 # because one of 20 ORS matrix locations is reserved for the route origin.
 # This is not a Foursquare provider limit.
 MAXIMUM_REQUESTED_RECOMMENDATIONS = 19
+MAXIMUM_REQUEST_GROUPS = 20
 
 LocalTimeText = Annotated[
     str,
@@ -131,12 +135,14 @@ class ConversationNextAction(str, Enum):
 
 
 class ConversationDeviceLocation(CamelModel):
-    latitude: float = Field(ge=-90, le=90)
-    longitude: float = Field(ge=-180, le=180)
+    latitude: float = Field(ge=-90, le=90, strict=True)
+    longitude: float = Field(ge=-180, le=180, strict=True)
     captured_at: AwareDatetime
+    approximate: bool | None = None
     accuracy_metres: float | None = Field(
         default=None,
         ge=0,
+        allow_inf_nan=False,
     )
 
 
@@ -223,6 +229,21 @@ class TravelLocation(CamelModel):
         ge=0,
     )
     verified: bool = False
+    gps_accuracy_metres: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    gps_captured_at: AwareDatetime | None = None
+    gps_approximate: bool | None = None
+    verification_candidates: list[TravelLocation] = Field(default_factory=list, max_length=8)
+
+    @model_serializer(mode="wrap")
+    def serialize_location(self, handler):
+        result = handler(self)
+        # Historical recommendation digests include serialized location facts.
+        # A location without a GPS capture must keep its previous shape.
+        for key in ("gps_accuracy_metres", "gps_captured_at", "gps_approximate"):
+            if getattr(self, key) is None:
+                result.pop(key, None)
+                result.pop(to_camel(key), None)
+        return result
 
     @model_validator(mode="after")
     def validate_coordinate_pair(self) -> TravelLocation:
@@ -246,6 +267,10 @@ class TravelLocation(CamelModel):
     def is_route_ready(self) -> bool:
         return (
             self.verified and self.latitude is not None and self.longitude is not None
+            and not self.verification_candidates
+            and self.country_code in (None, "LK")
+            and (self.gps_approximate is not True or self.gps_accuracy_metres is not None)
+            and is_supported_coordinate(self.latitude, self.longitude, uncertainty_metres=self.gps_accuracy_metres or 0)
         )
 
 
@@ -300,7 +325,6 @@ class TravelRequestGroup(CamelModel):
 
     selected_place_ids: list[Identifier] = Field(
         default_factory=list,
-        max_length=50,
     )
 
     @field_validator(
@@ -435,7 +459,11 @@ class TravelContext(CamelModel):
     traveller_count: int | None = Field(
         default=None,
         ge=1,
-        le=50,
+        le=MAXIMUM_TRIP_TRAVELLERS,
+    )
+
+    traveller_ages: list[Annotated[int, Field(strict=True, ge=0)]] = Field(
+        default_factory=list, max_length=MAXIMUM_TRIP_TRAVELLERS,
     )
 
     travel_modes: list[ShortText] = Field(
@@ -443,9 +471,12 @@ class TravelContext(CamelModel):
         max_length=10,
     )
 
+    unresolved_travel_mode: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
+    awaiting_trip_decision: bool = False
+
     request_groups: list[TravelRequestGroup] = Field(
         default_factory=list,
-        max_length=20,
+        max_length=MAXIMUM_REQUEST_GROUPS,
     )
 
     preferences: list[ShortText] = Field(
@@ -470,7 +501,6 @@ class TravelContext(CamelModel):
 
     selected_place_ids: list[Identifier] = Field(
         default_factory=list,
-        max_length=100,
     )
 
     missing_fields: list[ShortText] = Field(
@@ -545,6 +575,16 @@ class TravelContext(CamelModel):
         return self
 
     @property
+    def booked_planning_base(self) -> FixedTravelPlace | None:
+        return next((place for place in self.fixed_places if place.role is FixedTravelPlaceRole.DAILY_BASE
+                     and place.id.startswith("booked-base-")), None)
+
+    @property
+    def verified_booked_base(self) -> FixedTravelPlace | None:
+        base = self.booked_planning_base
+        return base if base and base.confirmed and base.location.is_route_ready else None
+
+    @property
     def has_route_ready_daily_base(self) -> bool:
         return any(
             place.role is FixedTravelPlaceRole.DAILY_BASE
@@ -596,15 +636,21 @@ class TravelContext(CamelModel):
         return (
             self.requires_complete_itinerary
             or not self.request_groups
+            or any(value is not None for value in (
+                self.trip_start_date, self.trip_end_date, self.daily_start_time,
+                self.daily_end_time, self.available_time_description,
+            ))
         )
 
     @property
     def is_ready_for_confirmation(self) -> bool:
         if self.requires_complete_itinerary:
             location_roles_ready = (
-                self.starting_location is not None
-                and self.starting_location.is_route_ready
-                and self.has_route_ready_final_ending_location
+                (self.starting_location.is_route_ready if self.starting_location is not None
+                 else self.verified_booked_base is not None)
+                and (self.has_route_ready_final_ending_location if any(
+                    place.role is FixedTravelPlaceRole.END_POINT for place in self.fixed_places
+                ) else self.verified_booked_base is not None)
             )
         else:
             location_roles_ready = self.has_route_ready_search_locations
@@ -617,10 +663,19 @@ class TravelContext(CamelModel):
 
         return (
             bool(self.request_groups)
+            and all(
+                location.is_route_ready
+                for location in [
+                    *([self.starting_location] if self.starting_location is not None else []),
+                    *(g.search_location for g in self.request_groups if g.search_location is not None),
+                    *(p.location for p in self.fixed_places),
+                ]
+            )
             and location_roles_ready
             and trip_period_ready
             and not self.missing_fields
             and not self.uncertainties
+            and self.unresolved_travel_mode is None
         )
 
 

@@ -8,6 +8,7 @@ class RecommendationGroup {
     required this.required,
     this.travellerQuery,
     this.requestedCount,
+    this.paged = false,
   });
 
   factory RecommendationGroup.fromJson(Map<String, dynamic> json) {
@@ -30,6 +31,7 @@ class RecommendationGroup {
       travellerQuery: _stringValue(json['travellerQuery']),
       requestedCount: _integerValue(json['requestedCount']),
       required: json['required'] != false,
+      paged: json['paged'] == true,
       result: RecommendationResult.fromJson(resultMap),
     );
   }
@@ -40,6 +42,10 @@ class RecommendationGroup {
   final int? requestedCount;
   final bool required;
   final RecommendationResult result;
+  final bool paged;
+
+  List<PlaceRecommendation> get visibleRecommendations =>
+      paged ? result.topRecommendations : result.allRecommendations;
 
   bool get isValid {
     return requestGroupId.trim().isNotEmpty &&

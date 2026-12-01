@@ -3,14 +3,19 @@ import 'package:trip_logic/models/recommendation_group.dart';
 import 'package:trip_logic/models/travel_context.dart';
 
 class RecommendationGroupView extends StatelessWidget {
-  const RecommendationGroupView({super.key, required this.group});
+  const RecommendationGroupView({
+    super.key,
+    required this.group,
+    this.selectedPlaceIds = const <String>{},
+  });
 
   final RecommendationGroup group;
+  final Set<String> selectedPlaceIds;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final recommendations = group.result.allRecommendations;
+    final recommendations = group.visibleRecommendations;
 
     return Container(
       margin: const EdgeInsets.only(top: 12),
@@ -33,9 +38,9 @@ class RecommendationGroupView extends StatelessWidget {
                   ),
                 ),
               ),
-              if (group.result.count > 0)
+              if (recommendations.isNotEmpty)
                 Text(
-                  '${group.result.count}',
+                  '${recommendations.length}',
                   style: theme.textTheme.labelLarge?.copyWith(
                     color: theme.colorScheme.primary,
                     fontWeight: FontWeight.w700,
@@ -60,7 +65,10 @@ class RecommendationGroupView extends StatelessWidget {
             )
           else
             for (final recommendation in recommendations) ...[
-              _PlaceRecommendationCard(recommendation: recommendation),
+              _PlaceRecommendationCard(
+                recommendation: recommendation,
+                selected: selectedPlaceIds.contains(recommendation.id),
+              ),
               if (recommendation != recommendations.last)
                 const SizedBox(height: 10),
             ],
@@ -71,9 +79,13 @@ class RecommendationGroupView extends StatelessWidget {
 }
 
 class _PlaceRecommendationCard extends StatelessWidget {
-  const _PlaceRecommendationCard({required this.recommendation});
+  const _PlaceRecommendationCard({
+    required this.recommendation,
+    required this.selected,
+  });
 
   final PlaceRecommendation recommendation;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +137,13 @@ class _PlaceRecommendationCard extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                      if (selected)
+                        Text(
+                          'Selected',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
                       if (recommendation.score != null) ...[
                         const SizedBox(height: 3),
                         Text(

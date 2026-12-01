@@ -1,0 +1,17 @@
+Sri Lanka country-boundary data
+
+File: sri_lanka.geojson (unaltered full-resolution GeoJSON)
+geoBoundaries boundary ID: LKA-ADM0-54457186; source year: 2017.
+Source: OpenStreetMap contributors, Wambacher; distributed by geoBoundaries.
+SHA-256: 8f4eb476e3861d778ab1e7fa8f691ff1e16a449e1ca2b762f7d4af1ac7a94875
+Pinned download:
+https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/LKA/ADM0/geoBoundaries-LKA-ADM0.geojson
+Metadata: https://www.geoboundaries.org/api/current/gbOpen/LKA/ADM0/
+License: Open Data Commons Open Database License 1.0 (ODbL).
+https://opendatacommons.org/licenses/odbl/1-0/
+Attribution and source terms: https://www.openstreetmap.org/copyright
+
+The geometry is an operational country-membership check, not a survey or a
+legal border determination. The application conservatively leaves coordinates
+within 100 metres of its mapped boundary unverified, including coastal points.
+No bounding rectangle or nearest-city substitution confers verification.

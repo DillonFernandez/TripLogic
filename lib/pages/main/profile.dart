@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:phone_form_field/phone_form_field.dart';
+import 'package:trip_logic/main.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 
@@ -1021,7 +1022,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
       if (!mounted) return;
 
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      AuthGate.resetNavigation(context);
     } catch (_) {
       if (!mounted) return;
 

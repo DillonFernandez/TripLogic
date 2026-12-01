@@ -11,6 +11,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from app.traveller_limits import MAXIMUM_HOTEL_TRAVELLERS
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 MAXIMUM_RECOMMENDATION_DAYS = 14
@@ -294,6 +295,7 @@ class FoursquareProviderFilter(BaseModel):
 
 
 class RecommendationRequest(BaseModel):
+    _party_context: tuple[str | None, int | None, tuple[int, ...]] | None = PrivateAttr(default=None)
     _provider_filters: tuple[FoursquareProviderFilter, ...] = PrivateAttr(
         default=(),
     )
@@ -301,10 +303,12 @@ class RecommendationRequest(BaseModel):
         default=None,
     )
     _route_origin_attached: bool = PrivateAttr(default=False)
+    _conversation_timing: tuple[int | None, RecommendationLocation | None, tuple[str, ...]] | None = PrivateAttr(default=None)
     _restaurant_cuisine_preferences: tuple[str, ...] = PrivateAttr(default=())
     _restaurant_dietary_requirements: tuple[str, ...] = PrivateAttr(default=())
     _restaurant_food_avoidances: tuple[str, ...] = PrivateAttr(default=())
     _restaurant_meal_intents: tuple[str, ...] = PrivateAttr(default=())
+    _place_preferences: tuple[str, ...] = PrivateAttr(default=())
 
     recommendation_type: RecommendationType = Field(
         alias="recommendationType",
@@ -371,7 +375,7 @@ class RecommendationRequest(BaseModel):
     travellers: int | None = Field(
         default=None,
         ge=1,
-        le=20,
+        le=MAXIMUM_HOTEL_TRAVELLERS,
         description="Optional number of hotel guests for later planning.",
     )
 
@@ -603,6 +607,15 @@ class RecommendationRequest(BaseModel):
         self._route_origin = route_origin
         self._route_origin_attached = True
 
+    @property
+    def conversation_timing(self) -> tuple[int | None, RecommendationLocation | None, tuple[str, ...]] | None:
+        return self._conversation_timing
+
+    def attach_conversation_timing(
+        self, allowance: int | None, endpoint: RecommendationLocation | None, preferences: tuple[str, ...],
+    ) -> None:
+        self._conversation_timing = (allowance, endpoint, preferences)
+
     def attach_restaurant_preferences(
         self,
         *,
@@ -633,6 +646,20 @@ class RecommendationRequest(BaseModel):
     @property
     def restaurant_meal_intents(self) -> tuple[str, ...]:
         return self._restaurant_meal_intents
+
+    def attach_place_preferences(self, preferences: list[str]) -> None:
+        self._place_preferences = tuple(preferences)
+
+    def attach_party_context(self, description: str | None, count: int | None, ages: list[int]) -> None:
+        self._party_context = description, count, tuple(ages)
+
+    @property
+    def party_context(self) -> tuple[str | None, int | None, tuple[int, ...]] | None:
+        return self._party_context
+
+    @property
+    def place_preferences(self) -> tuple[str, ...]:
+        return self._place_preferences
 
     @property
     def stay_duration_days(

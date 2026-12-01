@@ -1,0 +1,105 @@
+"""Evaluate traveller preferences against returned provider categories only."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from app.conversation_preference_rules import activity_presets, food_cuisine_key, food_exclusion_key
+from app.foursquare_categories import INTENT_CATEGORY_PRESETS
+from app.recommendation_models import RecommendationRequest
+
+
+@dataclass(frozen=True)
+class PreferenceEvidence:
+    matched: tuple[str, ...]
+    unverified: tuple[str, ...]
+
+    def explanation(self) -> str:
+        parts = []
+        if self.matched:
+            parts.append(f"Provider category evidence relevant to your preferences: {', '.join(self.matched)}.")
+        if self.unverified:
+            parts.append(
+                f"Could not verify these requested details: {', '.join(self.unverified)}. "
+                "Confirm directly with the venue if they are essential."
+            )
+        return " ".join(parts)
+
+
+def _categories(candidate: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = candidate.get("categories")
+    if not isinstance(raw, list):
+        return []
+    return [
+        category for category in raw
+        if isinstance(category, dict) and isinstance(category.get("name"), str)
+    ]
+
+
+def has_excluded_food_category(request: RecommendationRequest, candidate: dict[str, Any]) -> bool:
+    excluded = {food_exclusion_key(value) for value in request.restaurant_food_avoidances} - {""}
+    return bool(excluded and any(
+        food_cuisine_key(category["name"]) in excluded for category in _categories(candidate)
+    ))
+
+
+def evaluate_preferences(
+    request: RecommendationRequest,
+    candidate: dict[str, Any],
+) -> PreferenceEvidence:
+    matched: list[str] = []
+    unverified: list[str] = []
+    categories = _categories(candidate)
+    if request.recommendation_type == "restaurant":
+        positive = (*request.restaurant_cuisine_preferences, *request.restaurant_meal_intents,
+                    *request.place_preferences)
+        for value in positive:
+            evidence = next(
+                (category["name"] for category in categories
+                 if food_cuisine_key(category["name"]) == food_cuisine_key(value)),
+                None,
+            )
+            if evidence:
+                matched.append(evidence)
+            else:
+                unverified.append(value)
+        # A category label can guide discovery, but never verifies certification,
+        # ingredients, service at a specific meal, or cross-contact safety.
+        dietary = request.restaurant_dietary_requirements
+        for value in dietary:
+            key = food_cuisine_key(value)
+            matched.extend(
+                category["name"] for category in categories
+                if food_cuisine_key(category["name"]) == key
+                or (key in {"vegan", "vegetarian"}
+                    and food_cuisine_key(category["name"]) == "vegan and vegetarian")
+            )
+        unverified.extend(dietary)
+        unverified.extend(f"exclusion of {value}" for value in request.restaurant_food_avoidances)
+    elif request.recommendation_type == "hotel":
+        for value in request.place_preferences:
+            evidence = next(
+                (category["name"] for category in categories
+                 if " ".join(category["name"].casefold().split()) == " ".join(value.casefold().split())),
+                None,
+            )
+            if evidence:
+                matched.append(evidence)
+            else:
+                unverified.append(value)
+    else:
+        for value in request.place_preferences:
+            ids = {
+                category_id
+                for preset in activity_presets((value,))
+                for category_id in INTENT_CATEGORY_PRESETS[preset]
+            }
+            relevant_names = [
+                category["name"] for category in categories if category.get("id") in ids
+            ]
+            matched.extend(relevant_names)
+            # A suitable place category does not establish the availability,
+            # difficulty, or other details of the activity itself.
+            if not any(name.casefold() == value.casefold() for name in relevant_names):
+                unverified.append(value)
+    return PreferenceEvidence(tuple(dict.fromkeys(matched)), tuple(dict.fromkeys(unverified)))

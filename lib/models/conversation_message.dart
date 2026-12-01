@@ -17,6 +17,35 @@ enum ConversationMessageOrigin { client, backend }
 
 enum ConversationMessageDeliveryStatus { pending, delivered, failed }
 
+List<ConversationMessage> mergeConversationMessages(
+  Iterable<ConversationMessage> current,
+  Iterable<ConversationMessage> incoming,
+) {
+  final byId = {for (final message in current) message.id: message};
+  for (final message in incoming) {
+    final existing = byId[message.id];
+    if (existing != null &&
+        existing.deliveryStatus != ConversationMessageDeliveryStatus.pending &&
+        message.deliveryStatus == ConversationMessageDeliveryStatus.pending) {
+      continue;
+    }
+    byId[message.id] = message;
+  }
+  final completedTurns = {
+    for (final message in byId.values)
+      if (message.type != ConversationMessageType.loading &&
+          message.isFromTraveller == false)
+        message.turnId,
+  };
+  return byId.values.where((message) {
+    return message.type != ConversationMessageType.loading ||
+        !completedTurns.contains(message.turnId);
+  }).toList()..sort((a, b) {
+    final sequenceOrder = a.sequence.compareTo(b.sequence);
+    return sequenceOrder != 0 ? sequenceOrder : a.id.compareTo(b.id);
+  });
+}
+
 class ConversationMessage {
   ConversationMessage({
     required this.id,
@@ -97,6 +126,7 @@ class ConversationMessage {
       origin: ConversationMessageOrigin.client,
       text: text.trim(),
       createdAt: createdAt ?? DateTime.now(),
+      deliveryStatus: ConversationMessageDeliveryStatus.pending,
     );
   }
 

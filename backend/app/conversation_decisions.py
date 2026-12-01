@@ -1,0 +1,141 @@
+"""Validate conversational decisions before any context mutation or dispatch."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from app.conversation_extraction_models import (
+    ConversationInterpretation, ConversationInterpretationAction as Action,
+    ExtractedLocationSource, PatchOperation,
+)
+from app.conversation_models import ConversationDeviceLocation, TravelContext
+
+TRIP_DECISION_QUESTION = "Would you like to modify the current trip or start a new trip?"
+MODE_QUESTION = (
+    "Trip Logic supports driving, walking and cycling. "
+    "Which of these would you like to use? I will not substitute a different mode."
+)
+SUPPORTED_MODE_WORDS = re.compile(r"\b(?:driving|drive|car|taxi|walking|walk|on foot|cycling|cycle|bicycle|bike)\b", re.I)
+UNSUPPORTED_MODE_WORDS = re.compile(
+    r"\b(?:bus|buses|train|rail|railway|tuk[ -]?tuk|three[ -]wheeler|motorcycle|motorbike|"
+    r"scooter|boat|ferry|plane|airplane|flight|helicopter|wheelchair|public transport|transit)\b", re.I,
+)
+
+
+def is_mode_advice(text: str) -> bool:
+    return bool("?" in text and re.search(r"\b(?:can|could|should|best|recommend|possible)\b", text, re.I)
+                and not re.search(r"\b(?:i want|i will|i'll|we will|we'll)\b", text, re.I))
+
+
+def unresolved_mode_request(text: str, interpretation: ConversationInterpretation) -> str | None:
+    """Keep unsupported intent even if the model proposed a supported substitute."""
+    normalized = text.casefold()
+    # Capability questions do not change an already supplied mode.
+    if is_mode_advice(text):
+        return None
+    unsupported = UNSUPPORTED_MODE_WORDS.search(text)
+    negated = unsupported and re.search(r"\b(?:not|no|don't|do not|instead of|rather than)\s+(?:a |the )?$", text[:unsupported.start()], re.I)
+    mode_statement = re.search(r"\b(?:travel|travelling|traveling|transport|use|take|by|aboard|ride|wheelchair)\b", text, re.I)
+    if unsupported and not negated and (mode_statement or normalized.strip(' .!?') == unsupported[0].casefold()):
+        return text[:300]
+    if len(SUPPORTED_MODE_WORDS.findall(text)) > 1 and re.search(r"\b(?:or|either|not sure|maybe)\b", text, re.I):
+        return text[:300]
+    if SUPPORTED_MODE_WORDS.search(text) and re.search(r"\b(?:maybe|perhaps|not sure|unsure)\b", text, re.I):
+        return text[:300]
+    if re.search(r"\bbike\b", text, re.I) and not re.search(r"\b(?:bicycle|cycling|pedal)\b", text, re.I):
+        return text[:300]
+    return interpretation.unresolved_travel_mode
+
+
+def trip_decision(text: str, interpretation: ConversationInterpretation) -> str | None:
+    """A vague yes/no cannot answer a two-choice question or erase context."""
+    normalized = " ".join(re.sub(r"[^a-z0-9 ]", " ", text.casefold()).split())
+    new = bool(re.search(r"\b(?:new|another|different|fresh|separate) (?:one|trip|journey|itinerary|plan)\b|\bstart (?:over|afresh)\b", normalized))
+    modify = bool(re.search(r"\b(?:modify|adjust|edit|change|tweak|keep|continue|current|existing|same)\b", normalized))
+    new = new or bool(re.search(r"\b(?:something new|fresh start|begin again|second option|the latter)\b", normalized))
+    modify = modify or bool(re.search(r"\b(?:stick with|first option|the former)\b", normalized))
+    if re.search(r"\b(?:not|dont|do not) (?:a )?(?:new|another|different|fresh)\b", normalized):
+        new = False
+        modify = True
+    if new and not modify:
+        return "new"
+    if modify and not new:
+        return "modify"
+    # Natural replies with concrete corrections are sufficient, including short
+    # answers such as "make the start 9am", but not an ungrounded model reset.
+    if not new and normalized not in {"yes", "no", "maybe", "okay", "ok", "sure", "not sure"} and interpretation.context_patch.model_dump(exclude_none=True):
+        return "modify"
+    return None
+
+
+@dataclass(frozen=True)
+class ActionValidation:
+    explanation: str | None = None
+
+
+def validate_requested_action(
+    interpretation: ConversationInterpretation, context: TravelContext,
+    device_location: ConversationDeviceLocation | None,
+    traveller_message: str | None = None,
+    *,
+    saved_page_request: bool = False,
+    saved_selection_request: bool = False,
+) -> ActionValidation:
+    """Only the existing implemented operations may reach their handlers.
+
+    Place selection/replacement and route-warning overrides remain unavailable;
+    validating a request must not accidentally implement those separate tasks.
+    """
+    action, patch = interpretation.action, interpretation.context_patch
+    if saved_page_request and action is Action.SHOW_MORE and not patch.model_dump(exclude_none=True):
+        return ActionValidation()
+    if saved_selection_request and not patch.model_dump(exclude_none=True):
+        return ActionValidation()
+    unavailable = {
+        Action.SELECT_RECOMMENDATION, Action.REMOVE_RECOMMENDATION,
+        Action.REPLACE_RECOMMENDATION, Action.SHOW_MORE, Action.REJECT_RESULTS,
+        Action.CONTINUE_DESPITE_ROUTE_WARNING,
+    }
+    if action in unavailable or interpretation.recommendation_actions:
+        if interpretation.recommendation_actions:
+            for item in interpretation.recommendation_actions:
+                if item.group is not None and not any(
+                    (item.group.kind is None or group.kind == item.group.kind)
+                    and (item.group.query is None or group.query.casefold() == item.group.query.casefold())
+                    for group in context.request_groups
+                ):
+                    return ActionValidation("That action refers to a recommendation group that is not part of this trip. No action was applied.")
+        label = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", action.value).lower()
+        return ActionValidation(
+            f"The requested {label} operation cannot run in this version of Trip Logic. "
+            "Place selection, result replacement and route-warning overrides "
+            "are not connected. No requested action or associated context change was applied."
+        )
+    if action is Action.UNKNOWN and interpretation.response_intent.value not in {"requestAdvice", "askTravelQuestion", "socialChat"}:
+        return ActionValidation("I could not identify a supported action. What would you like to change or plan? No action was applied.")
+    if (action is Action.START_NEW_TRIP and (context.request_groups or context.booked_planning_base)
+            and not context.awaiting_trip_decision and traveller_message is not None
+            and trip_decision(traveller_message, interpretation) != "new"):
+        return ActionValidation("Do you want to start a new trip or change the current one? Your current trip details have been kept.")
+    if action is Action.USE_CURRENT_LOCATION:
+        patches = [p for p in (patch.starting_location, patch.final_ending_location) if p is not None]
+        if not patches or any(p.source is not ExtractedLocationSource.CURRENT for p in patches) or device_location is None:
+            return ActionValidation("I cannot use the current location without a supplied GPS location and a clear starting or ending location target. No action was applied.")
+    if action is Action.SEARCH_LOCATION:
+        searched = any(p is not None and p.source is ExtractedLocationSource.SEARCHED
+                       for p in (patch.starting_location, patch.final_ending_location))
+        searched = searched or bool(patch.request_groups and any(g.search_location_text for g in patch.request_groups.groups))
+        if not searched:
+            return ActionValidation("Which Sri Lankan location should I verify, and should it be the starting point, ending point or place-search locality? No action was applied.")
+    if action is Action.INCREASE_AVAILABLE_TIME and not any(
+        getattr(patch, field) is not None and getattr(patch, field).operation is not PatchOperation.CLEAR
+        for field in ("available_time_description", "daily_end_time", "trip_end_date")
+    ):
+        return ActionValidation("What new duration or finish time should I use? The available time has not been changed.")
+    if action is Action.INCREASE_AVAILABLE_TIME:
+        for field in ("trip_end_date", "daily_end_time"):
+            proposed = getattr(patch, field)
+            existing = getattr(context, field)
+            if proposed is not None and existing is not None and proposed.value is not None and proposed.value < existing:
+                return ActionValidation("That value does not increase the available time. Which new finish date, finish time or duration should I use? No change was applied.")
+    return ActionValidation()

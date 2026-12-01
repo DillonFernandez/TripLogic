@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/conversation_turn_request.dart';
+import 'package:trip_logic/models/conversation_turn_response.dart';
+import 'package:trip_logic/models/travel_context.dart';
 
 class ConversationStoreException implements Exception {
   const ConversationStoreException(this.message);
@@ -58,6 +60,8 @@ class StoredConversationSummary {
     required this.lastSequence,
     required this.lastMessageText,
     required this.updatedAt,
+    required this.context,
+    required this.nextAction,
   });
 
   final String id;
@@ -67,14 +71,22 @@ class StoredConversationSummary {
   final int lastSequence;
   final String lastMessageText;
   final DateTime updatedAt;
+  final TravelContext context;
+  final ConversationNextAction nextAction;
 
   factory StoredConversationSummary.fromDocument(
-    QueryDocumentSnapshot<Map<String, dynamic>> document,
+    DocumentSnapshot<Map<String, dynamic>> document,
   ) {
-    final data = document.data();
+    final data = document.data() ?? const <String, dynamic>{};
 
     final storedTitle = data['title'];
     final storedLastMessage = data['lastMessageText'];
+    final revision = _readNonNegativeInteger(
+      data['contextRevision'],
+      fieldName: 'contextRevision',
+      fallback: 0,
+    );
+    final rawContext = data['travelContext'];
 
     return StoredConversationSummary(
       id: document.id,
@@ -82,10 +94,14 @@ class StoredConversationSummary {
           ? storedTitle.trim()
           : 'New trip',
       pinned: data['pinned'] == true,
-      contextRevision: _readNonNegativeInteger(
-        data['contextRevision'],
-        fieldName: 'contextRevision',
-        fallback: 0,
+      contextRevision: revision,
+      context: TravelContext.fromJson({
+        if (rawContext is Map) ...Map<String, dynamic>.from(rawContext),
+        'revision': revision,
+      }),
+      nextAction: ConversationNextAction.values.firstWhere(
+        (action) => action.name == data['nextAction'],
+        orElse: () => ConversationNextAction.none,
       ),
       lastSequence: _readInteger(
         data['lastSequence'],
@@ -106,6 +122,42 @@ class ConversationStoreService {
     : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
+
+  String allocateChatId(String uid) => _chatReferences(uid).doc().id;
+
+  Future<void> createGpsDraftChat(
+    String uid,
+    String chatId,
+    String title,
+  ) async {
+    final now = Timestamp.now();
+    await _chatReferences(uid).doc(chatId).set({
+      'uid': uid,
+      'title': title,
+      'pinned': false,
+      'contextRevision': 0,
+      'travelContext': null,
+      'nextAction': 'none',
+      'lastSequence': -1,
+      'lastMessageText': '',
+      'createdAt': now,
+      'updatedAt': now,
+    });
+  }
+
+  CollectionReference<Map<String, dynamic>> _chatReferences(String uid) =>
+      _firestore.collection('users').doc(uid).collection('chats');
+
+  Future<StoredConversationSummary> loadSummary({
+    required String uid,
+    required String chatId,
+  }) async {
+    final snapshot = await _chatReferences(uid).doc(chatId).get();
+    if (!snapshot.exists) {
+      throw const ConversationStoreException('The conversation was not found.');
+    }
+    return StoredConversationSummary.fromDocument(snapshot);
+  }
 
   Stream<List<StoredConversationSummary>> watchChats({required String uid}) {
     final normalizedUid = uid.trim();
@@ -340,6 +392,7 @@ class ConversationStoreService {
     required String uid,
     required String text,
     String? chatId,
+    bool createChat = false,
     String initialTitle = 'New trip',
   }) async {
     final normalizedUid = uid.trim();
@@ -365,18 +418,22 @@ class ConversationStoreService {
       );
     }
 
-    final isNewChat = normalizedChatId == null || normalizedChatId.isEmpty;
+    final isNewChat =
+        createChat || normalizedChatId == null || normalizedChatId.isEmpty;
 
     final chatsReference = _firestore
         .collection('users')
         .doc(normalizedUid)
         .collection('chats');
 
-    final chatReference = isNewChat
+    final chatReference = normalizedChatId == null || normalizedChatId.isEmpty
         ? chatsReference.doc()
         : chatsReference.doc(normalizedChatId);
 
     final messageReference = chatReference.collection('messages').doc();
+    final loadingReference = chatReference
+        .collection('messages')
+        .doc('loading_${messageReference.id}');
 
     final requestId = chatReference.collection('requests').doc().id;
 
@@ -431,7 +488,7 @@ class ConversationStoreService {
           'uid': normalizedUid,
           'lastMessageText': normalizedText,
           'lastMessageAt': firestoreCreatedAt,
-          'lastSequence': travellerSequence,
+          'lastSequence': travellerSequence + 1,
           'lastTurnId': turnId,
           'updatedAt': firestoreCreatedAt,
         };
@@ -461,6 +518,22 @@ class ConversationStoreService {
           'editedAt': null,
           'deliveryStatus': 'pending',
           'data': const <String, dynamic>{},
+          'contextRevision': contextRevision,
+          'requestId': requestId,
+        });
+
+        // Client-authored presentation state. Only the backend writes the
+        // result, structured context or terminal delivery outcome.
+        transaction.set(loadingReference, {
+          'turnId': turnId,
+          'sequence': travellerSequence + 1,
+          'author': 'assistant',
+          'type': 'loading',
+          'origin': 'client',
+          'text': 'Thinking...',
+          'createdAt': firestoreCreatedAt,
+          'deliveryStatus': 'pending',
+          'requestId': requestId,
           'contextRevision': contextRevision,
         });
 

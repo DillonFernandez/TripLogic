@@ -112,6 +112,7 @@ class ExtractedTravelMode(str, Enum):
 class ExtractedLocationSource(str, Enum):
     CURRENT = "current"
     SEARCHED = "searched"
+    VENUE = "venue"
 
 
 class RecommendationActionKind(str, Enum):
@@ -151,8 +152,7 @@ class IntegerFieldPatch(CamelModel):
     operation: ScalarPatchOperation
     value: int | None = Field(
         default=None,
-        ge=1,
-        le=50,
+        strict=True,
     )
 
     @model_validator(mode="after")
@@ -337,7 +337,7 @@ class StartingLocationPatch(CamelModel):
             if self.search_text is not None:
                 raise ValueError("current location cannot include search text")
 
-        if self.source is ExtractedLocationSource.SEARCHED:
+        if self.source in {ExtractedLocationSource.SEARCHED, ExtractedLocationSource.VENUE}:
             if self.search_text is None:
                 raise ValueError("searched locations require search text")
 
@@ -345,6 +345,8 @@ class StartingLocationPatch(CamelModel):
 
 
 class ExtractedRequestGroup(CamelModel):
+    """For replacements, null lists preserve facts and empty lists clear them."""
+
     kind: TravelRequestKind
     query: PatchText
 
@@ -356,31 +358,31 @@ class ExtractedRequestGroup(CamelModel):
         ),
     )
 
-    preferences: list[PatchText] = Field(
-        default_factory=list,
+    preferences: list[PatchText] | None = Field(
+        default=None,
         max_length=30,
     )
 
-    cuisine_preferences: list[PatchText] = Field(
-        default_factory=list,
+    cuisine_preferences: list[PatchText] | None = Field(
+        default=None,
         max_length=30,
         description="Positive restaurant cuisine or food-style preferences.",
     )
 
-    dietary_requirements: list[PatchText] = Field(
-        default_factory=list,
+    dietary_requirements: list[PatchText] | None = Field(
+        default=None,
         max_length=30,
         description="Restaurant dietary requirements kept separate from cuisine.",
     )
 
-    food_avoidances: list[PatchText] = Field(
-        default_factory=list,
+    food_avoidances: list[PatchText] | None = Field(
+        default=None,
         max_length=30,
         description="Restaurant foods or cuisines the traveller wants to avoid.",
     )
 
-    meal_intents: list[PatchText] = Field(
-        default_factory=list,
+    meal_intents: list[PatchText] | None = Field(
+        default=None,
         max_length=30,
         description="Restaurant meal or dining intent such as breakfast or cafe.",
     )
@@ -388,7 +390,6 @@ class ExtractedRequestGroup(CamelModel):
     requested_count: int | None = Field(
         default=None,
         ge=1,
-        le=MAXIMUM_REQUESTED_RECOMMENDATIONS,
         strict=True,
     )
 
@@ -435,7 +436,6 @@ class RequestGroupsPatch(CamelModel):
 
     groups: list[ExtractedRequestGroup] = Field(
         default_factory=list,
-        max_length=20,
     )
 
     targets: list[RequestGroupReference] = Field(
@@ -488,7 +488,7 @@ class ExtractedRecommendationAction(CamelModel):
 
     group: RecommendationGroupReference | None = None
 
-    selection_numbers: list[int] = Field(
+    selection_numbers: list[Annotated[int, Field(ge=1, strict=True)]] = Field(
         default_factory=list,
         max_length=20,
     )
@@ -521,9 +521,9 @@ class ExtractedRecommendationAction(CamelModel):
         }
 
         if self.action in selection_actions:
-            if not self.selection_numbers and not self.place_names:
+            if not self.selection_numbers and not self.place_names and self.group is None:
                 raise ValueError(
-                    "selection actions require selection numbers " "or place names"
+                    "selection actions require numbers, place names, or a group"
                 )
 
         if self.action is RecommendationActionKind.SHOW_MORE:
@@ -543,7 +543,10 @@ class ExtractedRecommendationAction(CamelModel):
 
 class TravelContextPatch(CamelModel):
     starting_location: StartingLocationPatch | None = None
+    booked_hotel_name: Annotated[str, StringConstraints(min_length=2, max_length=150)] | None = None
+    booked_hotel_stay: PatchText | None = None
     final_ending_location: StartingLocationPatch | None = None
+    required_stop_names: list[PatchText] | None = Field(default=None, max_length=5)
 
     trip_start_date: DateFieldPatch | None = None
     trip_end_date: DateFieldPatch | None = None
@@ -554,7 +557,14 @@ class TravelContextPatch(CamelModel):
     available_time_description: TextFieldPatch | None = None
 
     traveller_type: TravellerTypeFieldPatch | None = None
-    travel_party_description: TextFieldPatch | None = None
+    travel_party_description: TextFieldPatch | None = Field(
+        default=None,
+        description=(
+            "Preserve the traveller's supplied party phrase, such as three "
+            "colleagues, even when no travellerType category applies. Null "
+            "means the latest message does not change this description."
+        ),
+    )
     traveller_count: IntegerFieldPatch | None = None
 
     travel_modes: TravelModeListPatch | None = None
@@ -587,6 +597,8 @@ class ConversationInterpretation(CamelModel):
     requires_clarification: bool = False
 
     proposed_next_question: PatchText | None = None
+
+    unresolved_travel_mode: PatchText | None = None
 
     suggested_chat_title: ChatTitleText | None = None
 

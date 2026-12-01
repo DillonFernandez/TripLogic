@@ -48,6 +48,19 @@ class MyApp extends StatelessWidget {
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
+  /// Re-establish the auth-aware root even when a previous route replaced it.
+  /// Removing the old stack also prevents Back from reopening private screens.
+  static void resetNavigation(BuildContext context) {
+    Navigator.of(context).pushAndRemoveUntil<void>(
+      PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => const AuthGate(),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      ),
+      (_) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(

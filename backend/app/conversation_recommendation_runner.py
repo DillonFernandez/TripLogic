@@ -33,6 +33,7 @@ async def generate_conversation_recommendations(
                 task.request,
                 requested_count=task.requested_count,
                 include_internal_route_matrix=(include_internal_route_matrix),
+                explicit_place_name=task.traveller_query,
             )
             for task in tasks
         ]

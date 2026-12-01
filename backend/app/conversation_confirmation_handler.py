@@ -4,11 +4,15 @@ from app.conversation_models import (
     TravelContext,
     TravelContextStage,
 )
+from app.conversation_trip_window import window_problem
 
 
 def confirm_travel_context(
     context: TravelContext,
 ) -> TravelContext:
+    problem = window_problem(context.model_dump(mode="python"))
+    if problem is not None:
+        raise ValueError(problem)
     if context.stage is not TravelContextStage.AWAITING_CONFIRMATION:
         raise ValueError("The travel context is not awaiting confirmation.")
 

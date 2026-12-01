@@ -36,6 +36,18 @@ class TravelLocation {
     this.latitude,
     this.longitude,
     this.providerPlaceId,
+    this.localityName,
+    this.countryCode,
+    this.admin1,
+    this.admin2,
+    this.admin3,
+    this.admin4,
+    this.featureCode,
+    this.population,
+    this.gpsAccuracyMetres,
+    this.gpsCapturedAt,
+    this.gpsApproximate,
+    this.verificationCandidates = const <TravelLocation>[],
     this.verified = false,
   });
 
@@ -53,6 +65,29 @@ class TravelLocation {
       latitude: _doubleValue(json['latitude']),
       longitude: _doubleValue(json['longitude']),
       providerPlaceId: _stringValue(json['providerPlaceId']),
+      localityName: _stringValue(json['localityName']),
+      countryCode: _stringValue(json['countryCode']),
+      admin1: _stringValue(json['admin1']),
+      admin2: _stringValue(json['admin2']),
+      admin3: _stringValue(json['admin3']),
+      admin4: _stringValue(json['admin4']),
+      featureCode: _stringValue(json['featureCode']),
+      population: _integerValue(json['population']),
+      gpsAccuracyMetres: _doubleValue(json['gpsAccuracyMetres']),
+      gpsCapturedAt: DateTime.tryParse(
+        _stringValue(json['gpsCapturedAt']) ?? '',
+      ),
+      gpsApproximate: json['gpsApproximate'] is bool
+          ? json['gpsApproximate'] as bool
+          : null,
+      verificationCandidates: List.unmodifiable(
+        (json['verificationCandidates'] is List
+                ? json['verificationCandidates'] as List
+                : const [])
+            .map(_mapValue)
+            .whereType<Map<String, dynamic>>()
+            .map(TravelLocation.fromJson),
+      ),
       verified: json['verified'] == true,
     );
   }
@@ -62,6 +97,18 @@ class TravelLocation {
   final double? latitude;
   final double? longitude;
   final String? providerPlaceId;
+  final String? localityName;
+  final String? countryCode;
+  final String? admin1;
+  final String? admin2;
+  final String? admin3;
+  final String? admin4;
+  final String? featureCode;
+  final int? population;
+  final double? gpsAccuracyMetres;
+  final DateTime? gpsCapturedAt;
+  final bool? gpsApproximate;
+  final List<TravelLocation> verificationCandidates;
   final bool verified;
 
   bool get hasCoordinates {
@@ -108,6 +155,21 @@ class TravelLocation {
       'latitude': latitude,
       'longitude': longitude,
       'providerPlaceId': providerPlaceId,
+      'localityName': localityName,
+      'countryCode': countryCode,
+      'admin1': admin1,
+      'admin2': admin2,
+      'admin3': admin3,
+      'admin4': admin4,
+      'featureCode': featureCode,
+      'population': population,
+      if (gpsAccuracyMetres != null) 'gpsAccuracyMetres': gpsAccuracyMetres,
+      if (gpsCapturedAt != null)
+        'gpsCapturedAt': gpsCapturedAt!.toUtc().toIso8601String(),
+      if (gpsApproximate != null) 'gpsApproximate': gpsApproximate,
+      'verificationCandidates': verificationCandidates
+          .map((item) => item.toJson())
+          .toList(),
       'verified': verified,
     };
   }
@@ -118,6 +180,15 @@ class TravelLocation {
     Object? latitude = _unset,
     Object? longitude = _unset,
     Object? providerPlaceId = _unset,
+    Object? localityName = _unset,
+    Object? countryCode = _unset,
+    Object? admin1 = _unset,
+    Object? admin2 = _unset,
+    Object? admin3 = _unset,
+    Object? admin4 = _unset,
+    Object? featureCode = _unset,
+    Object? population = _unset,
+    List<TravelLocation>? verificationCandidates,
     bool? verified,
   }) {
     return TravelLocation(
@@ -132,6 +203,27 @@ class TravelLocation {
       providerPlaceId: identical(providerPlaceId, _unset)
           ? this.providerPlaceId
           : providerPlaceId as String?,
+      localityName: identical(localityName, _unset)
+          ? this.localityName
+          : localityName as String?,
+      countryCode: identical(countryCode, _unset)
+          ? this.countryCode
+          : countryCode as String?,
+      admin1: identical(admin1, _unset) ? this.admin1 : admin1 as String?,
+      admin2: identical(admin2, _unset) ? this.admin2 : admin2 as String?,
+      admin3: identical(admin3, _unset) ? this.admin3 : admin3 as String?,
+      admin4: identical(admin4, _unset) ? this.admin4 : admin4 as String?,
+      featureCode: identical(featureCode, _unset)
+          ? this.featureCode
+          : featureCode as String?,
+      population: identical(population, _unset)
+          ? this.population
+          : population as int?,
+      gpsAccuracyMetres: gpsAccuracyMetres,
+      gpsCapturedAt: gpsCapturedAt,
+      gpsApproximate: gpsApproximate,
+      verificationCandidates:
+          verificationCandidates ?? this.verificationCandidates,
       verified: verified ?? this.verified,
     );
   }
@@ -143,10 +235,19 @@ class TravelRequestGroup {
     required this.kind,
     required this.query,
     List<String> preferences = const <String>[],
+    List<String> cuisinePreferences = const <String>[],
+    List<String> dietaryRequirements = const <String>[],
+    List<String> foodAvoidances = const <String>[],
+    List<String> mealIntents = const <String>[],
+    this.searchLocation,
     this.requestedCount,
     this.required = true,
     List<String> selectedPlaceIds = const <String>[],
   }) : preferences = List<String>.unmodifiable(_normalizedStrings(preferences)),
+       cuisinePreferences = List<String>.unmodifiable(cuisinePreferences),
+       dietaryRequirements = List<String>.unmodifiable(dietaryRequirements),
+       foodAvoidances = List<String>.unmodifiable(foodAvoidances),
+       mealIntents = List<String>.unmodifiable(mealIntents),
        selectedPlaceIds = List<String>.unmodifiable(
          _normalizedStrings(selectedPlaceIds),
        );
@@ -159,6 +260,11 @@ class TravelRequestGroup {
           TravelRequestKind.unknown,
       query: _stringValue(json['query']) ?? '',
       preferences: _stringList(json['preferences']),
+      cuisinePreferences: _stringList(json['cuisinePreferences']),
+      dietaryRequirements: _stringList(json['dietaryRequirements']),
+      foodAvoidances: _stringList(json['foodAvoidances']),
+      mealIntents: _stringList(json['mealIntents']),
+      searchLocation: _locationValue(json['searchLocation']),
       requestedCount: _integerValue(json['requestedCount']),
       required: json['required'] != false,
       selectedPlaceIds: _stringList(json['selectedPlaceIds']),
@@ -173,6 +279,11 @@ class TravelRequestGroup {
   final String query;
 
   final List<String> preferences;
+  final List<String> cuisinePreferences;
+  final List<String> dietaryRequirements;
+  final List<String> foodAvoidances;
+  final List<String> mealIntents;
+  final TravelLocation? searchLocation;
 
   /// Null means the traveller did not set a strict number.
   final int? requestedCount;
@@ -198,6 +309,11 @@ class TravelRequestGroup {
       'kind': kind.name,
       'query': query.trim(),
       'preferences': preferences,
+      'cuisinePreferences': cuisinePreferences,
+      'dietaryRequirements': dietaryRequirements,
+      'foodAvoidances': foodAvoidances,
+      'mealIntents': mealIntents,
+      'searchLocation': searchLocation?.toJson(),
       'requestedCount': requestedCount,
       'required': required,
       'selectedPlaceIds': selectedPlaceIds,
@@ -209,6 +325,11 @@ class TravelRequestGroup {
     TravelRequestKind? kind,
     String? query,
     List<String>? preferences,
+    List<String>? cuisinePreferences,
+    List<String>? dietaryRequirements,
+    List<String>? foodAvoidances,
+    List<String>? mealIntents,
+    Object? searchLocation = _unset,
     Object? requestedCount = _unset,
     bool? required,
     List<String>? selectedPlaceIds,
@@ -218,6 +339,13 @@ class TravelRequestGroup {
       kind: kind ?? this.kind,
       query: query ?? this.query,
       preferences: preferences ?? this.preferences,
+      cuisinePreferences: cuisinePreferences ?? this.cuisinePreferences,
+      dietaryRequirements: dietaryRequirements ?? this.dietaryRequirements,
+      foodAvoidances: foodAvoidances ?? this.foodAvoidances,
+      mealIntents: mealIntents ?? this.mealIntents,
+      searchLocation: identical(searchLocation, _unset)
+          ? this.searchLocation
+          : searchLocation as TravelLocation?,
       requestedCount: identical(requestedCount, _unset)
           ? this.requestedCount
           : requestedCount as int?,
@@ -321,6 +449,10 @@ class TravelContext {
     this.travelPartyDescription,
     this.travellerCount,
     this.travellerType,
+    List<int> travellerAges = const <int>[],
+    this.unresolvedTravelMode,
+    this.awaitingTripDecision = false,
+    this.requiresCompleteItinerary = false,
     List<String> travelModes = const <String>[],
     List<TravelRequestGroup> requestGroups = const <TravelRequestGroup>[],
     List<String> preferences = const <String>[],
@@ -333,7 +465,8 @@ class TravelContext {
     this.confirmationSummary,
     this.isConfirmed = false,
     this.allowOverlongRoute = false,
-  }) : travelModes = List<String>.unmodifiable(_normalizedStrings(travelModes)),
+  }) : travellerAges = List<int>.unmodifiable(travellerAges),
+       travelModes = List<String>.unmodifiable(_normalizedStrings(travelModes)),
        requestGroups = List<TravelRequestGroup>.unmodifiable(
          _uniqueRequestGroups(requestGroups),
        ),
@@ -414,12 +547,19 @@ class TravelContext {
       availableTimeDescription: _stringValue(json['availableTimeDescription']),
       travelPartyDescription: _stringValue(json['travelPartyDescription']),
       travellerCount: _integerValue(json['travellerCount']),
-      travellerType:
-          _enumByName(
-            TravellerType.values,
-            _stringValue(json['travellerType']),
-          ) ??
-          TravellerType.unknown,
+      travellerType: _enumByName(
+        TravellerType.values,
+        _stringValue(json['travellerType']),
+      ),
+      travellerAges: json['travellerAges'] is List
+          ? (json['travellerAges'] as List)
+                .map(_integerValue)
+                .whereType<int>()
+                .toList()
+          : const <int>[],
+      unresolvedTravelMode: _stringValue(json['unresolvedTravelMode']),
+      awaitingTripDecision: json['awaitingTripDecision'] == true,
+      requiresCompleteItinerary: json['requiresCompleteItinerary'] == true,
       travelModes: _stringList(json['travelModes']),
       requestGroups: requestGroups,
       preferences: _stringList(json['preferences']),
@@ -459,6 +599,10 @@ class TravelContext {
   final String? travelPartyDescription;
   final int? travellerCount;
   final TravellerType? travellerType;
+  final List<int> travellerAges;
+  final String? unresolvedTravelMode;
+  final bool awaitingTripDecision;
+  final bool requiresCompleteItinerary;
 
   /// Natural transport descriptions are preserved so the backend can map
   /// them to supported route profiles for each segment.
@@ -579,6 +723,10 @@ class TravelContext {
       'travelPartyDescription': travelPartyDescription,
       'travellerCount': travellerCount,
       'travellerType': travellerType?.name,
+      'travellerAges': travellerAges,
+      'unresolvedTravelMode': unresolvedTravelMode,
+      'awaitingTripDecision': awaitingTripDecision,
+      'requiresCompleteItinerary': requiresCompleteItinerary,
       'travelModes': travelModes,
       'requestGroups': requestGroups.map((group) => group.toJson()).toList(),
       'preferences': preferences,
@@ -607,6 +755,10 @@ class TravelContext {
     Object? travelPartyDescription = _unset,
     Object? travellerCount = _unset,
     Object? travellerType = _unset,
+    List<int>? travellerAges,
+    Object? unresolvedTravelMode = _unset,
+    bool? awaitingTripDecision,
+    bool? requiresCompleteItinerary,
     List<String>? travelModes,
     List<TravelRequestGroup>? requestGroups,
     List<String>? preferences,
@@ -651,6 +803,13 @@ class TravelContext {
       travellerType: identical(travellerType, _unset)
           ? this.travellerType
           : travellerType as TravellerType?,
+      travellerAges: travellerAges ?? this.travellerAges,
+      unresolvedTravelMode: identical(unresolvedTravelMode, _unset)
+          ? this.unresolvedTravelMode
+          : unresolvedTravelMode as String?,
+      awaitingTripDecision: awaitingTripDecision ?? this.awaitingTripDecision,
+      requiresCompleteItinerary:
+          requiresCompleteItinerary ?? this.requiresCompleteItinerary,
       travelModes: travelModes ?? this.travelModes,
       requestGroups: requestGroups ?? this.requestGroups,
       preferences: preferences ?? this.preferences,
@@ -667,6 +826,11 @@ class TravelContext {
       allowOverlongRoute: allowOverlongRoute ?? this.allowOverlongRoute,
     );
   }
+}
+
+TravelLocation? _locationValue(dynamic value) {
+  final map = _mapValue(value);
+  return map == null ? null : TravelLocation.fromJson(map);
 }
 
 List<TravelRequestGroup> _uniqueRequestGroups(List<TravelRequestGroup> groups) {

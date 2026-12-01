@@ -1,0 +1,86 @@
+"""Shared single-day visit estimates and reserved schedule allowances."""
+from dataclasses import dataclass
+from datetime import time
+from math import ceil, isfinite
+import re
+
+from app.conversation_time_parser import parse_duration_seconds
+
+_VISIT_TIMING = re.compile(
+    r"\b(?:visit|stop|spend|stay|each)\b.*\b(?:minutes?|hours?|seconds?|mins?|hrs?)\b"
+    r"|\b(?:minutes?|hours?|seconds?|mins?|hrs?)\b.*\b(?:visit|stop|spend|stay|each)\b",
+    re.I,
+)
+_QUICK_VISIT = re.compile(r"\b(?:quick|brief|short) (?:visit|stop)|\bphoto stop\b", re.I)
+
+
+def is_visit_timing_preference(preference: str) -> bool:
+    return bool(_VISIT_TIMING.search(preference) or _QUICK_VISIT.fullmatch(preference.strip()))
+
+
+def _explicit_duration(preference: str) -> int | None:
+    return parse_duration_seconds(
+        re.sub(r"(?<=\w)-(?=(?:minutes?|hours?|seconds?)\b)", " ", preference, flags=re.I)
+    )
+
+
+def visit_timing_is_ambiguous(preferences: list[str]) -> bool:
+    durations = {_explicit_duration(value) for value in preferences if _VISIT_TIMING.search(value)}
+    return None in durations or len(durations) > 1
+
+
+def overall_allowance_seconds(start: str | None, end: str | None, description: str | None) -> int | None:
+    if start is not None and end is not None:
+        first, last = time.fromisoformat(start), time.fromisoformat(end)
+        seconds = ((last.hour - first.hour) * 3600 + (last.minute - first.minute) * 60
+                   + last.second - first.second)
+        return seconds if seconds > 0 else None
+    return parse_duration_seconds(description)
+
+
+@dataclass(frozen=True)
+class VisitDuration:
+    minimum: int
+    target: int
+    supplied: bool = False
+
+
+def visit_duration(kind: str, preferences: list[str] | tuple[str, ...], categories: list[str]) -> VisitDuration:
+    supplied = {
+        duration for preference in preferences
+        if _VISIT_TIMING.search(preference)
+        if (duration := _explicit_duration(preference)) is not None
+    }
+    if len(supplied) == 1:
+        duration = supplied.pop()
+        return VisitDuration(duration, duration, supplied=True)
+    signals = " ".join([*preferences, *categories]).casefold()
+    if _QUICK_VISIT.search(signals):
+        return VisitDuration(15 * 60, 30 * 60)
+    if re.search(r"\b(?:hike|hiking|trek|trekking|nature trail)\b", signals):
+        return VisitDuration(60 * 60, 120 * 60)
+    if re.search(r"\b(?:temples?|shrines?|viewpoints?)\b", signals):
+        return VisitDuration(30 * 60, 45 * 60)
+    return VisitDuration(30 * 60, (60 if kind == "restaurant" else 75) * 60)
+
+
+def leg_buffer_seconds(travel_seconds: float) -> int:
+    """Reserve five minutes for short legs and ten for legs of half an hour or longer."""
+    return (10 if travel_seconds >= 30 * 60 else 5) * 60
+
+
+STOP_BUFFER_SECONDS = 5 * 60
+
+
+def matrix_value(matrix: list, source: int, destination: int) -> float | None:
+    if source >= len(matrix) or not isinstance(matrix[source], list) or destination >= len(matrix[source]):
+        return None
+    value = matrix[source][destination]
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+        return None
+    return value
+
+
+def scheduled_travel_seconds(raw_seconds: float) -> int:
+    """Round up to whole seconds so displayed timestamps and totals agree."""
+    return ceil(raw_seconds)

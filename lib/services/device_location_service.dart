@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 enum LocationFailureReason {
@@ -8,6 +10,7 @@ enum LocationFailureReason {
   permissionDeniedForever,
   timeout,
   unavailable,
+  approximateUnavailable,
 }
 
 class LocationServiceException implements Exception {
@@ -17,7 +20,8 @@ class LocationServiceException implements Exception {
   final LocationFailureReason reason;
 
   bool get canOpenAppSettings {
-    return reason == LocationFailureReason.permissionDeniedForever;
+    return reason == LocationFailureReason.permissionDeniedForever ||
+        reason == LocationFailureReason.approximateUnavailable;
   }
 
   bool get canOpenLocationSettings {
@@ -34,12 +38,14 @@ class DeviceLocationResult {
     required this.longitude,
     required this.accuracyMeters,
     required this.timestamp,
+    required this.approximate,
   });
 
   final double latitude;
   final double longitude;
   final double accuracyMeters;
   final DateTime timestamp;
+  final bool approximate;
 
   bool get isValid {
     return latitude.isFinite &&
@@ -47,7 +53,9 @@ class DeviceLocationResult {
         latitude <= 90 &&
         longitude.isFinite &&
         longitude >= -180 &&
-        longitude <= 180;
+        longitude <= 180 &&
+        accuracyMeters.isFinite &&
+        accuracyMeters >= 0;
   }
 }
 
@@ -55,10 +63,22 @@ class DeviceLocationService {
   const DeviceLocationService();
 
   static const Duration _locationTimeout = Duration(seconds: 20);
+  static const _androidLocation = MethodChannel('trip_logic/device_location');
 
-  Future<DeviceLocationResult> getCurrentLocation() async {
+  Future<bool> _locationEnabled() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      // Use the Android master switch rather than fused provider availability.
+      return await _androidLocation.invokeMethod<bool>('isLocationEnabled') ??
+          false;
+    }
+    return Geolocator.isLocationServiceEnabled();
+  }
+
+  Future<DeviceLocationResult> getCurrentLocation({
+    bool requestPermission = true,
+  }) async {
     try {
-      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      final serviceEnabled = await _locationEnabled();
 
       if (!serviceEnabled) {
         throw const LocationServiceException(
@@ -70,7 +90,7 @@ class DeviceLocationService {
 
       var permission = await Geolocator.checkPermission();
 
-      if (permission == LocationPermission.denied) {
+      if (permission == LocationPermission.denied && requestPermission) {
         permission = await Geolocator.requestPermission();
       }
 
@@ -99,26 +119,63 @@ class DeviceLocationService {
         );
       }
 
+      final authorization = await Geolocator.getLocationAccuracy();
+      final requestedAt = DateTime.now().toUtc();
+      final approximate = authorization != LocationAccuracyStatus.precise;
       final locationSettings = LocationSettings(
         accuracy: LocationAccuracy.high,
         timeLimit: _locationTimeout,
       );
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: locationSettings,
-      );
+      final Position position;
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          approximate) {
+        // Android can emit a cached coarse fix first. Keep the same acquisition
+        // deadline while waiting for a newly captured update, then unsubscribe.
+        try {
+          position =
+              await Geolocator.getPositionStream(
+                    locationSettings: AndroidSettings(
+                      accuracy: LocationAccuracy.low,
+                      maxUpdateAge: Duration.zero,
+                    ),
+                  )
+                  .where(
+                    (fix) =>
+                        fix.timestamp.millisecondsSinceEpoch >=
+                        requestedAt.millisecondsSinceEpoch,
+                  )
+                  .timeout(_locationTimeout)
+                  .first;
+        } on TimeoutException {
+          throw const LocationServiceException(
+            'The device did not provide a fresh approximate location fix.',
+            reason: LocationFailureReason.approximateUnavailable,
+          );
+        }
+      } else {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: locationSettings,
+        );
+      }
 
       final result = DeviceLocationResult(
         latitude: position.latitude,
         longitude: position.longitude,
         accuracyMeters: position.accuracy,
         timestamp: position.timestamp,
+        approximate: approximate,
       );
 
-      if (!result.isValid) {
-        throw const LocationServiceException(
-          'The device returned invalid location coordinates.',
-          reason: LocationFailureReason.unavailable,
+      if (!result.isValid ||
+          result.timestamp.millisecondsSinceEpoch <
+              requestedAt.millisecondsSinceEpoch) {
+        throw LocationServiceException(
+          'The device did not provide a fresh, valid location fix.',
+          reason: result.approximate
+              ? LocationFailureReason.approximateUnavailable
+              : LocationFailureReason.unavailable,
         );
       }
 

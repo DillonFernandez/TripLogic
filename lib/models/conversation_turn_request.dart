@@ -6,6 +6,7 @@ class ConversationDeviceLocation {
     required this.longitude,
     required this.capturedAt,
     this.accuracyMetres,
+    this.approximate,
   });
 
   factory ConversationDeviceLocation.fromJson(Map<String, dynamic> json) {
@@ -25,12 +26,14 @@ class ConversationDeviceLocation {
       longitude: longitude,
       capturedAt: capturedAt,
       accuracyMetres: accuracyMetres,
+      approximate: json['approximate'] as bool?,
     );
   }
 
   final double latitude;
   final double longitude;
   final double? accuracyMetres;
+  final bool? approximate;
   final DateTime capturedAt;
 
   bool get isValid {
@@ -50,6 +53,7 @@ class ConversationDeviceLocation {
       'longitude': longitude,
       'accuracyMetres': accuracyMetres,
       'capturedAt': capturedAt.toUtc().toIso8601String(),
+      if (approximate != null) 'approximate': approximate,
     };
   }
 }

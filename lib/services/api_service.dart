@@ -196,6 +196,12 @@ class ApiService {
       );
     }
 
+    if (response.requestId != request.requestId) {
+      throw const ApiException(
+        'The conversation response used an unexpected request ID.',
+      );
+    }
+
     if (response.chatId != request.chatId) {
       throw const ApiException(
         'The conversation response used an unexpected chat ID.',

@@ -3,7 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:trip_logic/pages/main/home.dart';
+import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/start/login.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
@@ -112,10 +112,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
       _isLoading.value = false;
       _showVerificationMessage(verificationSent, email);
-      Navigator.of(context).pushAndRemoveUntil(
-        _noTransitionRoute(const HomePage()),
-        (route) => false,
-      );
+      AuthGate.resetNavigation(context);
     } catch (error) {
       if (!mounted) return;
 

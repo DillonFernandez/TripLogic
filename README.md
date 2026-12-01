@@ -23,204 +23,101 @@
 
 ## Overview
 
-Trip Logic is an Android Flutter application and FastAPI service for conversational travel discovery in Sri Lanka. A traveller can describe one or more hotel, restaurant, or attraction searches, refine the details over multiple messages, confirm the resulting travel context, and receive ranked live place results. Complete requests can also produce a timed, route-aware single-day itinerary.
+Trip Logic is an Android application for conversational travel discovery and single-day planning in Sri Lanka. Travellers describe a trip, refine it over multiple messages, confirm the resulting plan, and receive grouped place recommendations. They can select stops and build a timed route within an available travel window.
 
-OpenAI converts natural language into a validated interpretation schema. It does not invent places or directly mutate trusted state: deterministic backend code applies patches, decides which details are missing, verifies localities, controls confirmation, calls travel providers, ranks candidates, builds itineraries, and commits the result to Firestore.
+This academic FYP checkpoint covers the approved Group A/B implementation. The remaining requirements and release hardening are separate work.
 
 ## Implemented Features
 
-- Multi-turn extraction and correction of dates, times, locations, party details, transport modes, result counts, accessibility needs, and preferences.
-- Independent request groups for attractions, hotels, and restaurants, including separate search localities and requested counts.
-- Restaurant-specific cuisine, dietary, avoidance, and meal-intent handling; attraction intent-to-category presets.
-- Sri Lankan locality verification and ambiguity prompts using Open-Meteo geocoding.
-- Foursquare place discovery with trusted category filters, radius/locality checks, deduplication, retry handling, and optional rating/hours fallback.
-- Explainable ranking using category match, provider position, route cost, forecast suitability, and traveller-type fit.
-- Route distance/duration enrichment through OpenRouteService and forecast enrichment through Open-Meteo when the required context exists.
-- Timed single-day attraction/restaurant itineraries with feasible stop selection, travel legs, visit durations, spare time, and return to the route origin.
-- Firebase email/password registration, login, reset, profile storage, user-owned chat history, chat search/rename/pin/delete, and light/dark/system themes.
+- **Trip interpretation.** Context-aware questions and targeted corrections preserve unrelated facts across messages. Date validation uses Sri Lankan local time and the supported 14-day window.
+- **Location and GPS.** Sri Lankan boundary checks, clarification of ambiguous matches, verification of venues and landmarks, and traveller-initiated Android location with permission and settings recovery.
+- **Discovery and preferences.** Independent attraction, restaurant and hotel groups support food, accommodation, activity and traveller preferences. Ranking explanations distinguish known provider evidence from attributes that could not be verified.
+- **Recommendations and selections.** Each group initially shows up to three ranked results. Travellers can request more results, select places by name or position, and add, remove, replace or retain selections.
+- **Single-day routing.** Selected and required stops, verified start and end points, visit durations, buffers and route travel contribute to the schedule. Inline warnings explain time overruns and support traveller-directed corrections.
+- **Forecasts and hotel bases.** Forecasts cover available dates in the confirmed trip period and inform existing single-day scheduling. Verified, externally booked accommodation can serve as a planning base with associated stay details.
+- **Accounts and saved chats.** Firebase email/password registration, login, logout and password recovery. Saved chats support search by stable conversation identity, reload of structured context, and restoration of recommendation cards, routes, itineraries, warnings and request outcomes.
 
 ## Architecture and Flow
 
 ```mermaid
 flowchart LR
-    C[Flutter Android client] -->|ID token + turn| API[FastAPI]
-    C <-->|profiles, chats, messages| DB[(Cloud Firestore)]
-    API -->|verify token| AUTH[Firebase Auth]
-    API <-->|context + transactional response| DB
-    API --> OAI[OpenAI structured interpretation]
-    API --> GEO[Open-Meteo geocoding]
-    API --> FSQ[Foursquare Places]
-    API --> WX[Open-Meteo forecast]
-    API --> ORS[OpenRouteService matrix]
+    C[Flutter Android] -->|Firebase ID token and chat turn| API[FastAPI]
+    C <-->|profiles and saved chats| DB[(Cloud Firestore)]
+    API -->|verify token| AUTH[Firebase Authentication]
+    API <-->|context and transactional responses| DB
+    API --> AI[OpenAI structured interpretation]
+    API --> PLACES[Foursquare Places]
+    API --> WX[Open-Meteo geocoding and forecasts]
+    API --> ROUTES[OpenRouteService matrix]
 ```
 
-1. The client transactionally creates a pending traveller message and sends its IDs, text, and expected context revision to `POST /conversation/turn`.
-2. FastAPI verifies the Firebase token, chat ownership, message contents, revision, and request-id idempotency.
-3. Simple confirmations use a deterministic fast path; other turns use OpenAI structured output with the trusted context and up to six recent messages.
-4. Backend rules apply the patch, preserve location roles, verify Sri Lankan places, calculate missing fields, and ask the next canonical question or show a confirmation summary.
-5. After confirmation, one validated recommendation task per request group runs concurrently. Foursquare candidates are normalized, bounded, enriched, scored, and split into the top three plus additional results.
-6. When requested, the itinerary builder selects up to five stops from at most eight attraction/restaurant candidates and schedules them inside the available window.
-7. A Firestore transaction advances the context revision, marks the pending message delivered, stores the assistant response, updates the chat, and records the response for safe retries.
-
-### Recommendation Rules
-
-| Rule                 | Current implementation                                  |
-| :------------------- | :------------------------------------------------------ |
-| Default/result limit | 6 by default; explicit counts from 1 to 19              |
-| Search radius        | Attractions 25 km, hotels 20 km, restaurants 12 km      |
-| Ordering             | Score descending, then route duration, then name        |
-| Score inputs         | Category, route, weather, traveller type, provider rank |
-| Forecast horizon     | Today through the next 13 days                          |
-| Itinerary            | One day, up to 5 stops, minimum 30 minutes per stop     |
-
-Missing route, forecast, rating, or hours data remains unavailable rather than being fabricated. Hotel results are discovery only: there are no prices, rooms, availability, or booking operations. Dietary preferences influence search text but are not provider-certified guarantees.
-
-### API Surface
-
-All listed endpoints except `/health` require `Authorization: Bearer <firebase-id-token>`. Interactive OpenAPI documentation is available at `/docs` while the API is running.
-
-| Method | Endpoint                    | Purpose                               |
-| :----- | :-------------------------- | :------------------------------------ |
-| `GET`  | `/health`                   | Service/environment status            |
-| `GET`  | `/auth/me`                  | Selected verified token claims        |
-| `GET`  | `/locations/search`         | Sri Lankan locality search            |
-| `GET`  | `/weather/forecast`         | Normalized hourly forecast            |
-| `GET`  | `/places/search`            | Bounded Foursquare search             |
-| `POST` | `/routes/matrix`            | Matrix for 2–20 coordinates           |
-| `POST` | `/recommendations/generate` | Direct typed recommendation request   |
-| `POST` | `/conversation/turn`        | Validate, process, and persist a turn |
+1. Flutter records a pending chat turn and submits it to `POST /conversation/turn` with the Firebase ID token and expected context revision.
+2. FastAPI authenticates the request and checks ownership and request state. It uses structured OpenAI output where needed, then validates actions and applies supported changes in backend code.
+3. The conversation asks for missing or ambiguous details and shows a summary. Guarded planning operations require acceptance of the current summary.
+4. Approved operations use provider evidence to retrieve, rank or page recommendations and build feasible single-day routes. Unavailable route or forecast evidence is reported explicitly.
+5. Firestore transactions preserve context revisions and turn results. Flutter restores the saved chat and reconciles pending or failed requests on return.
 
 ## Technology Stack
 
-| Area                    | Implementation                                                            |
-| :---------------------- | :------------------------------------------------------------------------ |
-| Mobile                  | Flutter, Material 3, Dart SDK constraint `^3.12.2`                        |
-| Android                 | Gradle 9.1.0, Android Gradle Plugin 9.0.1, Kotlin 2.3.20, JVM 17          |
-| Backend                 | Python, FastAPI 0.139.2, Uvicorn 0.51.0, Pydantic 2.13.4, HTTPX 0.28.1    |
-| Language interpretation | OpenAI Python SDK 2.48.0, Responses API structured parsing                |
-| Identity/storage        | Firebase Authentication, Firebase Admin, Cloud Firestore                  |
-| Travel data             | Foursquare Places, Open-Meteo Geocoding/Forecast, OpenRouteService Matrix |
-| Client state            | Firebase Auth/Firestore plus `shared_preferences` for theme mode          |
+| Area | Technology |
+| --- | --- |
+| Mobile | Flutter, Dart, Material 3, Android Gradle and Kotlin |
+| Backend | Python, FastAPI, Uvicorn, Pydantic and HTTPX |
+| Identity and storage | Firebase Authentication, Cloud Firestore and Firebase Admin SDK |
+| Language interpretation | OpenAI Responses API with structured parsing |
+| Travel data | Foursquare Places, Open-Meteo Geocoding and Forecast, OpenRouteService Matrix |
+| Device services | Android foreground location through the Flutter client, local preferences for app settings |
 
-Dependency declarations are in [`pubspec.yaml`](pubspec.yaml), [`pubspec.lock`](pubspec.lock), and [`backend/requirements.txt`](backend/requirements.txt).
+The verified development configuration uses **GPT-6 Luna** (`gpt-6-luna`) through `OPENAI_MODEL`. The backend has a separate code default when the setting is omitted. Package declarations and pins are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
 
 ## Project Structure
 
 ```text
-trip_logic/
-├── android/                    # Android host, manifests, Gradle, app resources
-├── backend/
-│   ├── app/                    # API, conversation, providers, ranking, itinerary
-│   ├── tests/                  # Backend contracts, regressions, and invariants
-│   └── requirements.txt        # Pinned Python packages
-├── lib/
-│   ├── models/                 # Typed conversation and recommendation models
-│   ├── pages/                  # Onboarding, auth, chat, and profile screens
-│   ├── services/               # API, Firestore, and device-location clients
-│   ├── theme/                  # Material themes and saved preference
-│   └── widgets/                # Recommendation result presentation
-├── test/widget_test.dart       # Unreplaced Flutter template test
-├── firebase.json               # FlutterFire/Firestore configuration
-├── firestore.rules             # Per-user profile and chat access
-├── pubspec.yaml                # Flutter package and asset configuration
-└── run_trip_logic.ps1          # Windows API/emulator convenience launcher
+android/                  Android host, permissions, Gradle and resources
+backend/app/              FastAPI, conversation workflow, providers and itinerary logic
+backend/app/data/         Sri Lanka boundary geometry and attribution
+backend/tests/            Backend contract and regression tests
+lib/models/               Typed conversation, context and recommendation models
+lib/pages/                Onboarding, authentication, chat and profile screens
+lib/services/             Authenticated API, Firestore and device-location services
+lib/widgets/              Recommendation presentation
+test/                     Flutter widget and regression tests
+firebase.json             Firebase tooling configuration
+firestore.rules           Firestore access rules
+run_trip_logic.ps1        Windows emulator development launcher
 ```
 
-## Setup and Configuration
+## Local Development
 
-### Prerequisites
+Use Flutter and Android tooling compatible with the repository, a Python virtual environment, and a Firebase development project with Email/Password Authentication and Firestore.
 
-- Flutter/Dart compatible with the declared SDK constraint, Android SDK tooling, and Java 17.
-- Python 3.10 or newer with virtual-environment support.
-- A Firebase project with an Android app, Email/Password Authentication, and Cloud Firestore.
-- A Firebase Admin service-account JSON file stored outside version control.
-- OpenAI, Foursquare Places, and OpenRouteService API credentials. Open-Meteo needs no key here.
-
-### Backend
-
-From the repository root in PowerShell:
-
-```powershell
-Set-Location backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-Create `backend/.env` with these names. All four credential settings are validated during application import; do not commit real values.
-
-```dotenv
-FIREBASE_CREDENTIALS_PATH=C:/secure/path/firebase-admin-service-account.json
-FOURSQUARE_API_KEY=replace_with_foursquare_key
-OPENROUTESERVICE_API_KEY=replace_with_openrouteservice_key
-OPENAI_API_KEY=replace_with_openai_key
-
-# Optional
-OPENAI_MODEL=gpt-5-mini
-APP_NAME=Trip Logic API
-ENVIRONMENT=development
-```
-
-Start the API from `backend/`:
-
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app `
-  --host 0.0.0.0 --port 8000 --log-level debug
-```
-
-Check `http://127.0.0.1:8000/health` or `http://127.0.0.1:8000/docs`.
-
-### Flutter Client
-
-The tracked FlutterFire files configure the existing Android Firebase app. For another Firebase project, regenerate both `android/app/google-services.json` and `lib/firebase_options.dart`, and use a backend service account from the same project.
-
-From the repository root:
-
-```powershell
-flutter pub get
-flutter run
-```
-
-The client defaults `API_BASE_URL` to `http://10.0.2.2:8000`, the host loopback address used by the standard Android emulator. Override it at build/run time when needed:
-
-```powershell
-flutter run --dart-define=API_BASE_URL=https://api.example.com
-flutter build apk --debug --dart-define=API_BASE_URL=https://api.example.com
-```
-
-For local Windows development, `.\run_trip_logic.ps1` expects `backend/.venv`, ADB in the standard Android SDK location, and the device ID `emulator-5554`. It starts FastAPI if port 8000 is closed, applies `adb reverse`, and runs Flutter against `http://127.0.0.1:8000`.
-
-## Testing
+1. In `backend/`, create a virtual environment and install `requirements.txt`.
+2. Set `FIREBASE_CREDENTIALS_PATH`, `OPENAI_API_KEY`, `FOURSQUARE_API_KEY` and `OPENROUTESERVICE_API_KEY` in a local `backend/.env`. Set `OPENAI_MODEL` explicitly for the intended configuration. Keep secrets and Firebase Admin credentials outside version control.
+3. Provide the ignored FlutterFire configuration files `lib/firebase_options.dart` and `android/app/google-services.json` for the same Firebase project used by the backend.
+4. Start FastAPI from `backend/`, then start Flutter from the repository root.
 
 ```powershell
 # From backend/
-.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# From the repository root
-flutter analyze --no-pub
-flutter test --no-pub
+# From the repository root in another terminal
+flutter pub get
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
 ```
 
-Current repository verification: all **271 backend tests pass**, and Flutter analysis reports no issues. `flutter test` currently fails because `test/widget_test.dart` is the generated counter test and pumps `MyApp` without Firebase initialization. Provider boundaries in the backend suite use mocks or HTTPX mock transports; no CI or coverage workflow is configured.
+Check the local API at `http://127.0.0.1:8000/health`. For a physical Android device, set up `adb -s <device-id> reverse tcp:8000 tcp:8000` and run Flutter against `http://127.0.0.1:8000`. The checked-in launcher is configured for the standard emulator. Local HTTP is for debug development.
 
-## Security and Data Handling
+## Verification and Scope
 
-- The client attaches Firebase ID tokens; FastAPI checks expiry, revocation, disabled users, and UID presence.
-- Firestore rules scope profiles and nested chats to the authenticated UID. Backend transactions recheck ownership and context revision.
-- Non-fast-path turns send the latest message, trusted context, up to six prior message strings, and an optional first name to OpenAI with `store=False`.
-- Foursquare receives search terms/categories and coordinates; OpenRouteService receives coordinates and travel mode; Open-Meteo receives locality queries or coordinates and dates.
-- Keep `backend/.env`, Firebase Admin JSON, API keys, and authorization headers untracked. Debug Android builds permit cleartext traffic for local HTTP; deployments should use HTTPS.
+The physical-device acceptance report records **14 completed batches, 41 completed work packages and 95 passing mapped requirements**. Verification used a debug build on a **Samsung Galaxy A54**, scoped Firestore readback, representative live provider calls and controlled fixtures for deterministic cases.
 
-## Current Limitations
+- **Backend:** 266 passing tests in the approved regression selection.
+- **Flutter:** 22 passing tests in the approved widget and regression selection.
+- **Device coverage:** Authentication, approximate location, conversation corrections, recommendations, selected-stop routes, forecast integration and chat recovery.
 
-- Only Android is configured; there are no iOS, web, desktop, container, hosting, or CI definitions, and the release build still uses debug signing.
-- Device-location models and permission services exist, but the chat send path does not attach coordinates.
-- The edit operation exists in the models but returns HTTP `501`; corrections must be sent as new messages.
-- Google and Facebook controls are visual only and have no sign-in handlers.
-- Registration sends a verification email when possible, but access is not gated on `emailVerified`.
-- Full itineraries require a final ending location, but scheduling uses only `tripStartDate` and returns to the start/daily base without using that ending location.
-- Forecast-backed recommendations are limited to 14 days; optional provider metadata and enrichment can be unavailable.
-- The application discovers and ranks places but does not provide booking, pricing, tickets, or inventory.
+These counts describe the approved test selection and mapped requirements. The repository also contains a default Flutter counter-template test outside that selection. Public release readiness, production configuration and the remaining requirements are separate from this checkpoint.
+
+Planning is limited to Sri Lanka and single-day itineraries. Multi-date forecast coverage supports trip context. Existing external hotel bookings serve as planning input only. Bookings, reservations, payments, new account methods and room inventory are outside scope. Android release signing and deployment configuration require separate work. Chat corrections use new messages.
 
 ---
 

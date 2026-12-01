@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 
 from app.conversation_models import (
     FixedTravelPlaceRole,
@@ -49,7 +50,10 @@ def compute_missing_fields(
     has_end_time = context.daily_end_time is not None
     has_time_description = bool(context.available_time_description)
 
-    if context.requires_complete_itinerary:
+    only_hotels = bool(context.request_groups) and all(group.kind is TravelRequestKind.HOTEL for group in context.request_groups)
+    clock_duration = bool(re.search(r"\b(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b|\d\s*[hms]\b", context.available_time_description or "", re.I))
+    has_clock_window = has_end_time or clock_duration or (has_start_time and not only_hotels)
+    if context.requires_complete_itinerary or has_clock_window:
         if not has_start_time:
             missing_fields.append(MISSING_DAILY_START_TIME)
 
@@ -62,6 +66,7 @@ def compute_missing_fields(
 
     if (
         context.traveller_type is None
+        and not context.travel_party_description
         and not simple_route_independent_discovery
     ):
         missing_fields.append(MISSING_TRAVELLER_TYPE)
@@ -137,7 +142,5 @@ def _has_supplied_search_location(
 def _has_supplied_final_ending_location(
     context: TravelContext,
 ) -> bool:
-    return any(
-        place.role is FixedTravelPlaceRole.END_POINT and place.confirmed
-        for place in context.fixed_places
-    )
+    endpoints = [place for place in context.fixed_places if place.role is FixedTravelPlaceRole.END_POINT]
+    return any(place.confirmed for place in endpoints) if endpoints else context.booked_planning_base is not None

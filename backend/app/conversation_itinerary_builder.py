@@ -1,32 +1,92 @@
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, time, timedelta
+from itertools import permutations
 from typing import Any
+from fastapi import HTTPException
 
 from app.conversation_models import (
     FixedTravelPlaceRole,
     TravelContext,
 )
+from app.conversation_itinerary_timing import (
+    STOP_BUFFER_SECONDS,
+    leg_buffer_seconds,
+    matrix_value,
+    scheduled_travel_seconds,
+    visit_duration,
+)
 from app.openrouteservice import get_route_matrix
+from app.conversation_weather import forecast_coverage, load_confirmed_forecasts, visit_weather
+from app.sri_lanka_boundary import is_supported_coordinate
 
 MAXIMUM_ITINERARY_STOPS = 5
 MAXIMUM_CANDIDATES = 8
-MINIMUM_VISIT_MINUTES = 30
-
-TARGET_VISIT_MINUTES = {
-    "attraction": 75,
-    "restaurant": 60,
-}
 
 
 class ConversationItineraryBuilderError(ValueError):
     """Raised when a trusted itinerary cannot be built."""
 
 
+class ItineraryNotFeasible(ConversationItineraryBuilderError):
+    """Keep valid recommendations visible when the route cannot be scheduled."""
+
+
+class SelectedRouteOverrun(ItineraryNotFeasible):
+    def __init__(self, required_seconds: int, available_seconds: int):
+        self.required_seconds = required_seconds
+        self.available_seconds = available_seconds
+        super().__init__(
+            f"The selected route needs at least {_format_duration(required_seconds)} including travel, "
+            f"visits and buffers. The available time is {_format_duration(available_seconds)}. "
+            "You can ask me to remove a selected stop or specify a longer time window."
+        )
+
+
+def itinerary_stop_limit_problem(context: TravelContext) -> str | None:
+    if not context.requires_complete_itinerary:
+        return None
+    requested = sum(
+        max(group.requested_count or 1, len(group.selected_place_ids)) for group in context.request_groups
+        if group.required and group.kind.value in {"attraction", "restaurant"}
+    )
+    if requested > MAXIMUM_ITINERARY_STOPS:
+        return (
+            f"A single-day itinerary supports at most {MAXIMUM_ITINERARY_STOPS} stops. "
+            f"Which {MAXIMUM_ITINERARY_STOPS} or fewer stops should I prioritize?"
+        )
+    return None
+
+
+def itinerary_candidate_capacity(groups: list[dict[str, Any]]) -> tuple[str | None, bool]:
+    candidates = _extract_candidates(groups, limit=None)
+    if len(candidates) <= MAXIMUM_CANDIDATES:
+        return None, False
+    available = Counter(candidate["requestGroupId"] for candidate in candidates)
+    represented = Counter(candidate["requestGroupId"] for candidate in candidates[:MAXIMUM_CANDIDATES])
+    if any(
+        group.get("required", True)
+        and represented[group["requestGroupId"]] < min(
+            available[group["requestGroupId"]],
+            group.get("requestedCount") or 1,
+        )
+        for group in groups if "requestGroupId" in group
+    ):
+        return (
+            f"Trip Logic can check at most {MAXIMUM_CANDIDATES} itinerary candidates "
+            f"and schedule at most {MAXIMUM_ITINERARY_STOPS} stops. "
+            "Which groups should I prioritize for the route?",
+            True,
+        )
+    return None, True
+
+
 async def build_conversation_itinerary(
     *,
     context: TravelContext,
     recommendation_groups: list[dict[str, Any]],
+    selected_results: dict | None = None,
 ) -> tuple[str, dict[str, Any]]:
     if not context.is_confirmed:
         raise ConversationItineraryBuilderError(
@@ -45,108 +105,233 @@ async def build_conversation_itinerary(
         raise ConversationItineraryBuilderError("A travel mode is required.")
 
     base_name, base_latitude, base_longitude = _route_anchor(context)
-
-    candidates = _extract_candidates(recommendation_groups)
-
+    endpoint = _route_endpoint(context, (base_name, base_latitude, base_longitude))
+    explicit_route = selected_results is not None
+    candidates = (_explicit_candidates(context, selected_results) if explicit_route
+                  else _extract_candidates(recommendation_groups))
     if not candidates:
-        raise ConversationItineraryBuilderError(
-            "No suitable attraction or restaurant recommendations "
-            "were available for the itinerary."
-        )
+        raise ConversationItineraryBuilderError("No attraction or restaurant candidates are available for the itinerary.")
 
-    start_time = _parse_time(context.daily_start_time)
-    end_time = _parse_time(context.daily_end_time)
+    groups = {group.id: group for group in context.request_groups}
+    for candidate in candidates:
+        group = groups.get(candidate["requestGroupId"])
+        preferences = [*context.preferences, *([group.query, *group.preferences] if group else [])]
+        if candidate.get("notes"):
+            preferences.append(candidate["notes"])
+        candidate["visit"] = visit_duration(candidate["recommendationType"], preferences, candidate["categories"])
 
-    start_datetime = datetime.combine(
-        context.trip_start_date,
-        start_time,
-    )
-    end_datetime = datetime.combine(
-        context.trip_start_date,
-        end_time,
-    )
+    start = datetime.combine(context.trip_start_date, _parse_time(context.daily_start_time))
+    deadline = datetime.combine(context.trip_start_date, _parse_time(context.daily_end_time))
+    if deadline <= start:
+        raise ConversationItineraryBuilderError("The finish time must be after the start time for this single-day itinerary.")
+    allowance = int((deadline - start).total_seconds())
 
-    if end_datetime <= start_datetime:
-        end_datetime += timedelta(days=1)
+    locations = [(base_latitude, base_longitude),
+                 *((candidate["latitude"], candidate["longitude"]) for candidate in candidates)]
+    endpoint_index = 0
+    if not _coordinates_match(*locations[0], *endpoint[1:]):
+        endpoint_index = len(locations)
+        locations.append(endpoint[1:])
 
-    total_available_seconds = (end_datetime - start_datetime).total_seconds()
-
-    durations = _reuse_route_durations(
-        recommendation_groups=recommendation_groups,
-        candidates=candidates,
-        base_latitude=base_latitude,
-        base_longitude=base_longitude,
-    )
-
+    durations = _reuse_route_durations(recommendation_groups, locations)
     if durations is None:
-        route_locations = [
-            (base_latitude, base_longitude),
-            *[
-                (
-                    candidate["latitude"],
-                    candidate["longitude"],
-                )
-                for candidate in candidates
-            ],
-        ]
-
-        matrix = await get_route_matrix(
-            locations=route_locations,
-            travel_mode=context.travel_modes[0],
-        )
-
+        try:
+            matrix = await get_route_matrix(locations=locations, travel_mode=context.travel_modes[0])
+        except HTTPException as error:
+            raise ItineraryNotFeasible("Route durations are unavailable, so I could not verify a schedule.") from error
         durations = matrix.get("durationsSeconds")
-
         if not isinstance(durations, list):
-            raise ConversationItineraryBuilderError("Route durations were unavailable.")
+            raise ItineraryNotFeasible("Route durations are unavailable, so I could not verify a schedule.")
 
-    selected_indices = _select_route(
-        candidates=candidates,
-        durations=durations,
-        total_available_seconds=total_available_seconds,
-    )
+    if explicit_route:
+        selected = _order_all_stops(candidates, durations, endpoint_index, allowance)
+    else:
+        selected = _select_route(candidates, durations, allowance, endpoint_index)
+    if not selected:
+        if not any(matrix_value(durations, 0, i) is not None
+                   and matrix_value(durations, i, endpoint_index) is not None
+                   for i in range(1, len(candidates) + 1)):
+            raise ItineraryNotFeasible("Route durations to the visits or final destination are unavailable.")
+        raise ItineraryNotFeasible("No visit fits the time window after travel and required buffers.")
 
-    if not selected_indices:
-        raise ConversationItineraryBuilderError(
-            "No recommended stop could fit safely inside " "the available time window."
-        )
-
-    visit_minutes, free_minutes = _allocate_visit_time(
-        candidates=candidates,
-        selected_indices=selected_indices,
-        durations=durations,
-        total_available_seconds=total_available_seconds,
-    )
-
+    legs = _route_legs(durations, selected, endpoint_index)
+    if legs is None:
+        raise ItineraryNotFeasible("Route durations are unavailable, so I could not verify a schedule.")
+    leg_buffers = [leg_buffer_seconds(seconds) for seconds in legs]
+    buffer_seconds = sum(leg_buffers) + STOP_BUFFER_SECONDS * len(selected)
+    visits = _allocate_visit_time(candidates, selected, allowance - sum(legs) - buffer_seconds)
     travel_mode = context.travel_modes[0]
-
-    text, stops = _build_schedule(
-        start_datetime=start_datetime,
-        end_datetime=end_datetime,
-        base_name=base_name,
-        travel_mode=travel_mode,
-        candidates=candidates,
-        selected_indices=selected_indices,
-        visit_minutes=visit_minutes,
-        free_minutes=free_minutes,
-        durations=durations,
+    forecasts = await load_confirmed_forecasts(context, [locations[index] for index in selected])
+    schedule_args = (start, base_name, endpoint[0], travel_mode, candidates)
+    text, stops, finish = _build_schedule(
+        *schedule_args, selected, visits, legs, leg_buffers,
     )
-
-    itinerary_data = {
+    weather = _schedule_weather(stops, forecasts)
+    score = _weather_score(weather)
+    reordered = False
+    if score and score > (0, 0) and len(selected) > 1:
+        visit_by_index = dict(zip(selected, visits, strict=True))
+        for order in permutations(selected):
+            alternate_legs = _route_legs(durations, order, endpoint_index)
+            if alternate_legs is None:
+                continue
+            alternate_buffers = [leg_buffer_seconds(seconds) for seconds in alternate_legs]
+            alternate_visits = [visit_by_index[index] for index in order]
+            total_buffers = sum(alternate_buffers) + STOP_BUFFER_SECONDS * len(order)
+            if sum(alternate_legs) + sum(alternate_visits) + total_buffers > allowance:
+                continue
+            alternative = _build_schedule(*schedule_args, order, alternate_visits, alternate_legs, alternate_buffers)
+            alternative_weather = _schedule_weather(alternative[1], forecasts)
+            alternative_score = _weather_score(alternative_weather)
+            if alternative_score is not None and alternative_score < score:
+                score = alternative_score
+                text, stops, finish = alternative
+                weather = alternative_weather
+                legs, visits, leg_buffers = alternate_legs, alternate_visits, alternate_buffers
+                buffer_seconds = total_buffers
+                reordered = True
+    total = int((finish - start).total_seconds())
+    if total > allowance:
+        raise ConversationItineraryBuilderError("The itinerary exceeds the available time window.")
+    text += (
+        f"\nPlanned time: {_format_duration(total)} "
+        f"({_format_duration(sum(legs))} travel, {_format_duration(sum(visits))} visits, "
+        f"{_format_duration(buffer_seconds)} reserved buffers)."
+        f"\nTime remaining before {_format_time(deadline)}: {_format_duration(allowance - total)}."
+    )
+    for stop, conditions in zip(stops, weather, strict=True):
+        stop["visitWeather"] = conditions
+    if reordered:
+        text += "\nI reordered the same stops to reduce forecast risk during their scheduled visits."
+    if forecasts:
+        for stop in stops:
+            conditions = stop["visitWeather"]
+            if conditions["status"] != "unknown":
+                text += f'\n{stop["name"]}: {conditions["status"]} weather risk in available hourly forecasts during the visit.'
+            if not conditions["complete"]:
+                text += f'\n{stop["name"]}: hourly forecast coverage for the visit is incomplete.'
+    return text, {
         "date": context.trip_start_date.isoformat(),
         "startTime": context.daily_start_time,
         "endTime": context.daily_end_time,
         "travelMode": travel_mode,
-        "base": {
-            "name": base_name,
-            "latitude": base_latitude,
-            "longitude": base_longitude,
-        },
+        "base": {"name": base_name, "latitude": base_latitude, "longitude": base_longitude},
+        "endpoint": {"name": endpoint[0], "latitude": endpoint[1], "longitude": endpoint[2]},
         "stops": stops,
-        "freeBufferMinutes": free_minutes,
+        "arrivalTime": finish.isoformat(),
+        "travelSeconds": sum(legs),
+        "visitSeconds": sum(visits),
+        "reservedBufferSeconds": buffer_seconds,
+        "totalDurationSeconds": total,
+        "unusedTimeSeconds": allowance - total,
+        "freeBufferMinutes": (allowance - total) // 60,
+        "finalLeg": {"travelSeconds": legs[-1], "bufferSeconds": leg_buffers[-1]},
+        "weatherReordered": reordered,
+        "stopForecastCoverage": [
+            {"name": stop["name"], "latitude": point[0], "longitude": point[1],
+             "days": forecast_coverage(context.trip_start_date, context.trip_end_date, forecasts[point])}
+            for stop in stops if context.trip_end_date is not None
+            and (point := (stop["latitude"], stop["longitude"])) in forecasts
+        ],
     }
 
-    return text, itinerary_data
+
+def _route_legs(durations: list, order: list[int] | tuple[int, ...], endpoint: int) -> list[int] | None:
+    legs = []
+    for source, destination in zip([0, *order], [*order, endpoint], strict=True):
+        seconds = matrix_value(durations, source, destination)
+        if seconds is None:
+            return None
+        legs.append(scheduled_travel_seconds(seconds))
+    return legs
+
+
+def _schedule_weather(stops: list[dict], forecasts: dict) -> list[dict]:
+    return [visit_weather(forecasts.get((stop["latitude"], stop["longitude"]), {}),
+                          datetime.fromisoformat(stop["visitStart"]), datetime.fromisoformat(stop["visitEnd"]))
+            for stop in stops]
+
+
+def _weather_score(weather: list[dict]) -> tuple[int, int] | None:
+    if not all(visit["complete"] for visit in weather):
+        return None
+    return (sum(visit["status"] == "high" for visit in weather),
+            sum(visit["status"] == "moderate" for visit in weather))
+
+
+def _explicit_candidates(context: TravelContext, selected_results: dict) -> list[dict]:
+    candidates = {}
+    for group in context.request_groups:
+        saved = selected_results.get(group.id, {})
+        for identity in dict.fromkeys([*group.selected_place_ids, *saved]):
+            place = saved.get(identity)
+            if place is None or not is_supported_coordinate(place.get("latitude"), place.get("longitude")):
+                raise ItineraryNotFeasible("A selected stop could not be verified against the saved results. Please select it again from the current cards.")
+            candidates.setdefault(identity, {
+                "id": identity, "name": place["name"], "latitude": place["latitude"],
+                "longitude": place["longitude"], "recommendationType": group.kind.value,
+                "requestGroupId": group.id, "explanation": None,
+                "categories": [entry["name"] for entry in place.get("categories", [])
+                               if isinstance(entry, dict) and isinstance(entry.get("name"), str)],
+            })
+    if set(context.selected_place_ids) - candidates.keys():
+        raise ItineraryNotFeasible("Some selected stops could not be verified against the saved results. Please select them again from the current cards.")
+    for place in context.fixed_places:
+        if place.role is not FixedTravelPlaceRole.REQUIRED_STOP:
+            continue
+        location = place.location
+        if (not place.confirmed or not location.is_route_ready
+                or not is_supported_coordinate(location.latitude, location.longitude)):
+            raise ItineraryNotFeasible(f"I need a verified location for the required stop {place.name} before routing.")
+        if any(candidate["name"].casefold() == place.name.casefold() and _coordinates_match(
+            candidate["latitude"], candidate["longitude"], location.latitude, location.longitude,
+        ) for candidate in candidates.values()):
+            continue
+        candidates[f"fixed:{place.id}"] = {
+            "id": place.id, "name": place.name, "latitude": location.latitude,
+            "longitude": location.longitude, "recommendationType": "attraction",
+            "requestGroupId": None, "explanation": None, "categories": [], "notes": place.notes,
+        }
+    if len(candidates) > MAXIMUM_ITINERARY_STOPS:
+        raise ItineraryNotFeasible(
+            f"All choices are saved. A single-day itinerary supports at most {MAXIMUM_ITINERARY_STOPS} stops, "
+            "including required destinations. Which selected stops would you like to remove?"
+        )
+    if not candidates:
+        raise ItineraryNotFeasible("No selected or required stops remain for this route.")
+    return list(candidates.values())
+
+
+def _order_all_stops(candidates: list[dict], durations: list, endpoint: int, allowance: int) -> list[int]:
+    best = None
+    for order in permutations(range(1, len(candidates) + 1)):
+        legs = [matrix_value(durations, source, destination)
+                for source, destination in zip((0, *order), (*order, endpoint), strict=True)]
+        if any(leg is None for leg in legs):
+            continue
+        scheduled = [scheduled_travel_seconds(leg) for leg in legs]
+        candidate = (sum(leg + leg_buffer_seconds(leg) for leg in scheduled), order)
+        if best is None or candidate < best:
+            best = candidate
+    if best is None:
+        raise ItineraryNotFeasible("Route durations are unavailable for a complete route through every selected and required stop.")
+    travel_and_buffers, order = best
+    required = travel_and_buffers + sum(stop["visit"].minimum + STOP_BUFFER_SECONDS for stop in candidates)
+    if required > allowance:
+        raise SelectedRouteOverrun(required, allowance)
+    return list(order)
+
+
+def _route_endpoint(context: TravelContext, origin: tuple[str, float, float]) -> tuple[str, float, float]:
+    endpoints = [place for place in context.fixed_places if place.role is FixedTravelPlaceRole.END_POINT]
+    if not endpoints:
+        if base := context.verified_booked_base:
+            return base.name, float(base.location.latitude), float(base.location.longitude)
+        return origin
+    if len(endpoints) != 1 or not endpoints[0].confirmed or not endpoints[0].location.is_route_ready:
+        raise ConversationItineraryBuilderError("One verified final destination is required.")
+    place = endpoints[0]
+    return place.name, float(place.location.latitude), float(place.location.longitude)
 
 
 def _route_anchor(
@@ -165,6 +350,12 @@ def _route_anchor(
             float(location.latitude),
             float(location.longitude),
         )
+
+    if location is not None:
+        raise ConversationItineraryBuilderError("The supplied starting location must be verified before planning.")
+
+    if base := context.verified_booked_base:
+        return base.name, float(base.location.latitude), float(base.location.longitude)
 
     for place in context.fixed_places:
         if (
@@ -187,6 +378,8 @@ def _route_anchor(
 
 def _extract_candidates(
     recommendation_groups: list[dict[str, Any]],
+    *,
+    limit: int | None = MAXIMUM_CANDIDATES,
 ) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -252,142 +445,43 @@ def _extract_candidates(
                     "latitude": latitude,
                     "longitude": longitude,
                     "recommendationType": recommendation_type,
+                    "requestGroupId": group.get("requestGroupId"),
                     "explanation": place.get("explanation"),
+                    "categories": [category["name"] for category in place.get("categories", [])
+                                   if isinstance(category, dict) and isinstance(category.get("name"), str)],
                 }
             )
 
-            if len(candidates) >= MAXIMUM_CANDIDATES:
+            if limit is not None and len(candidates) >= limit:
                 return candidates
 
     return candidates
 
 
 def _reuse_route_durations(
-    *,
-    recommendation_groups: list[dict[str, Any]],
-    candidates: list[dict[str, Any]],
-    base_latitude: float,
-    base_longitude: float,
+    recommendation_groups: list[dict[str, Any]], coordinates: list[tuple[float, float]],
 ) -> list[Any] | None:
-    candidate_groups = [
-        group
-        for group in recommendation_groups
-        if group.get("recommendationType")
-        in {
-            "attraction",
-            "restaurant",
-        }
-    ]
-
-    # A single recommendation group already has a complete
-    # base + candidate all-to-all route matrix.
-    #
-    # Multiple attraction/restaurant groups have separate matrices,
-    # so a fresh combined matrix is still required for the itinerary.
-    if len(candidate_groups) != 1:
-        return None
-
-    result = candidate_groups[0].get("result")
-
-    if not isinstance(result, dict):
-        return None
-
-    route_matrix = result.get("_internalRouteMatrix")
-
-    if not isinstance(route_matrix, dict):
-        return None
-
-    locations = route_matrix.get("locations")
-    source_durations = route_matrix.get("durationsSeconds")
-
-    if (
-        not isinstance(locations, list)
-        or not isinstance(source_durations, list)
-        or not locations
-    ):
-        return None
-
-    base_location = locations[0]
-
-    if not isinstance(base_location, dict):
-        return None
-
-    matrix_base_latitude = _number_or_none(base_location.get("latitude"))
-    matrix_base_longitude = _number_or_none(base_location.get("longitude"))
-
-    if (
-        matrix_base_latitude is None
-        or matrix_base_longitude is None
-        or not _coordinates_match(
-            base_latitude,
-            base_longitude,
-            matrix_base_latitude,
-            matrix_base_longitude,
-        )
-    ):
-        return None
-
-    remapped_indices = [0]
-
-    for candidate in candidates:
-        candidate_latitude = _number_or_none(candidate.get("latitude"))
-        candidate_longitude = _number_or_none(candidate.get("longitude"))
-
-        if candidate_latitude is None or candidate_longitude is None:
-            return None
-
-        matching_index: int | None = None
-
-        for index, location in enumerate(
-            locations[1:],
-            start=1,
-        ):
-            if not isinstance(location, dict):
-                continue
-
-            latitude = _number_or_none(location.get("latitude"))
-            longitude = _number_or_none(location.get("longitude"))
-
-            if (
-                latitude is not None
-                and longitude is not None
-                and _coordinates_match(
-                    candidate_latitude,
-                    candidate_longitude,
-                    latitude,
-                    longitude,
-                )
-            ):
-                matching_index = index
-                break
-
-        if matching_index is None:
-            return None
-
-        remapped_indices.append(matching_index)
-
-    remapped_durations: list[list[Any]] = []
-
-    for source_index in remapped_indices:
-        if source_index >= len(source_durations):
-            return None
-
-        source_row = source_durations[source_index]
-
-        if not isinstance(source_row, list):
-            return None
-
-        remapped_row: list[Any] = []
-
-        for destination_index in remapped_indices:
-            if destination_index >= len(source_row):
-                return None
-
-            remapped_row.append(source_row[destination_index])
-
-        remapped_durations.append(remapped_row)
-
-    return remapped_durations
+    for group in recommendation_groups:
+        matrix = group.get("result", {}).get("_internalRouteMatrix")
+        if not isinstance(matrix, dict):
+            continue
+        locations = matrix.get("locations")
+        durations = matrix.get("durationsSeconds")
+        if not isinstance(locations, list) or not isinstance(durations, list):
+            continue
+        indexes = []
+        for coordinates_pair in coordinates:
+            index = next((
+                i for i, location in enumerate(locations)
+                if isinstance(location, dict)
+                and _number_or_none(location.get("latitude")) is not None
+                and _number_or_none(location.get("longitude")) is not None
+                and _coordinates_match(*coordinates_pair, location["latitude"], location["longitude"])
+            ), None)
+            indexes.append(index)
+        if all(index is not None for index in indexes):
+            return [[matrix_value(durations, i, j) for j in indexes] for i in indexes]
+    return None
 
 
 def _coordinates_match(
@@ -405,291 +499,86 @@ def _coordinates_match(
 
 
 def _select_route(
-    *,
-    candidates: list[dict[str, Any]],
-    durations: list[Any],
-    total_available_seconds: float,
+    candidates: list[dict[str, Any]], durations: list[Any], allowance: int, endpoint: int,
 ) -> list[int]:
     remaining = set(range(1, len(candidates) + 1))
-
-    selected: list[int] = []
-    current_index = 0
-    elapsed_seconds = 0.0
-
+    selected = []
+    current = elapsed = 0
     while remaining and len(selected) < MAXIMUM_ITINERARY_STOPS:
-        ordered = sorted(
-            remaining,
-            key=lambda index: (
-                _matrix_duration(
-                    durations,
-                    current_index,
-                    index,
-                )
-                or float("inf")
-            ),
-        )
-
-        chosen_index: int | None = None
-
-        for index in ordered:
-            outbound_seconds = _matrix_duration(
-                durations,
-                current_index,
-                index,
-            )
-            return_seconds = _matrix_duration(
-                durations,
-                index,
-                0,
-            )
-
-            if outbound_seconds is None or return_seconds is None:
+        feasible = []
+        for index in remaining:
+            inbound = matrix_value(durations, current, index)
+            final = matrix_value(durations, index, endpoint)
+            if inbound is None or final is None:
                 continue
-
-            minimum_visit_seconds = MINIMUM_VISIT_MINUTES * 60
-
-            projected_seconds = (
-                elapsed_seconds
-                + outbound_seconds
-                + minimum_visit_seconds
-                + return_seconds
-            )
-
-            if projected_seconds <= total_available_seconds:
-                chosen_index = index
-                break
-
-        if chosen_index is None:
+            next_elapsed = (elapsed + scheduled_travel_seconds(inbound) + leg_buffer_seconds(inbound)
+                            + STOP_BUFFER_SECONDS + candidates[index - 1]["visit"].minimum)
+            if next_elapsed + scheduled_travel_seconds(final) + leg_buffer_seconds(final) <= allowance:
+                feasible.append((inbound, index, next_elapsed))
+        if not feasible:
             break
-
-        travel_seconds = _matrix_duration(
-            durations,
-            current_index,
-            chosen_index,
-        )
-
-        if travel_seconds is None:
-            break
-
-        elapsed_seconds += travel_seconds + MINIMUM_VISIT_MINUTES * 60
-
-        selected.append(chosen_index)
-        remaining.remove(chosen_index)
-        current_index = chosen_index
-
+        _, current, elapsed = min(feasible)
+        selected.append(current)
+        remaining.remove(current)
     return selected
 
 
 def _allocate_visit_time(
-    *,
-    candidates: list[dict[str, Any]],
-    selected_indices: list[int],
-    durations: list[Any],
-    total_available_seconds: float,
-) -> tuple[list[int], int]:
-    total_travel_seconds = 0.0
-    current_index = 0
-
-    for index in selected_indices:
-        travel_seconds = _matrix_duration(
-            durations,
-            current_index,
-            index,
-        )
-
-        if travel_seconds is None:
-            raise ConversationItineraryBuilderError(
-                "A route duration became unavailable."
-            )
-
-        total_travel_seconds += travel_seconds
-        current_index = index
-
-    return_seconds = _matrix_duration(
-        durations,
-        current_index,
-        0,
-    )
-
-    if return_seconds is None:
-        raise ConversationItineraryBuilderError(
-            "The return route duration is unavailable."
-        )
-
-    total_travel_seconds += return_seconds
-
-    available_visit_minutes = max(
-        0,
-        int((total_available_seconds - total_travel_seconds) // 60),
-    )
-
-    visit_minutes = [MINIMUM_VISIT_MINUTES for _ in selected_indices]
-
-    remaining_minutes = max(
-        0,
-        available_visit_minutes - MINIMUM_VISIT_MINUTES * len(selected_indices),
-    )
-
-    for position, matrix_index in enumerate(selected_indices):
-        candidate = candidates[matrix_index - 1]
-
-        target = TARGET_VISIT_MINUTES.get(
-            candidate["recommendationType"],
-            MINIMUM_VISIT_MINUTES,
-        )
-
-        additional_capacity = max(
-            0,
-            target - visit_minutes[position],
-        )
-
-        additional = min(
-            remaining_minutes,
-            additional_capacity,
-        )
-
-        visit_minutes[position] += additional
-        remaining_minutes -= additional
-
-        if remaining_minutes <= 0:
-            break
-
-    return visit_minutes, remaining_minutes
+    candidates: list[dict[str, Any]], selected: list[int], allowance: int,
+) -> list[int]:
+    durations = [candidates[index - 1]["visit"] for index in selected]
+    visits = [duration.minimum for duration in durations]
+    capacity = [duration.target - duration.minimum for duration in durations]
+    total_capacity = sum(capacity)
+    if total_capacity:
+        extra = min(allowance - sum(visits), total_capacity)
+        visits = [visit + extra * room // total_capacity for visit, room in zip(visits, capacity, strict=True)]
+    return visits
 
 
-def _build_schedule(
-    *,
-    start_datetime: datetime,
-    end_datetime: datetime,
-    base_name: str,
-    travel_mode: str,
-    candidates: list[dict[str, Any]],
-    selected_indices: list[int],
-    visit_minutes: list[int],
-    free_minutes: int,
-    durations: list[Any],
-) -> tuple[str, list[dict[str, Any]]]:
-    cursor = start_datetime
-    current_index = 0
-
-    lines = [f"Your itinerary for " f"{start_datetime.strftime('%d %b %Y')}"]
-
-    stops: list[dict[str, Any]] = []
-
-    for position, matrix_index in enumerate(selected_indices):
-        candidate = candidates[matrix_index - 1]
-
-        travel_seconds = _matrix_duration(
-            durations,
-            current_index,
-            matrix_index,
-        )
-
-        if travel_seconds is None:
-            raise ConversationItineraryBuilderError(
-                "A route duration became unavailable."
-            )
-
+def _build_schedule(start, origin, endpoint, mode, candidates, selected, visits, legs, leg_buffers):
+    cursor = start
+    lines = [f"Your itinerary for {start.strftime('%d %b %Y')}", f"{_format_time(start)} Start at {origin}"]
+    stops = []
+    for position, (seconds, buffer) in enumerate(zip(legs, leg_buffers, strict=True)):
+        candidate = candidates[selected[position] - 1] if position < len(selected) else None
+        destination = candidate["name"] if candidate else endpoint
         departure = cursor
-        arrival = cursor + timedelta(seconds=travel_seconds)
-
-        lines.append(
-            f"{_format_time(departure)} to {_format_time(arrival)} "
-            f"{_travel_label(travel_mode)} to {candidate['name']}"
-        )
-
-        visit_start = arrival
-        visit_end = visit_start + timedelta(minutes=visit_minutes[position])
-
-        lines.append(
-            f"{_format_time(visit_start)} to {_format_time(visit_end)} "
-            f"{candidate['name']}"
-        )
-
-        stops.append(
-            {
-                "id": candidate["id"],
-                "name": candidate["name"],
-                "recommendationType": (candidate["recommendationType"]),
-                "latitude": candidate["latitude"],
-                "longitude": candidate["longitude"],
-                "travelStart": departure.isoformat(),
-                "arrivalTime": arrival.isoformat(),
-                "visitStart": visit_start.isoformat(),
-                "visitEnd": visit_end.isoformat(),
-                "visitMinutes": visit_minutes[position],
-                "travelMinutes": round(
-                    travel_seconds / 60,
-                ),
-                "explanation": candidate.get("explanation"),
-            }
-        )
-
+        travel_end = cursor + timedelta(seconds=seconds)
+        arrival = travel_end + timedelta(seconds=buffer)
+        lines.append(f"{_format_time(cursor)} to {_format_time(travel_end)} {_travel_label(mode)} to {destination}")
+        lines.append(f"{_format_time(travel_end)} to {_format_time(arrival)} Travel buffer ({_format_duration(buffer)})")
+        cursor = arrival
+        if candidate is None:
+            lines.append(f"{_format_time(cursor)} Finish at {endpoint}")
+            break
+        visit_start = arrival + timedelta(seconds=STOP_BUFFER_SECONDS)
+        visit_end = visit_start + timedelta(seconds=visits[position])
+        basis = "your specified duration" if candidate["visit"].supplied else "estimated visit"
+        lines.append(f"{_format_time(arrival)} to {_format_time(visit_start)} Stop buffer")
+        lines.append(f"{_format_time(visit_start)} to {_format_time(visit_end)} {destination} ({basis})")
+        stops.append({
+            **{key: candidate[key] for key in ("id", "name", "recommendationType", "latitude", "longitude", "explanation")},
+            "travelStart": departure.isoformat(),
+            "travelEnd": travel_end.isoformat(),
+            "arrivalTime": arrival.isoformat(),
+            "visitStart": visit_start.isoformat(),
+            "visitEnd": visit_end.isoformat(),
+            "visitSeconds": visits[position],
+            "visitMinutes": visits[position] / 60,
+            "travelSeconds": seconds,
+            "travelMinutes": seconds / 60,
+            "legBufferSeconds": buffer,
+            "stopBufferSeconds": STOP_BUFFER_SECONDS,
+            "visitDurationSource": "traveller" if candidate["visit"].supplied else "estimate",
+        })
         cursor = visit_end
-        current_index = matrix_index
-
-    if free_minutes >= 10:
-        buffer_end = cursor + timedelta(
-            minutes=free_minutes,
-        )
-
-        lines.append(
-            f"{_format_time(cursor)} to {_format_time(buffer_end)} "
-            "Flexible break / spare time"
-        )
-
-        cursor = buffer_end
-
-    return_seconds = _matrix_duration(
-        durations,
-        current_index,
-        0,
-    )
-
-    if return_seconds is None:
-        raise ConversationItineraryBuilderError(
-            "The return route duration is unavailable."
-        )
-
-    return_end = cursor + timedelta(
-        seconds=return_seconds,
-    )
-
-    lines.append(
-        f"{_format_time(cursor)} to {_format_time(return_end)} "
-        f"{_travel_label(travel_mode)} back to {base_name}"
-    )
-
-    if return_end > end_datetime + timedelta(minutes=2):
-        raise ConversationItineraryBuilderError(
-            "The itinerary exceeds the available time window."
-        )
-
-    lines.append(
-        (
-            f"Planned for {travel_mode} within your "
-            f"{_format_time(start_datetime)} to "
-            f"{_format_time(end_datetime)} time window."
-        )
-    )
-
-    return "\n".join(lines), stops
+    return "\n".join(lines), stops, cursor
 
 
-def _matrix_duration(
-    durations: list[Any],
-    source: int,
-    destination: int,
-) -> float | None:
-    if source >= len(durations):
-        return None
-
-    row = durations[source]
-
-    if not isinstance(row, list) or destination >= len(row):
-        return None
-
-    return _number_or_none(row[destination])
+def _format_duration(value: int) -> str:
+    minutes, seconds = divmod(value, 60)
+    return f"{minutes} min {seconds} sec" if seconds else f"{minutes} min"
 
 
 def _number_or_none(
@@ -718,7 +607,7 @@ def _parse_time(
 def _format_time(
     value: datetime,
 ) -> str:
-    return value.strftime("%H:%M")
+    return value.strftime("%H:%M:%S" if value.second else "%H:%M")
 
 
 def _travel_label(

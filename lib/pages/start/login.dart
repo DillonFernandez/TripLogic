@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/start/register.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
@@ -68,7 +69,7 @@ class _LoginPageState extends State<LoginPage> {
         'Login successful. Welcome back!',
         const Duration(seconds: 3),
       );
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      AuthGate.resetNavigation(context);
     } catch (error) {
       if (!mounted) return;
 

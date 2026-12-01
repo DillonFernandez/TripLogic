@@ -1,4 +1,6 @@
 import asyncio
+import math
+import re
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -15,6 +17,11 @@ from app.recommendation_models import (
     FoursquareProviderFilter,
     RecommendationCategory,
     RecommendationRequest,
+)
+from app.recommendation_preferences import evaluate_preferences, has_excluded_food_category
+from app.sri_lanka_boundary import is_supported_coordinate
+from app.conversation_itinerary_timing import (
+    STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, scheduled_travel_seconds, visit_duration,
 )
 from app.weather import get_weather_forecast
 
@@ -667,10 +674,41 @@ def _partner_score(
     return 6.0, False
 
 
+def _conversation_party_evidence(
+    candidate: dict[str, Any], request: RecommendationRequest,
+) -> tuple[float, str]:
+    description, count, ages = request.party_context or (None, None, ())
+    if not (description or count or ages or request.travel_partner):
+        return 0.0, ""
+
+    # An explicit meeting purpose may make a provider-labelled meeting venue
+    # relevant. A relationship or age alone implies no activities or needs.
+    categories = candidate.get("categories")
+    meeting_category = None
+    if description and re.search(r"\b(?:conference|convention|business meetings?|corporate meetings?)\b", description, re.I):
+        meeting_category = next((
+            category["name"] for category in (categories if isinstance(categories, list) else [])
+            if isinstance(category, dict) and str(category.get("name", "")).casefold()
+            in {"conference center", "convention center", "meeting room"}
+        ), None)
+    reasons = []
+    if meeting_category:
+        reasons.append(f"The provider lists {meeting_category} as a category relevant to your stated meeting plans.")
+    if count is not None:
+        reasons.append(f"Capacity for {count} {'traveller' if count == 1 else 'travellers'} is unverified.")
+    if ages:
+        reasons.append("Suitability for the supplied ages is unverified.")
+    elif description or request.travel_partner:
+        reasons.append("Suitability for your group composition is unverified.")
+    return (4.0 if meeting_category else 0.0), " ".join(reasons)
+
+
 def _route_score(
     *,
     route: dict[str, Any],
 ) -> float:
+    if route.get("timeFeasible") is False and route.get("plannedVisitSeconds") is not None:
+        return 0.0
     duration_seconds = _number_or_none(route.get("durationSeconds"))
 
     distance_meters = _number_or_none(route.get("distanceMeters"))
@@ -759,26 +797,29 @@ def _search_rank_score(
     )
 
 
-def _matched_category_names(
-    candidate: dict[str, Any],
-) -> list[str]:
-    names: list[str] = []
+def _forecast_evidence(weather: object) -> bool:
+    if not isinstance(weather, dict):
+        return False
+    measurements = (
+        "precipitationProbabilityMax", "precipitationTotalMm",
+        "windSpeedMaxKmh", "windGustsMaxKmh", "visibilityMinMeters",
+    )
+    codes = weather.get("weatherCodes")
+    return any(_nonnegative_finite(weather.get(key)) for key in measurements) or (
+        isinstance(codes, list) and any(_nonnegative_finite(code) for code in codes)
+    )
 
-    raw_categories = candidate.get("matchedCategories")
 
-    if not isinstance(raw_categories, list):
-        return names
+def _nonnegative_finite(value: Any) -> bool:
+    return _is_number(value) and math.isfinite(value) and value >= 0
 
-    for category in raw_categories:
-        if not isinstance(category, dict):
-            continue
 
-        name = category.get("name")
-
-        if isinstance(name, str) and name.strip() and name.strip() not in names:
-            names.append(name.strip())
-
-    return names
+def _weather_evidence_message(weather: object, assessment: dict[str, Any]) -> str:
+    if not _forecast_evidence(weather):
+        return "Forecast evidence is unavailable for this visit."
+    if assessment.get("riskLevel") in {"moderate", "high"}:
+        return "Forecast screening flagged conditions that may affect travel or the visit."
+    return "Forecast screening found no elevated risk in the available data."
 
 
 def _travel_mode_label(
@@ -806,73 +847,74 @@ def _build_explanation(
 ) -> str:
     explanation_parts: list[str] = []
 
-    matched_names = _matched_category_names(candidate)
-
-    if matched_names:
+    if candidate.get("matchedCategories"):
         explanation_parts.append(
-            "it matches your " + ", ".join(matched_names) + " preference"
+            "The place provider returned this result for the search. "
+            "Search results alone do not verify dietary suitability, accessibility or facilities."
         )
 
     duration_seconds = _number_or_none(route.get("durationSeconds"))
 
-    if duration_seconds is not None:
+    if route.get("available") is True and duration_seconds is not None and _nonnegative_finite(duration_seconds):
         duration_minutes = duration_seconds / 60
 
         if request.recommendation_type == "hotel":
             explanation_parts.append(
                 (
-                    f"it is about {duration_minutes:.0f} "
-                    f"minutes away by "
-                    f"{_travel_mode_label(request.travel_mode)}"
+                    f"The routing provider estimates {duration_minutes:.0f} "
+                    f"minutes one way by {_travel_mode_label(request.travel_mode)}."
                 )
+            )
+        elif route.get("endpointName"):
+            explanation_parts.append(
+                f"The routing provider estimates {duration_minutes:.0f} minutes via this stop "
+                f"to {route['endpointName']}."
             )
         else:
             explanation_parts.append(
-                "the estimated round trip is about "
+                "The routing provider estimates a round trip of about "
                 f"{duration_minutes:.0f} minutes "
-                f"by {_travel_mode_label(request.travel_mode)}"
+                f"by {_travel_mode_label(request.travel_mode)}."
             )
 
     remaining_visit_minutes = _number_or_none(route.get("remainingVisitMinutes"))
 
-    if (
+    if request.conversation_timing is not None and request.conversation_timing[0] is not None:
+        feasible = route.get("timeFeasible")
+        if feasible is None:
+            explanation_parts.append("Travel evidence for the full route is unavailable, so time feasibility is unknown.")
+        else:
+            visit = route["plannedVisitSeconds"] / 60
+            duration_label = "your" if route["visitDurationSource"] == "traveller" else "an estimated"
+            explanation_parts.append(
+                f"With {duration_label} {visit:g}-minute visit and reserved buffers, "
+                + ("this stop fits the supplied time allowance." if feasible else "this stop exceeds the supplied time allowance.")
+            )
+    elif (
         request.recommendation_type
         in {
             "attraction",
             "restaurant",
         }
-        and remaining_visit_minutes is not None
+        and route.get("available") is True
+        and _nonnegative_finite(duration_seconds)
+        and _nonnegative_finite(remaining_visit_minutes)
     ):
         explanation_parts.append(
-            "after the estimated round trip, "
+            "Within the supplied time window, "
             f"about {remaining_visit_minutes:.0f} "
-            "minutes remain for the visit"
+            "minutes remain after estimated travel."
         )
 
-    weather_status = weather_assessment.get("status")
-
-    if weather_status == "suitable":
-        explanation_parts.append("the forecast is suitable for this type of visit")
-
-    elif weather_status == "warning":
-        explanation_parts.append(
-            "the forecast may affect the visit, " "so some preparation is recommended"
-        )
-
-    elif weather_status == "unsuitable":
-        explanation_parts.append(
-            "the forecast may make this visit " "unsuitable at the selected time"
-        )
+    explanation_parts.append(_weather_evidence_message(candidate.get("weather"), weather_assessment))
 
     if partner_match:
         explanation_parts.append(
-            "its categories also align with the " "selected traveller type"
+            "The ranking uses a category-based estimate for your traveller type. "
+            "Individual suitability has not been verified."
         )
 
-    if not explanation_parts:
-        return "This place matches the available " "recommendation information."
-
-    return "Recommended because " + ", ".join(explanation_parts) + "."
+    return " ".join(explanation_parts)
 
 
 def _provider_searches(
@@ -1081,6 +1123,7 @@ async def _collect_candidates(
     ]
 
     search_errors: list[Exception] = []
+    excluded_place_ids: set[str] = set()
 
     for search_index, ((provider_filter, category), result) in enumerate(
         zip(
@@ -1103,6 +1146,10 @@ async def _collect_candidates(
             place_id = raw_place.get("id")
 
             if not isinstance(place_id, str) or not place_id.strip():
+                continue
+
+            if has_excluded_food_category(request, raw_place):
+                excluded_place_ids.add(place_id)
                 continue
 
             if place_id not in search_place_ids[search_index]:
@@ -1177,7 +1224,9 @@ async def _collect_candidates(
         )
 
     if candidates:
-        return candidates[:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
+        return [
+            candidate for candidate in candidates if candidate["id"] not in excluded_place_ids
+        ][:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
 
     if search_errors:
         first_error = search_errors[0]
@@ -1271,6 +1320,17 @@ async def _load_route_information(
     if not routable_candidates:
         return None
 
+    timing = request.conversation_timing
+    endpoint = timing[1] if timing is not None else None
+    final_index = 0
+    overflow = None
+    if endpoint is not None and (endpoint.latitude, endpoint.longitude) != route_locations[0]:
+        if len(route_locations) == MAXIMUM_MATRIX_LOCATIONS:
+            overflow, _ = routable_candidates.pop()
+            route_locations.pop()
+        final_index = len(route_locations)
+        route_locations.append((endpoint.latitude, endpoint.longitude))
+
     try:
         matrix = await get_route_matrix(
             locations=route_locations,
@@ -1280,7 +1340,10 @@ async def _load_route_information(
         for candidate in candidates:
             fallback_distance = _number_or_none(candidate.get("distanceMeters"))
 
-            if request.recommendation_type == "hotel":
+            if final_index:
+                journey_distance = None
+                fallback_distance = None
+            elif request.recommendation_type == "hotel":
                 journey_distance = fallback_distance
             else:
                 journey_distance = (
@@ -1320,38 +1383,10 @@ async def _load_route_information(
     distances = raw_distances if isinstance(raw_distances, list) else []
 
     for candidate, matrix_index in routable_candidates:
-        outbound_duration = None
-        return_duration = None
-        outbound_distance = None
-        return_distance = None
-
-        if (
-            durations
-            and isinstance(durations[0], list)
-            and matrix_index < len(durations[0])
-        ):
-            outbound_duration = _number_or_none(durations[0][matrix_index])
-
-        if (
-            matrix_index < len(durations)
-            and isinstance(durations[matrix_index], list)
-            and durations[matrix_index]
-        ):
-            return_duration = _number_or_none(durations[matrix_index][0])
-
-        if (
-            distances
-            and isinstance(distances[0], list)
-            and matrix_index < len(distances[0])
-        ):
-            outbound_distance = _number_or_none(distances[0][matrix_index])
-
-        if (
-            matrix_index < len(distances)
-            and isinstance(distances[matrix_index], list)
-            and distances[matrix_index]
-        ):
-            return_distance = _number_or_none(distances[matrix_index][0])
+        outbound_duration = matrix_value(durations, 0, matrix_index)
+        return_duration = matrix_value(durations, matrix_index, final_index)
+        outbound_distance = matrix_value(distances, 0, matrix_index)
+        return_distance = matrix_value(distances, matrix_index, final_index)
 
         round_trip_duration = (
             outbound_duration + return_duration
@@ -1405,14 +1440,15 @@ async def _load_route_information(
             "travelMode": request.travel_mode,
             "outboundDurationSeconds": outbound_duration,
             "returnDurationSeconds": return_duration,
-            "roundTripDurationSeconds": round_trip_duration,
+            "roundTripDurationSeconds": round_trip_duration if final_index == 0 else None,
+            "endpointName": endpoint.display_name if final_index and endpoint is not None else None,
             "durationSeconds": journey_duration,
             "durationMinutes": (
                 journey_duration / 60 if journey_duration is not None else None
             ),
             "outboundDistanceMeters": outbound_distance,
             "returnDistanceMeters": return_distance,
-            "roundTripDistanceMeters": round_trip_distance,
+            "roundTripDistanceMeters": round_trip_distance if final_index == 0 else None,
             "distanceMeters": journey_distance,
             "distanceKilometres": (
                 journey_distance / 1000 if journey_distance is not None else None
@@ -1422,6 +1458,11 @@ async def _load_route_information(
             "timeFeasible": time_feasible,
             "totalPlannedMinutes": total_planned_minutes,
         }
+        if timing is not None and timing[0] is not None:
+            _assess_conversation_time(candidate, request, timing[0], timing[2], outbound_duration, return_duration)
+
+    if overflow is not None:
+        await _load_route_information(request, [overflow])
 
     return {
         "locations": [
@@ -1433,6 +1474,29 @@ async def _load_route_information(
         ],
         "durationsSeconds": durations,
     }
+
+
+def _assess_conversation_time(candidate, request, allowance, preferences, outbound, final):
+    route = candidate["route"]
+    route["availableTimeMinutes"] = allowance / 60
+    if outbound is None or final is None:
+        return
+    categories = [
+        category["name"] for category in candidate.get("categories", [])
+        if isinstance(category, dict) and isinstance(category.get("name"), str)
+    ]
+    visit = visit_duration(request.recommendation_type, preferences, categories)
+    reserved = leg_buffer_seconds(outbound) + leg_buffer_seconds(final) + STOP_BUFFER_SECONDS
+    remaining = allowance - scheduled_travel_seconds(outbound) - scheduled_travel_seconds(final) - reserved
+    chosen = min(visit.target, max(visit.minimum, remaining))
+    route.update(
+        remainingVisitMinutes=max(0, remaining) / 60,
+        timeFeasible=remaining >= visit.minimum,
+        totalPlannedMinutes=(allowance - remaining + chosen) / 60,
+        plannedVisitSeconds=chosen,
+        reservedBufferSeconds=reserved,
+        visitDurationSource="traveller" if visit.supplied else "estimate",
+    )
 
 
 async def _load_weather_summary_for_coordinates(
@@ -1541,10 +1605,12 @@ def _score_candidates(
             weather_summary,
         )
 
-        partner_score, partner_match = _partner_score(
-            candidate,
-            request.travel_partner,
-        )
+        party_explanation = ""
+        if request.party_context is None:
+            partner_score, partner_match = _partner_score(candidate, request.travel_partner)
+        else:
+            partner_score, party_explanation = _conversation_party_evidence(candidate, request)
+            partner_match = False
 
         category_score = _category_score(candidate)
         route_score = _route_score(route=route)
@@ -1555,12 +1621,19 @@ def _score_candidates(
             weather_score = 0.0
 
         search_score = _search_rank_score(candidate)
+        preference_evidence = evaluate_preferences(request, candidate)
+        preference_score = min(len(preference_evidence.matched), 3) * 2
 
         total_score = (
             category_score + route_score + weather_score + partner_score + search_score
+            + preference_score
         )
 
-        candidate["weatherSuitability"] = weather_assessment
+        candidate["weatherSuitability"] = {
+            **weather_assessment,
+            "status": weather_assessment["status"] if _forecast_evidence(weather_summary) else "unknown",
+            "message": _weather_evidence_message(weather_summary, weather_assessment),
+        }
         candidate["score"] = round(total_score, 2)
 
         candidate["scoreBreakdown"] = {
@@ -1570,6 +1643,8 @@ def _score_candidates(
             "travelPartner": round(partner_score, 2),
             "searchRelevance": round(search_score, 2),
         }
+        if preference_score:
+            candidate["scoreBreakdown"]["preferences"] = preference_score
 
         candidate["explanation"] = _build_explanation(
             candidate=candidate,
@@ -1578,6 +1653,11 @@ def _score_candidates(
             weather_assessment=weather_assessment,
             partner_match=partner_match,
         )
+        preference_explanation = preference_evidence.explanation()
+        if preference_explanation:
+            candidate["explanation"] += f" {preference_explanation}"
+        if party_explanation:
+            candidate["explanation"] += f" {party_explanation}"
 
     def sort_duration(candidate: dict[str, Any]) -> float:
         route = candidate.get("route")
@@ -1609,6 +1689,7 @@ async def generate_recommendations(
     *,
     requested_count: int | None = None,
     include_internal_route_matrix: bool = False,
+    explicit_place_name: str | None = None,
 ) -> dict[str, Any]:
     """Generate ranked and explainable travel recommendations."""
 
@@ -1637,7 +1718,10 @@ async def generate_recommendations(
             "topRecommendations": [],
             "moreRecommendations": [],
             "message": (
-                "No matching places were found " "for the selected categories."
+                "No places were found for these categories and food exclusions. "
+                "Provider categories cannot verify ingredients or allergy safety."
+                if request.restaurant_food_avoidances
+                else "No matching places were found for the selected categories."
             ),
         }
 
@@ -1663,6 +1747,22 @@ async def generate_recommendations(
         request,
         candidates,
     )
+
+    if explicit_place_name:
+        exact_name = " ".join(explicit_place_name.casefold().split())
+        exact_matches = [
+            candidate for candidate in candidates
+            if isinstance(candidate.get("name"), str)
+            and " ".join(candidate["name"].casefold().split()) == exact_name
+            and is_supported_coordinate(candidate.get("latitude"), candidate.get("longitude"))
+        ]
+        if len(exact_matches) == 1:
+            # Preserve an explicitly named, verified venue in the initial
+            # page while keeping the other ranked results in their order.
+            preferred = exact_matches[0]
+            candidates = [preferred, *(candidate for candidate in candidates if candidate is not preferred)]
+            for rank, candidate in enumerate(candidates, 1):
+                candidate["rank"] = rank
 
     selected_candidates = candidates[:output_count]
 

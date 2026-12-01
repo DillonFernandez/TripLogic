@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import asyncio
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -12,6 +13,8 @@ from app.conversation_models import (
     TravelLocationSource,
 )
 from app.open_meteo import search_sri_lankan_locations
+from app.foursquare import search_places
+from app.sri_lanka_boundary import is_supported_coordinate
 
 
 ADMINISTRATIVE_SEAT_FEATURE_PREFIXES = (
@@ -37,6 +40,7 @@ class LocationResolution:
     status: LocationResolutionStatus
     location: TravelLocation | None = None
     candidates: tuple[str, ...] = ()
+    candidate_locations: tuple[TravelLocation, ...] = ()
 
     @property
     def is_verified(self) -> bool:
@@ -58,7 +62,7 @@ async def resolve_sri_lankan_location(
         )
 
     results = await search_sri_lankan_locations(
-        normalized_query,
+        normalized_query.split(",", 1)[0].strip(),
         limit=8,
     )
 
@@ -66,6 +70,69 @@ async def resolve_sri_lankan_location(
         query=normalized_query,
         results=results,
     )
+
+
+async def resolve_sri_lankan_venue(query: str, *, hotel: bool = False) -> LocationResolution:
+    name, _, locality = query.partition(",")
+    name, locality = name.strip(), locality.strip()
+    if not 2 <= len(name) <= 80:
+        return LocationResolution(LocationResolutionStatus.NOT_FOUND)
+    if locality:
+        scope = await resolve_sri_lankan_location(locality)
+        if not scope.is_verified:
+            return LocationResolution(LocationResolutionStatus.NOT_FOUND)
+        anchor = scope.location
+        pools = [await search_places(query=name, latitude=anchor.latitude, longitude=anchor.longitude,
+                                    radius=10000, limit=12)]
+    else:
+        # The established provider API bounds a search to 100 km. Search
+        # overlapping Sri Lankan regions without assuming a venue's locality.
+        pools = await asyncio.gather(*(search_places(query=name, latitude=lat, longitude=lon,
+            radius=100000, limit=12) for lat, lon in ((7.2906, 80.6337), (6.9271, 79.8612),
+                (6.0535, 80.2210), (8.3114, 80.4037), (8.5874, 81.2152), (9.6615, 80.0255),
+                (7.7102, 81.6924), (6.1241, 81.1185), (8.0243, 79.8283))))
+    return resolve_venue_results(name, [place for pool in pools for place in pool], hotel=hotel)
+
+
+def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: bool = False) -> LocationResolution:
+    def identity(value: str) -> str:
+        return _normalize_location_text(value).removeprefix("the ")
+
+    def hotel_identity(value: str) -> str:
+        return re.sub(r" (?:hotel|resort)$", "", identity(value))
+
+    matches = {}
+    for place in places:
+        address = place.get("location") or {}
+        categories = {str(item.get("name", "")).casefold() for item in place.get("categories", [])}
+        is_hotel = any(re.search(r"\b(?:hotel|resort|motel|guest house|bed and breakfast|hostel|lodging)\b", label) for label in categories)
+        provider_id, venue_name = place.get("id"), place.get("name")
+        if not provider_id or not venue_name or not categories or (hotel and not is_hotel):
+            continue
+        if address.get("country") not in ("LK", "Sri Lanka") or not is_supported_coordinate(place.get("latitude"), place.get("longitude")):
+            continue
+        primary_name = re.sub(r"\s+\([^()]+\)$", "", venue_name)
+        if identity(name) not in {identity(venue_name), identity(primary_name)} and not (
+            hotel and hotel_identity(name) == hotel_identity(primary_name)
+        ):
+            continue
+        if provider_id in matches:
+            continue
+        locality = _optional_text(address.get("locality"))
+        street = _optional_text(address.get("address"))
+        label = ", ".join(dict.fromkeys(filter(None, (venue_name, street.rstrip(", ") if street else None, locality))))
+        matches[provider_id] = TravelLocation(display_name=label[:150], locality_name=locality,
+            source=TravelLocationSource.FIXED_PLACE, provider_place_id=provider_id, country_code="LK",
+            latitude=place["latitude"], longitude=place["longitude"], verified=True)
+    if len(matches) == 1:
+        return LocationResolution(LocationResolutionStatus.VERIFIED, location=next(iter(matches.values())))
+    if not matches:
+        return LocationResolution(LocationResolutionStatus.NOT_FOUND)
+    candidates = tuple(list(matches.values())[:8])
+    labels = [item.display_name for item in candidates]
+    candidates = tuple(item.model_copy(update={"display_name": f"{item.display_name[:110]} ({item.latitude:.5f}, {item.longitude:.5f})"})
+                       if labels.count(item.display_name) > 1 else item for item in candidates)
+    return LocationResolution(LocationResolutionStatus.AMBIGUOUS, candidates=tuple(p.display_name for p in candidates), candidate_locations=candidates)
 
 
 def resolve_location_results(
@@ -100,39 +167,37 @@ def resolve_location_results(
         is not None
     ]
 
-    corroborated_results = [
-        (result, evidence)
-        for result, evidence in scored_results
-        if evidence[0] > 0
-    ]
+    # Rank is not disambiguation: an exact village and a populous town can both
+    # be plausible. Collapse only duplicate records for the same nearby locality.
+    distinct_results = []
+    for result, evidence in sorted(scored_results, key=lambda item: item[1], reverse=True):
+        if not any(_same_locality(result, existing) for existing in distinct_results):
+            distinct_results.append(result)
 
-    if corroborated_results:
-        best_evidence = max(
-            evidence for _, evidence in corroborated_results
-        )
-        best_results = [
-            result
-            for result, evidence in corroborated_results
-            if evidence == best_evidence
-        ]
-    else:
-        best_results = []
-
-    if len(best_results) == 1:
+    if len(distinct_results) == 1 and any(e[0] > 0 for _, e in scored_results):
         return LocationResolution(
             status=LocationResolutionStatus.VERIFIED,
-            location=_build_travel_location(best_results[0]),
+            location=_build_travel_location(distinct_results[0]),
         )
 
     candidate_results = (
-        [result for result, _ in scored_results]
+        distinct_results
         if scored_results
         else valid_results
     )
 
+    candidate_locations = [_build_travel_location(r) for r in candidate_results]
+    labels = [location.display_name for location in candidate_locations]
+    candidate_locations = [
+        location.model_copy(update={"display_name": (
+            f"{location.display_name[:110]} ({location.latitude:.5f}, {location.longitude:.5f})"
+        )}) if labels.count(location.display_name) > 1 else location
+        for location in candidate_locations
+    ]
     return LocationResolution(
         status=LocationResolutionStatus.AMBIGUOUS,
-        candidates=_unique_candidate_labels(candidate_results),
+        candidates=tuple(location.display_name for location in candidate_locations),
+        candidate_locations=tuple(candidate_locations),
     )
 
 
@@ -179,6 +244,7 @@ def _is_valid_result(
         and math.isfinite(float(longitude))
         and -90 <= float(latitude) <= 90
         and -180 <= float(longitude) <= 180
+        and is_supported_coordinate(latitude, longitude)
     )
 
 
@@ -209,7 +275,8 @@ def _match_evidence(
     )
 
     if qualifiers and not all(
-        qualifier in admin_values or qualifier == "sri lanka"
+        any(_admin_identity(qualifier) == _admin_identity(value) for value in admin_values)
+        or qualifier == "sri lanka"
         for qualifier in qualifiers
     ):
         return None
@@ -250,6 +317,43 @@ def _match_evidence(
         1 if population is not None and population > 0 else 0,
         name_evidence,
     )
+
+
+def _admin_identity(value: str) -> str:
+    return re.sub(r"\s+(?:district|province|division)$", "", value).strip()
+
+
+def _same_locality(first: dict, second: dict) -> bool:
+    name1 = _without_generic_locality_suffix(_normalize_location_text(str(first.get("name") or "")))
+    name2 = _without_generic_locality_suffix(_normalize_location_text(str(second.get("name") or "")))
+    same_administration = all(first.get(key) == second.get(key) for key in ("admin1", "admin2", "admin3", "admin4"))
+    return name1 == name2 and same_administration and (
+        (float(first["latitude"]) - float(second["latitude"])) ** 2
+        + (float(first["longitude"]) - float(second["longitude"])) ** 2
+    ) < 0.0005 ** 2
+
+
+def choose_location_candidate(location: TravelLocation, text: str) -> TravelLocation | None:
+    """Resolve only an explicit unique reference to the saved, displayed set."""
+    candidates = location.verification_candidates
+    if not candidates:
+        return None
+    reply = _normalize_location_text(text)
+    ordinal = re.fullmatch(
+        r"(?:(?:use|choose|select|i mean) )?(?:the )?"
+        r"(first|second|third|fourth|fifth|sixth|seventh|eighth|[1-8])"
+        r"(?: (?:one|option|location))?(?: please)?", reply,
+    )
+    if ordinal:
+        token = ordinal.group(1)
+        names = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
+        index = int(token) - 1 if token.isdigit() else names.index(token)
+        return candidates[index] if index < len(candidates) and candidates[index].is_route_ready else None
+    tokens = set(re.sub(r"\b(?:use|choose|select|please|the|one|in|location|district|province|division)\b", " ", reply).replace(",", " ").split())
+    if not tokens or tokens & {"not", "no", "maybe", "or", "except", "but"}:
+        return None
+    matches = [c for c in candidates if tokens <= set(_normalize_location_text(c.display_name).replace(",", " ").split()) and c.is_route_ready]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _query_parts(

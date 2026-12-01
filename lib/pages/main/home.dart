@@ -3,26 +3,39 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:trip_logic/models/conversation_message.dart';
+import 'package:trip_logic/models/conversation_turn_request.dart';
+import 'package:trip_logic/models/conversation_turn_response.dart';
+import 'package:trip_logic/models/travel_context.dart';
 import 'package:trip_logic/pages/main/profile.dart';
 import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/services/conversation_store_service.dart';
+import 'package:trip_logic/services/device_location_service.dart';
+import 'package:trip_logic/services/gps_chat_intent.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/widgets/recommendation_group_view.dart';
 
 bool shouldRenderConversationMessageText(ConversationMessage message) {
-  return !message.hasRecommendationGroups;
+  return message.type == ConversationMessageType.itinerary ||
+      message.data['showRecommendationNotice'] == true ||
+      !message.hasRecommendationGroups;
 }
 
 class _ChatEntry {
   _ChatEntry(this.title)
     : id = null,
-      contextRevision = 0,
+      travelContext = TravelContext(),
       pinned = false,
       messages = <ConversationMessage>[];
 
   String title;
   String? id;
-  int contextRevision;
+  TravelContext travelContext;
+  ConversationNextAction nextAction = ConversationNextAction.none;
+  int loadGeneration = 0;
+  DateTime? updatedAt;
+  String preview = '';
+  PendingGpsRequest? pendingGps;
+  String? gpsExplanation;
   bool pinned;
   final List<ConversationMessage> messages;
 }
@@ -40,8 +53,14 @@ class _HomePageState extends State<HomePage> {
   int _selectedChatIndex = 0;
   late final ApiService _apiService;
   late final ConversationStoreService _conversationStoreService;
+  final _gpsIntents = GpsChatIntentStore();
+  final _deviceLocation = const DeviceLocationService();
+  bool _gpsInProgress = false;
   StreamSubscription<List<StoredConversationSummary>>? _chatSubscription;
   bool _isSendingMessage = false;
+  String? _activeTurnId;
+  _ChatEntry? _sendingChat;
+  late final AppLifecycleListener _appLifecycle;
   late final ScrollController _scrollController;
   late final TextEditingController _messageController;
   bool _hasScrolled = false;
@@ -59,12 +78,23 @@ class _HomePageState extends State<HomePage> {
 
     _scrollController = ScrollController()..addListener(_handleScroll);
     _messageController = TextEditingController();
+    _appLifecycle = AppLifecycleListener(
+      onResume: () {
+        final entry = _selectedChat;
+        final user = FirebaseAuth.instance.currentUser;
+        if (entry.id != null && user != null) {
+          unawaited(_reloadSavedChat(entry, uid: user.uid, showError: false));
+          unawaited(_restoreGps(entry, user.uid));
+        }
+      },
+    );
 
     _startWatchingChats();
   }
 
   @override
   void dispose() {
+    _appLifecycle.dispose();
     _chatSubscription?.cancel();
     _drawerFeedbackTimer?.cancel();
     _apiService.close();
@@ -106,40 +136,18 @@ class _HomePageState extends State<HomePage> {
         if (entry.id != null) entry.id!: entry,
     };
 
-    final unsavedChats = _chatHistory
-        .where((entry) => entry.id == null)
-        .toList();
-
+    final unsavedChats = _chatHistory.where((entry) => entry.id == null);
     final mergedEntries = <_ChatEntry>[];
-
     for (final storedChat in storedChats) {
-      var entry = existingEntriesById[storedChat.id];
-
-      if (entry == null) {
-        final matchingUnsavedIndex = unsavedChats.indexWhere((candidate) {
-          final lastLocalMessage = candidate.messages.isEmpty
-              ? ''
-              : candidate.messages.last.text.trim();
-
-          return candidate.title.trim() == storedChat.title.trim() &&
-              (lastLocalMessage.isEmpty ||
-                  lastLocalMessage == storedChat.lastMessageText);
-        });
-
-        if (matchingUnsavedIndex >= 0) {
-          entry = unsavedChats.removeAt(matchingUnsavedIndex);
-        } else {
-          entry = _ChatEntry(storedChat.title);
-        }
-      }
-
-      entry
-        ..id = storedChat.id
-        ..title = storedChat.title
-        ..pinned = storedChat.pinned
-        ..contextRevision = storedChat.contextRevision;
-
+      final entry =
+          existingEntriesById[storedChat.id] ?? _ChatEntry(storedChat.title);
+      _applySummary(entry, storedChat);
       mergedEntries.add(entry);
+    }
+    if (_sendingChat case final sendingChat?) {
+      if (sendingChat.id != null && !mergedEntries.contains(sendingChat)) {
+        mergedEntries.add(sendingChat);
+      }
     }
 
     mergedEntries.addAll(unsavedChats);
@@ -205,32 +213,29 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  void _openSearch() async {
-    final selectedChat = await Navigator.of(context).push<String?>(
+  Future<void> _openSearch() async {
+    final id = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => ChatSearchPage(
-          chatHistory: _chatHistory
-              .where(_hasMeaningfulChatTitle)
-              .map((entry) => entry.title)
-              .toList(),
-          selectedChat: _hasMeaningfulChatTitle(_selectedChat)
-              ? _selectedChat.title
-              : '',
+          chatHistory: [
+            for (final entry in _chatHistory)
+              if (entry.id != null)
+                SavedChatSearchEntry(
+                  entry.id!,
+                  entry.title,
+                  entry.preview,
+                  entry.updatedAt,
+                ),
+          ],
+          selectedChatId: _selectedChat.id,
         ),
       ),
     );
-
-    if (selectedChat == null) {
-      return;
-    }
-
-    final selectedIndex = _chatHistory.indexWhere(
-      (entry) => entry.title == selectedChat,
-    );
-    if (selectedIndex != -1) {
-      setState(() {
-        _selectedChatIndex = selectedIndex;
-      });
+    if (!mounted || id == null) return;
+    final index = _chatHistory.indexWhere((entry) => entry.id == id);
+    if (index != -1) {
+      _scaffoldKey.currentState?.closeDrawer();
+      await _openStoredChat(_chatHistory[index]);
     }
   }
 
@@ -257,7 +262,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   bool get _canSendMessage {
-    return !_isSendingMessage && _messageController.text.trim().isNotEmpty;
+    return !_isSendingMessage &&
+        !_gpsInProgress &&
+        _messageController.text.trim().isNotEmpty;
   }
 
   Future<void> _handleSendPressed() async {
@@ -282,198 +289,406 @@ class _HomePageState extends State<HomePage> {
 
     final messageText = _messageController.text.trim();
     final selectedChat = _selectedChat;
+    if (requestsCurrentGps(messageText)) {
+      await _requestGps(selectedChat, user.uid, messageText);
+      return;
+    }
+    await _sendConversationMessage(selectedChat, user.uid, messageText);
+  }
 
-    PreparedConversationTurn? preparedTurn;
-    ConversationMessage? loadingMessage;
-
-    setState(() {
-      _isSendingMessage = true;
-      _messageController.clear();
-    });
-
+  Future<void> _requestGps(_ChatEntry entry, String uid, String text) async {
+    setState(() => _gpsInProgress = true);
     try {
-      preparedTurn = await _conversationStoreService.prepareTravellerMessage(
-        uid: user.uid,
-        text: messageText,
-        chatId: selectedChat.id,
-        initialTitle: selectedChat.title,
-      );
-
-      final travellerMessage = ConversationMessage.travellerText(
-        id: preparedTurn.travellerMessageId,
-        turnId: preparedTurn.turnId,
-        sequence: preparedTurn.travellerMessageSequence,
-        text: preparedTurn.text,
-        createdAt: preparedTurn.clientCreatedAt,
-      );
-
-      if (!mounted) {
-        return;
-      }
-
-      loadingMessage = ConversationMessage.loading(
-        id: 'loading_${preparedTurn.travellerMessageId}',
-        turnId: preparedTurn.turnId,
-        sequence: preparedTurn.travellerMessageSequence + 1,
-        text: 'Thinking...',
-      );
-
-      setState(() {
-        selectedChat.id = preparedTurn!.chatId;
-        selectedChat.messages
-          ..add(travellerMessage)
-          ..add(loadingMessage!);
-      });
-
-      _scrollToLatestMessage();
-
-      final response = await _apiService.processConversationTurn(
-        preparedTurn.toRequest(),
-      );
-
-      if (!mounted) {
-        return;
-      }
-
-      setState(() {
-        selectedChat.messages.removeWhere(
-          (message) => message.id == loadingMessage?.id,
-        );
-
-        final travellerIndex = selectedChat.messages.indexWhere(
-          (message) => message.id == preparedTurn!.travellerMessageId,
-        );
-
-        if (travellerIndex != -1) {
-          selectedChat.messages[travellerIndex] = selectedChat
-              .messages[travellerIndex]
-              .copyWith(
-                deliveryStatus: ConversationMessageDeliveryStatus.delivered,
-              );
-        }
-
-        selectedChat.contextRevision = response.contextRevision;
-        selectedChat.messages.addAll(response.assistantMessages);
-
-        final suggestedTitle = response.suggestedChatTitle;
-
-        if (suggestedTitle != null && suggestedTitle.trim().isNotEmpty) {
-          selectedChat.title = suggestedTitle.trim();
-        }
-
-        _isSendingMessage = false;
-      });
-
-      _scrollToLatestMessage();
-    } catch (error, stackTrace) {
-      debugPrint('Conversation send failed: $error');
-      debugPrintStack(stackTrace: stackTrace);
-
-      if (!mounted) {
-        return;
-      }
-
-      setState(() {
-        selectedChat.messages.removeWhere(
-          (message) => message.id == loadingMessage?.id,
-        );
-
-        if (preparedTurn == null) {
-          _messageController.text = messageText;
-          _messageController.selection = TextSelection.collapsed(
-            offset: _messageController.text.length,
+      final chatId = entry.id ?? _conversationStoreService.allocateChatId(uid);
+      final pending = PendingGpsRequest(chatId, text);
+      await _gpsIntents.save(uid, pending);
+      if (entry.id == null) {
+        // Assign the ID so the chat-list listener retains this entry.
+        entry.id = chatId;
+        try {
+          await _conversationStoreService.createGpsDraftChat(
+            uid,
+            chatId,
+            entry.title,
           );
-        } else {
-          final travellerIndex = selectedChat.messages.indexWhere(
-            (message) => message.id == preparedTurn!.travellerMessageId,
-          );
-
-          if (travellerIndex != -1) {
-            selectedChat.messages[travellerIndex] = selectedChat
-                .messages[travellerIndex]
-                .copyWith(
-                  deliveryStatus: ConversationMessageDeliveryStatus.failed,
-                );
-          }
+        } catch (_) {
+          entry.id = null;
+          await _gpsIntents.clear(uid, chatId);
+          rethrow;
         }
-
-        _isSendingMessage = false;
+      }
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+      setState(() {
+        entry.pendingGps = pending;
+        entry.gpsExplanation = null;
+        if (identical(_selectedChat, entry) &&
+            _messageController.text.trim() == text) {
+          _messageController.clear();
+        }
       });
-
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Unable to send the message. Please try again.'),
-            behavior: SnackBarBehavior.floating,
+            content: Text('Unable to save this location request.'),
           ),
         );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _gpsInProgress = false);
+    }
+    await _completeGps(entry, uid, requestPermission: true);
+  }
+
+  Future<void> _restoreGps(_ChatEntry entry, String uid) async {
+    final chatId = entry.id;
+    if (chatId == null || _gpsInProgress || _isSendingMessage) return;
+    PendingGpsRequest? pending;
+    try {
+      pending = await _gpsIntents.read(uid, chatId);
+    } catch (_) {
+      return;
+    }
+    if (!mounted ||
+        !identical(_selectedChat, entry) ||
+        _gpsInProgress ||
+        _isSendingMessage ||
+        FirebaseAuth.instance.currentUser?.uid != uid) {
+      return;
+    }
+    setState(() => entry.pendingGps = pending);
+    if (pending != null &&
+        pending.failure != LocationFailureReason.timeout &&
+        pending.failure != LocationFailureReason.unavailable) {
+      await _completeGps(entry, uid, requestPermission: false);
     }
   }
 
-  Future<void> _openStoredChat(_ChatEntry chatEntry) async {
-    Navigator.of(context).pop();
-
-    final chatId = chatEntry.id;
-
-    final selectedIndex = _chatHistory.indexWhere(
-      (entry) => identical(entry, chatEntry) || entry.id == chatId,
-    );
-
-    if (selectedIndex >= 0) {
-      setState(() {
-        _selectedChatIndex = selectedIndex;
-      });
-    }
-
-    if (chatId == null || chatEntry.messages.isNotEmpty) {
+  Future<void> _completeGps(
+    _ChatEntry entry,
+    String uid, {
+    required bool requestPermission,
+  }) async {
+    final pending = entry.pendingGps;
+    if (!mounted ||
+        pending == null ||
+        _gpsInProgress ||
+        _isSendingMessage ||
+        !identical(_selectedChat, entry) ||
+        FirebaseAuth.instance.currentUser?.uid != uid ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
-
-    final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
-      return;
+    setState(() => _gpsInProgress = true);
+    try {
+      final fix = await _deviceLocation.getCurrentLocation(
+        requestPermission: requestPermission,
+      );
+      if (!mounted ||
+          !identical(_selectedChat, entry) ||
+          FirebaseAuth.instance.currentUser?.uid != uid ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      await _sendConversationMessage(
+        entry,
+        uid,
+        pending.text,
+        deviceLocation: ConversationDeviceLocation(
+          latitude: fix.latitude,
+          longitude: fix.longitude,
+          accuracyMetres: fix.accuracyMeters,
+          capturedAt: fix.timestamp,
+          approximate: fix.approximate,
+        ),
+      );
+    } on LocationServiceException catch (error) {
+      final reason =
+          !requestPermission &&
+              error.reason == LocationFailureReason.permissionDenied &&
+              pending.failure == LocationFailureReason.permissionDeniedForever
+          ? LocationFailureReason.permissionDeniedForever
+          : error.reason;
+      final updated = pending.withFailure(reason);
+      if (mounted) {
+        setState(() {
+          entry.pendingGps = updated;
+          entry.gpsExplanation = null;
+        });
+      }
+      try {
+        await _gpsIntents.save(uid, updated);
+      } catch (_) {
+        if (mounted) {
+          setState(
+            () => entry.gpsExplanation =
+                'Unable to save the location recovery state.',
+          );
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _gpsInProgress = false);
     }
+  }
+
+  Future<void> _openGpsSettings(
+    _ChatEntry entry, {
+    required bool appSettings,
+  }) async {
+    var opened = false;
+    try {
+      opened = await (appSettings
+          ? _deviceLocation.openAppSettings()
+          : _deviceLocation.openLocationSettings());
+    } catch (_) {
+      // Keep the original request available if Android cannot open Settings.
+    }
+    if (mounted && !opened && identical(_selectedChat, entry)) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Unable to open settings.')));
+    }
+  }
+
+  Future<void> _sendConversationMessage(
+    _ChatEntry selectedChat,
+    String uid,
+    String messageText, {
+    ConversationDeviceLocation? deviceLocation,
+  }) async {
+    PreparedConversationTurn? preparedTurn;
+    final createChat = selectedChat.id == null;
+    final chatId =
+        selectedChat.id ?? _conversationStoreService.allocateChatId(uid);
+
+    setState(() {
+      selectedChat.id = chatId;
+      selectedChat.loadGeneration++;
+      _sendingChat = selectedChat;
+      _isSendingMessage = true;
+      if (deviceLocation == null) _messageController.clear();
+    });
 
     try {
-      final messages = await _conversationStoreService.loadMessages(
-        uid: user.uid,
+      final turn = await _conversationStoreService.prepareTravellerMessage(
+        uid: uid,
+        text: messageText,
         chatId: chatId,
+        createChat: createChat,
+        initialTitle: selectedChat.title,
       );
-
-      if (!mounted) {
-        return;
+      preparedTurn = turn;
+      if (deviceLocation != null) {
+        try {
+          await _gpsIntents.clear(uid, chatId);
+        } catch (_) {
+          // The prepared turn can still be delivered with its original fix.
+        } finally {
+          selectedChat.pendingGps = null;
+        }
       }
-
-      final currentIndex = _chatHistory.indexWhere(
-        (entry) => entry.id == chatId,
-      );
-
-      if (currentIndex < 0) {
-        return;
-      }
+      final loadingId = 'loading_${turn.travellerMessageId}';
+      if (!mounted) return;
 
       setState(() {
-        _chatHistory[currentIndex].messages
-          ..clear()
-          ..addAll(messages);
-
-        _selectedChatIndex = currentIndex;
+        _activeTurnId = turn.turnId;
+        selectedChat.loadGeneration++;
+        _mergeMessages(selectedChat, [
+          ConversationMessage.travellerText(
+            id: turn.travellerMessageId,
+            turnId: turn.turnId,
+            sequence: turn.travellerMessageSequence,
+            text: turn.text,
+            createdAt: turn.clientCreatedAt,
+          ),
+          ConversationMessage.loading(
+            id: loadingId,
+            turnId: turn.turnId,
+            sequence: turn.travellerMessageSequence + 1,
+            createdAt: turn.clientCreatedAt,
+          ),
+        ]);
       });
+      if (identical(_selectedChat, selectedChat)) _scrollToLatestMessage();
 
-      _scrollToLatestMessage();
-    } catch (error, stackTrace) {
-      debugPrint('Unable to load saved chat: $error');
-      debugPrintStack(stackTrace: stackTrace);
+      final response = await _apiService.processConversationTurn(
+        turn.toRequest(deviceLocation: deviceLocation),
+      );
+      if (!mounted) return;
 
-      if (!mounted) {
+      setState(() {
+        selectedChat.loadGeneration++;
+        if (response.contextRevision >= selectedChat.travelContext.revision) {
+          selectedChat.travelContext = response.context;
+          selectedChat.nextAction = response.nextAction;
+        }
+        final delivered = [
+          for (final message in selectedChat.messages)
+            if (message.id == turn.travellerMessageId)
+              message.copyWith(
+                deliveryStatus: ConversationMessageDeliveryStatus.delivered,
+              ),
+        ];
+        _mergeMessages(selectedChat, [
+          ...delivered,
+          ...response.assistantMessages,
+        ]);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      if (preparedTurn == null) {
+        setState(() {
+          if (createChat && selectedChat.updatedAt == null) {
+            selectedChat.id = null;
+          }
+          if (deviceLocation == null) {
+            _messageController.text = messageText;
+            _messageController.selection = TextSelection.collapsed(
+              offset: messageText.length,
+            );
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to save the message. Please try again.'),
+          ),
+        );
+      } else {
+        // A transport timeout cannot establish whether FastAPI committed.
+        setState(() => _activeTurnId = null);
+        await _reloadSavedChat(selectedChat, uid: uid, showError: false);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _activeTurnId = null;
+          _sendingChat = null;
+          _isSendingMessage = false;
+        });
+        if (identical(_selectedChat, selectedChat)) _scrollToLatestMessage();
+      }
+    }
+  }
+
+  void _mergeMessages(
+    _ChatEntry entry,
+    Iterable<ConversationMessage> incoming,
+  ) {
+    final messages = mergeConversationMessages(entry.messages, incoming);
+    entry.messages
+      ..clear()
+      ..addAll(messages);
+  }
+
+  Widget _pendingGpsNotice(_ChatEntry entry, ColorScheme colors) {
+    final pending = entry.pendingGps!;
+    final failure = pending.failure;
+    final message =
+        entry.gpsExplanation ??
+        switch (failure) {
+          LocationFailureReason.serviceDisabled =>
+            'Device location is off. Turn it on to continue this GPS request.',
+          LocationFailureReason.permissionDenied =>
+            'Location permission was denied. It is required to use your current GPS location.',
+          LocationFailureReason.permissionDeniedForever =>
+            'Location permission is required. Allow location access in the app settings to continue.',
+          LocationFailureReason.timeout =>
+            'The device did not provide a location in time. Your GPS request is still saved.',
+          LocationFailureReason.unavailable =>
+            'A fresh, valid device location could not be retrieved. Your GPS request is still saved.',
+          LocationFailureReason.approximateUnavailable =>
+            'Android did not supply a fresh approximate fix. Your GPS request is still saved. You can review location access in the app settings.',
+          null => 'Waiting for your current device location…',
+        };
+    return ColoredBox(
+      color: colors.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(liveRegion: true, child: Text(message)),
+            if (failure == LocationFailureReason.permissionDeniedForever ||
+                failure == LocationFailureReason.approximateUnavailable)
+              TextButton(
+                onPressed: () => _openGpsSettings(entry, appSettings: true),
+                child: const Text('Open App Settings'),
+              ),
+            if (failure == LocationFailureReason.serviceDisabled)
+              TextButton(
+                onPressed: () => _openGpsSettings(entry, appSettings: false),
+                child: const Text('Open Location Settings'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _applySummary(_ChatEntry entry, StoredConversationSummary summary) {
+    if (summary.contextRevision < entry.travelContext.revision) return;
+    entry
+      ..id = summary.id
+      ..title = summary.title
+      ..pinned = summary.pinned
+      ..travelContext = summary.context
+      ..nextAction = summary.nextAction
+      ..preview = summary.lastMessageText
+      ..updatedAt = summary.updatedAt;
+  }
+
+  Future<void> _openStoredChat(
+    _ChatEntry entry, {
+    bool closeDrawer = false,
+  }) async {
+    if (closeDrawer) Navigator.of(context).pop();
+    final index = _chatHistory.indexOf(entry);
+    if (index < 0) return;
+    setState(() => _selectedChatIndex = index);
+    final user = FirebaseAuth.instance.currentUser;
+    if (entry.id != null && user != null) {
+      await _reloadSavedChat(entry, uid: user.uid);
+      await _restoreGps(entry, user.uid);
+    }
+  }
+
+  Future<void> _reloadSavedChat(
+    _ChatEntry entry, {
+    required String uid,
+    bool showError = true,
+  }) async {
+    final chatId = entry.id!;
+    final generation = ++entry.loadGeneration;
+    try {
+      final messagesFuture = _conversationStoreService.loadMessages(
+        uid: uid,
+        chatId: chatId,
+      );
+      final summaryFuture = _conversationStoreService.loadSummary(
+        uid: uid,
+        chatId: chatId,
+      );
+      final (messages, summary) = await (messagesFuture, summaryFuture).wait;
+      if (!mounted ||
+          !_chatHistory.contains(entry) ||
+          generation != entry.loadGeneration) {
         return;
       }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to load this conversation.')),
-      );
+      setState(() {
+        _applySummary(entry, summary);
+        _mergeMessages(entry, messages);
+      });
+      if (identical(_selectedChat, entry)) _scrollToLatestMessage();
+    } catch (_) {
+      if (mounted &&
+          showError &&
+          identical(_selectedChat, entry) &&
+          generation == entry.loadGeneration) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to load this conversation.')),
+        );
+      }
     }
   }
 
@@ -1198,7 +1413,7 @@ class _HomePageState extends State<HomePage> {
                 overflow: TextOverflow.ellipsis,
               ),
               onTap: () {
-                _openStoredChat(chatEntry);
+                _openStoredChat(chatEntry, closeDrawer: true);
               },
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
@@ -1446,7 +1661,8 @@ class _HomePageState extends State<HomePage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 if (message.type ==
-                                    ConversationMessageType.loading)
+                                        ConversationMessageType.loading &&
+                                    message.turnId == _activeTurnId)
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -1474,7 +1690,10 @@ class _HomePageState extends State<HomePage> {
                                   message,
                                 ))
                                   Text(
-                                    message.text,
+                                    message.type ==
+                                            ConversationMessageType.loading
+                                        ? 'No response has been confirmed. Reopen this chat to check for a result.'
+                                        : message.text,
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: message.isFromTraveller
                                           ? colorScheme.onPrimary
@@ -1484,11 +1703,32 @@ class _HomePageState extends State<HomePage> {
                                 if (message.hasRecommendationGroups)
                                   for (final group
                                       in message.recommendationGroups)
-                                    RecommendationGroupView(group: group),
-                                if (message.hasFailed) ...[
+                                    RecommendationGroupView(
+                                      group: group,
+                                      selectedPlaceIds: _selectedChat
+                                          .travelContext
+                                          .requestGroups
+                                          .where(
+                                            (entry) =>
+                                                entry.id ==
+                                                group.requestGroupId,
+                                          )
+                                          .expand(
+                                            (entry) => entry.selectedPlaceIds,
+                                          )
+                                          .toSet(),
+                                    ),
+                                if (message.hasFailed ||
+                                    (message.isFromTraveller &&
+                                        message.deliveryStatus ==
+                                            ConversationMessageDeliveryStatus
+                                                .pending &&
+                                        message.turnId != _activeTurnId)) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    'Not delivered',
+                                    message.hasFailed
+                                        ? 'Not delivered'
+                                        : 'Response unconfirmed',
                                     style: theme.textTheme.labelSmall?.copyWith(
                                       color: message.isFromTraveller
                                           ? colorScheme.onPrimary
@@ -1503,6 +1743,8 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                 ),
+                if (_selectedChat.pendingGps != null)
+                  _pendingGpsNotice(_selectedChat, colorScheme),
                 Container(
                   padding: const EdgeInsets.all(16),
                   color: colorScheme.surface,
@@ -1594,15 +1836,24 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+class SavedChatSearchEntry {
+  const SavedChatSearchEntry(this.id, this.title, this.preview, this.updatedAt);
+
+  final String id;
+  final String title;
+  final String preview;
+  final DateTime? updatedAt;
+}
+
 class ChatSearchPage extends StatefulWidget {
   const ChatSearchPage({
     super.key,
     required this.chatHistory,
-    required this.selectedChat,
+    required this.selectedChatId,
   });
 
-  final List<String> chatHistory;
-  final String selectedChat;
+  final List<SavedChatSearchEntry> chatHistory;
+  final String? selectedChatId;
 
   @override
   State<ChatSearchPage> createState() => _ChatSearchPageState();
@@ -1624,13 +1875,16 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
     super.dispose();
   }
 
-  List<String> get _filteredChats {
+  List<SavedChatSearchEntry> get _filteredChats {
     if (_query.isEmpty) {
       return widget.chatHistory;
     }
 
     return widget.chatHistory
-        .where((chat) => chat.toLowerCase().contains(_query.toLowerCase()))
+        .where(
+          (chat) =>
+              chat.title.toLowerCase().contains(_query.trim().toLowerCase()),
+        )
         .toList();
   }
 
@@ -1702,11 +1956,33 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
                     itemCount: _filteredChats.length,
                     itemBuilder: (context, index) {
                       final chat = _filteredChats[index];
-                      final selected = chat == widget.selectedChat;
+                      final selected = chat.id == widget.selectedChatId;
+                      final duplicate = widget.chatHistory.any(
+                        (other) =>
+                            other.id != chat.id &&
+                            other.title.toLowerCase() ==
+                                chat.title.toLowerCase(),
+                      );
+                      final updated = chat.updatedAt;
+                      final timeLabel = updated == null
+                          ? ''
+                          : MaterialLocalizations.of(
+                              context,
+                            ).formatShortDate(updated.toLocal());
                       return ListTile(
-                        title: Text(chat),
+                        key: ValueKey(chat.id),
+                        title: Text(chat.title),
+                        subtitle: duplicate
+                            ? Text(
+                                [chat.preview, timeLabel, 'Chat ${chat.id}']
+                                    .where((value) => value.isNotEmpty)
+                                    .join(' · '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              )
+                            : null,
                         trailing: selected ? const Icon(Icons.check) : null,
-                        onTap: () => Navigator.of(context).pop(chat),
+                        onTap: () => Navigator.of(context).pop(chat.id),
                       );
                     },
                   ),

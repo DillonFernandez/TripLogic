@@ -80,8 +80,9 @@ async def get_weather_forecast(
     latitude: float,
     longitude: float,
     visit_date: date,
+    end_date: date | None = None,
 ) -> dict[str, Any]:
-    """Fetch hourly weather for one supported visit date."""
+    """Fetch hourly local weather for an inclusive, supported date range."""
 
     _validate_coordinates(
         latitude,
@@ -91,13 +92,17 @@ async def get_weather_forecast(
     _validate_visit_date(
         visit_date,
     )
+    if end_date is not None:
+        _validate_visit_date(end_date)
+        if end_date < visit_date:
+            raise HTTPException(status_code=422, detail="The forecast end date cannot precede its start date.")
 
     params = {
         "latitude": latitude,
         "longitude": longitude,
         "timezone": "Asia/Colombo",
         "start_date": visit_date.isoformat(),
-        "end_date": visit_date.isoformat(),
+        "end_date": (end_date or visit_date).isoformat(),
         "current": ",".join(
             [
                 "temperature_2m",
@@ -234,7 +239,7 @@ async def get_weather_forecast(
 
     returned_timezone = payload.get("timezone")
 
-    if not isinstance(returned_timezone, str):
+    if not isinstance(returned_timezone, str) and end_date is None:
         returned_timezone = "Asia/Colombo"
 
     return {

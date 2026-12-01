@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -16,6 +18,8 @@ from app.conversation_models import (
     TravelContext,
 )
 from app.firebase import firestore_db
+from app.conversation_context_requirements import refresh_missing_fields
+from app.conversation_recommendation_pages import context_key, matches_pool
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +187,10 @@ def _load_recent_messages(
             sequence = message_data.get("sequence")
             text = message_data.get("text")
             author = message_data.get("author")
+            if message_data.get("type") in {"loading", "error"} or message_data.get("deliveryStatus") == "failed":
+                continue
+            if author == "traveller" and message_data.get("deliveryStatus") == "pending":
+                continue
 
             if (
                 isinstance(sequence, bool)
@@ -251,8 +259,101 @@ def validate_traveller_message(
         message_data=message_data,
         request=request,
     )
+    if message_data.get("requestId") == request.request_id:
+        try:
+            outcome = _loading_reference(state.chat_reference, request).get()
+        except GoogleAPICallError as error:
+            raise HTTPException(status_code=503, detail="Unable to read request progress.") from error
+        if outcome.exists and (outcome.to_dict() or {}).get("type") == "error":
+            raise HTTPException(status_code=409, detail="This request already ended. Send a new message.")
 
     return message_data
+
+
+def _loading_reference(chat: Any, request: ConversationTurnRequest) -> Any:
+    return chat.collection("messages").document(f"loading_{request.traveller_message_id}")
+
+
+def persist_conversation_failure(*, uid: str, request: ConversationTurnRequest, status_code: int) -> None:
+    if request.operation is not ConversationTurnOperation.SEND_MESSAGE:
+        return
+    chat = firestore_db.collection("users").document(uid).collection("chats").document(request.chat_id)
+    _persist_failure_transaction(firestore_db.transaction(), chat, uid, request, status_code)
+
+
+@firestore.transactional
+def _persist_failure_transaction(transaction: Any, chat: Any, uid: str,
+                                 request: ConversationTurnRequest, status_code: int) -> None:
+    traveller = chat.collection("messages").document(request.traveller_message_id)
+    loading = _loading_reference(chat, request)
+    processed = chat.collection("requests").document(request.request_id)
+    chat_snapshot = chat.get(transaction=transaction)
+    if not chat_snapshot.exists:
+        return
+    chat_data = chat_snapshot.to_dict() or {}
+    _validate_chat_owner(chat_data=chat_data, uid=uid)
+    if processed.get(transaction=transaction).exists:
+        return
+    traveller_data = traveller.get(transaction=transaction).to_dict() or {}
+    loading_data = loading.get(transaction=transaction).to_dict() or {}
+    if (
+        traveller_data.get("requestId") != request.request_id
+        or loading_data.get("type") != "loading"
+        or loading_data.get("requestId") != request.request_id
+        or loading_data.get("turnId") != request.turn_id
+        or loading_data.get("sequence") != request.traveller_message_sequence + 1
+    ):
+        return
+    _validate_traveller_message_data(message_data=traveller_data, request=request)
+    text = {
+        409: "This request was superseded by another update. Reopen the chat to continue.",
+        422: "Trip Logic could not process these details. Please check them and try again.",
+        504: "Trip Logic could not complete this request in time. Please try again.",
+    }.get(status_code, "Trip Logic could not complete this request. Please try again.")
+    created_at = datetime.now(timezone.utc)
+    transaction.update(traveller, {"deliveryStatus": "failed"})
+    transaction.set(loading, {
+        "turnId": request.turn_id,
+        "sequence": request.traveller_message_sequence + 1,
+        "author": "assistant",
+        "type": "error",
+        "origin": "backend",
+        "text": text,
+        "createdAt": created_at,
+        "deliveryStatus": "delivered",
+        "requestId": request.request_id,
+        "contextRevision": _read_context_revision(chat_data),
+    })
+    if chat_data.get("lastTurnId") == request.turn_id:
+        transaction.update(chat, {
+            "lastMessageText": text, "lastMessageAt": created_at, "updatedAt": created_at,
+        })
+
+
+def _recommendation_pages_reference(state: ConversationState) -> Any:
+    # This top-level collection is outside the client-accessible users tree.
+    key = sha256(f"{state.uid}/{state.chat_id}".encode()).hexdigest()
+    return firestore_db.collection("conversationRecommendationPages").document(key)
+
+
+def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict]] | None:
+    try:
+        paging = _recommendation_pages_reference(state).get().to_dict()
+        if not paging or paging.get("contextKey") != context_key(state.context):
+            return None
+        source = (
+            state.chat_reference.collection("messages")
+            .document(paging["assistantMessageId"]).get().to_dict() or {}
+        )
+        groups = (source.get("data") or {}).get("recommendationGroups")
+        if matches_pool(paging, groups):
+            return paging, groups
+    except GoogleAPICallError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to read saved recommendations at this time.",
+        ) from error
+    return None
 
 
 def persist_conversation_response(
@@ -260,6 +361,7 @@ def persist_conversation_response(
     state: ConversationState,
     request: ConversationTurnRequest,
     response: ConversationTurnResponse,
+    recommendation_pages: tuple[dict | None, dict] | None = None,
 ) -> ConversationTurnResponse:
     """
     Atomically persist one trusted backend response.
@@ -283,6 +385,7 @@ def persist_conversation_response(
             state,
             request,
             response,
+            recommendation_pages,
         )
     except HTTPException:
         raise
@@ -307,6 +410,7 @@ def _persist_response_transaction(
     state: ConversationState,
     request: ConversationTurnRequest,
     response: ConversationTurnResponse,
+    recommendation_pages: tuple[dict | None, dict] | None = None,
 ) -> ConversationTurnResponse:
     chat_reference = state.chat_reference
 
@@ -375,6 +479,23 @@ def _persist_response_transaction(
         message_data=message_data,
         request=request,
     )
+    managed_turn = message_data.get("requestId") == request.request_id
+    if managed_turn:
+        loading_reference = _loading_reference(chat_reference, request)
+        pending = loading_reference.get(transaction=transaction).to_dict() or {}
+        if (
+            chat_data.get("lastTurnId") != request.turn_id
+            or pending.get("requestId") != request.request_id
+            or pending.get("turnId") != request.turn_id
+            or pending.get("sequence") != request.traveller_message_sequence + 1
+            or pending.get("type") != "loading"
+        ):
+            raise HTTPException(status_code=409, detail="This request is no longer current.")
+    elif (
+        request.operation is ConversationTurnOperation.SEND_MESSAGE
+        and chat_data.get("lastTurnId") not in (None, request.turn_id)
+    ):
+        raise HTTPException(status_code=409, detail="This request is no longer current.")
 
     expected_response_revision = current_revision + 1
 
@@ -387,10 +508,30 @@ def _persist_response_transaction(
             ),
         )
 
+    if recommendation_pages is not None:
+        previous_pages, updated_pages = recommendation_pages
+        pages_reference = _recommendation_pages_reference(state)
+        current_pages = pages_reference.get(transaction=transaction).to_dict()
+        if previous_pages is not None and current_pages != previous_pages:
+            raise HTTPException(status_code=409, detail="The saved recommendation page has changed.")
+        if previous_pages is None and current_pages:
+            updated_pages = {
+                **updated_pages,
+                "hasPreviousResults": True,
+                "selectedResults": {
+                    key: entries
+                    for key, entries in current_pages.get("selectedResults", {}).items()
+                    if key in updated_pages["cursors"]
+                },
+            }
+        transaction.set(pages_reference, updated_pages)
+
     response_payload = response.model_dump(
         by_alias=True,
         mode="json",
     )
+    if managed_turn:
+        transaction.delete(loading_reference)
 
     # The client creates the traveller message as pending.
     # Once the backend has successfully processed the turn,
@@ -593,6 +734,8 @@ def _validate_traveller_message_data(
     if request.operation is ConversationTurnOperation.SEND_MESSAGE:
         stored_turn_id = message_data.get("turnId")
         stored_text = message_data.get("text")
+        if message_data.get("requestId") not in (None, request.request_id):
+            raise HTTPException(status_code=409, detail="The traveller message request no longer matches.")
 
         if stored_turn_id != request.turn_id:
             raise HTTPException(
@@ -657,10 +800,35 @@ def _read_travel_context(
     try:
         context = TravelContext.model_validate(raw_context)
     except ValidationError as error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The stored travel context could not be validated.",
-        ) from error
+        # Before IB02, undated discovery could be confirmed even with a partial
+        # time window. Keep that saved chat readable and collect its missing
+        # anchors on the next turn; never migrate or mutate the stored record.
+        legacy_discovery = (
+            raw_context.get("isConfirmed", raw_context.get("is_confirmed", False))
+            and not raw_context.get("requiresCompleteItinerary", raw_context.get("requires_complete_itinerary", False))
+            and bool(raw_context.get("requestGroups", raw_context.get("request_groups")))
+            and not (raw_context.get("tripStartDate", raw_context.get("trip_start_date"))
+                     and raw_context.get("tripEndDate", raw_context.get("trip_end_date")))
+            and any(raw_context.get(camel, raw_context.get(snake)) is not None for camel, snake in (
+                ("tripStartDate", "trip_start_date"), ("tripEndDate", "trip_end_date"),
+                ("dailyStartTime", "daily_start_time"), ("dailyEndTime", "daily_end_time"),
+                ("availableTimeDescription", "available_time_description"),
+            ))
+        )
+        if legacy_discovery:
+            review = dict(raw_context)
+            for key in ("isConfirmed", "is_confirmed", "confirmationSummary", "confirmation_summary"):
+                review.pop(key, None)
+            review.update(is_confirmed=False, stage="collecting", confirmation_summary=None)
+            try:
+                context = refresh_missing_fields(TravelContext.model_validate(review))
+            except ValidationError:
+                raise HTTPException(status_code=500, detail="The stored travel context could not be validated.") from error
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="The stored travel context could not be validated.",
+            ) from error
 
     if context.revision != context_revision:
         raise HTTPException(

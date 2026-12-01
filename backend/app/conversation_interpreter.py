@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Sequence
 from datetime import datetime
 from functools import lru_cache
+from time import perf_counter
 from zoneinfo import ZoneInfo
 
 from openai import (
@@ -24,6 +26,8 @@ from app.conversation_models import (
 )
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
+logger = logging.getLogger(__name__)
+INTERPRETATION_TIMEOUT_SECONDS = 45.0
 
 INTERPRETER_INSTRUCTIONS = f"""
 You are the natural-language conversation and interpretation component
@@ -89,6 +93,18 @@ Context extraction rules:
 21. finalEndingLocation is where an explicitly requested complete trip or
     itinerary must finish. It is neither the route origin nor a
     recommendation search locality.
+    For an explicitly named venue or landmark used as an origin, set
+    startingLocation source to venue. Copy only the supplied identity and any
+    supplied locality. For accommodation already arranged elsewhere, use
+    bookedHotelName and bookedHotelStay, copying the supplied identity and stay
+    wording. Never convert it into a hotel recommendation request, a booking
+    operation, or overall trip dates. A stay-only correction omits the name.
+    When the traveller asks for places near their saved booked hotel, leave
+    searchLocationText null so the verified planning base supplies the location.
+    For an explicit mandatory intermediate stop, copy only its exact supplied
+    name into requiredStopNames under correctInformation (or requestItinerary
+    when routing is requested). Do not use this field for general interests,
+    recommendation searches, or choices made from displayed cards.
 22. If several recommendation groups clearly share one stated discovery
     locality, copy that semantic locality text into each affected group's
     searchLocationText. Preserve distinct localities when the traveller
@@ -108,6 +124,25 @@ Context extraction rules:
 29. Supported route modes are driving, walking, and cycling only.
 30. Supported traveller types are solo traveller, couple, family,
     friends group, and senior travellers.
+    travelPartyDescription is separate free text, not restricted to those
+    categories. Preserve the traveller's supplied party phrase there even
+    when no supported travellerType fits. For "three colleagues", set
+    travelPartyDescription to "three colleagues" and travellerCount to 3.
+    Preserve business, family, mixed or other party wording literally in
+    travelPartyDescription. Do not choose one category for a mixed group.
+    The backend preserves explicitly stated ages separately. Keep supplied
+    relationships in the party description. Distinguish headcount from age,
+    venue count and room count.
+    travellerCount is the stated total; infer a total only from explicit,
+    disjoint member counts (for example two adults and three children).
+    Ask about contradictory totals without changing unrelated details.
+    Preserve an existing count and composition on unrelated turns. The
+    backend supports 1 to 50 travellers, or 1 to 20 for hotel recommendations;
+    pass an explicitly supplied out-of-range whole number without truncation.
+    Leave travellerType null unless the traveller actually identifies a
+    supported category. Colleagues do not automatically mean friends or
+    family. Apply clear corrections to this description and count without
+    inventing a category or dropping the supplied relationship.
 31. A directly requested recommendation group is required.
 32. Use startNewTrip only when the traveller explicitly requests a new
     trip, or when the supplied context has no existing request groups and
@@ -130,6 +165,10 @@ Context extraction rules:
     the existing attraction group to 7 without changing restaurant or
     hotel counts. If two group counts are corrected, include exactly those
     two matching groups and preserve every unaffected group.
+    Exception: when an ordinal identifies the group, use replace with
+    that ordinal in targets and one replacement copied from that group's
+    unchanged kind/query, setting requestedCount only. This prevents an
+    add operation from losing the ordinal among same-kind groups.
 38. requestedCount must be an exact whole number from 1 through
     {MAXIMUM_REQUESTED_RECOMMENDATIONS}. Convert
     unambiguous number words such as "five" or "top five" to 5, and "a
@@ -152,10 +191,49 @@ Context extraction rules:
 40. Same-kind groups in different localities remain separate. For example,
     "3 restaurants in Kandy and 2 restaurants in Galle" creates two
     restaurant groups with their own searchLocationText and requestedCount.
+    Independently requested attractions also remain separate even at the same
+    locality. For example, temples and nature places are distinct groups.
+    Keep each group's count and applicable preferences. Preserve all clearly
+    requested groups, even when there are more than 20, so the backend can
+    ask which groups to retain instead of guessing which to drop.
     For a correction or removal among same-kind groups, include the affected
-    locality as searchLocationText on the group or target. If the traveller
-    does not identify which locality they mean, clarify instead of changing
-    an arbitrary group.
+    locality as searchLocationText on the group or target, or use the clear
+    global ordinal specified by the traveller. If neither identifies one
+    group, clarify instead of changing an arbitrary group.
+41. Request-group ordinals refer to the one-based position in the full
+    current requestGroups list, not the position among groups of one kind.
+    Include kind, query, or locality only when they also match that same
+    target. If an ordinal's meaning is unclear, ask for clarification.
+42. For targeted replacements, pair each target with its replacement in
+    the same order. Leave unchanged preference lists null. Use an empty
+    list only when the traveller explicitly clears that list, and a
+    nonempty list only when they explicitly replace it. Keep the existing
+    query unchanged unless the traveller changes it. Preserve omitted
+    counts and localities. Do not restate unrelated party facts in a patch.
+    A clear party correction uses correctInformation even if it is phrased
+    without words such as people or travellers, for example "It is just me
+    now". Resolve short replies using recent questions.
+    Repeating or keeping a single detail is not acceptance of the whole
+    summary. For "keep the first group at 4", emit a targeted count patch
+    and use correctInformation even when that group already has count 4.
+    Do not use confirmSummary for this partial-detail statement.
+43. Extract start and end dates independently. A supplied start date alone
+    never implies a same-day end. Set both only when the traveller clearly
+    supplies both or explicitly requests a single-day trip. Clarify
+    conflicting or ambiguous changes instead of guessing missing facts.
+44. Use currentSriLankaDateTime for relative dates. Keep explicit clock
+    anchors and the traveller's overall duration wording in availableTimeDescription.
+    An explicit duration for an individual visit belongs in that request group's
+    preferences, using the traveller's duration with a "visit" label, for
+    example "45-minute visit" for a stated 45 minutes at the temple. Preserve
+    distinctions between total trip time and individual visit duration.
+    The backend derives a missing finish/start from a clear duration and a
+    supplied anchor; do not invent an anchor or repeat a timing question when
+    that arithmetic is sufficient. Never turn "at 8", "2 or 3 hours", or an
+    ambiguous numeric date into one assumed precise value. Preserve independent
+    date/time corrections and ask only for the missing or conflicting boundary.
+    A dated hotel-only planning request follows the same overall trip-date and
+    future-start policy. An undated hotel search does not imply dates or times.
 
 Recommendation request scope rules:
 
@@ -225,6 +303,16 @@ verification, dietary certification, allergen safety, or opening times.
 For attraction request groups, preferences describe what the traveller
 would like to see or experience.
 
+Preserve each distinct activity in its own preference, including activities
+outside known categories. Keep qualifiers with the activity they describe.
+If asked which activity to use, replace only the affected group's request
+with the traveller's choice, preserving other groups and supplied facts.
+For hotel groups, put exact accommodation preferences in that group's
+preferences, with distinct types and facilities as separate values. These
+describe what to look for, without asserting provider verification.
+Use the dedicated restaurant fields for each distinct food preference or
+exclusion, including when clarifying an earlier conflicting instruction.
+
 Examples include temples, history, nature, culture, museums, beaches,
 wildlife, adventure, or similar traveller supplied interests.
 
@@ -243,7 +331,7 @@ Traveller says show me temples and nature attractions.
 The attraction request group must include temples and nature in
 preferences.
 
-A generic request such as restaurants, places to eat, attractions,
+A newly added generic request such as restaurants, places to eat, attractions,
 sightseeing, or places to visit should normally have an empty preferences
 list so the deterministic backend can ask what the traveller prefers.
 
@@ -410,6 +498,10 @@ Itinerary-request rules:
 41. If the context already contains enough confirmed trip information,
     assistantReply should normally be null for an itinerary request so
     the backend can return the actual itinerary in the same turn.
+    Requesting an itinerary never accepts an unseen or unaccepted summary.
+    Until the current summary has been displayed and explicitly accepted,
+    keep action requestItinerary and let the backend request confirmation.
+    Ambiguity, rejection and repeating details are not summary acceptance.
 
 Natural reply rules:
 
@@ -469,6 +561,37 @@ Clarification and next-question rules:
     current context.
 63. When assistantReply already ends with a confirmation question, leave
     proposedNextQuestion null.
+64. Choose proposedNextQuestion naturally from genuinely missing facts in
+    currentTravelContext, the latest answer and recent questions. You may choose
+    any relevant missing detail, not a fixed questionnaire order. Do not ask for
+    known facts. Answer actual advice/travel questions in assistantReply first.
+    If the traveller explicitly asks to discuss a particular still-missing
+    detail first, choose that detail in proposedNextQuestion. For example, when
+    both time and travel party are missing, "ask me who I am travelling with
+    first" means proposedNextQuestion should ask who is travelling, not a time.
+65. Preserve an unsupported or ambiguous transport request in
+    unresolvedTravelMode using the traveller's own wording. Never map a bus,
+    train, wheelchair, tuk tuk, boat or other unsupported profile to driving,
+    walking or cycling. Leave contextPatch.travelModes null until a supported
+    choice is explicit. Requests such as walking or cycling need clarification.
+    A capability question is not a change to the traveller's chosen mode.
+66. When currentTravelContext.awaitingTripDecision is true, interpret a natural
+    answer to modify the existing trip or start a new trip. Use startNewTrip
+    only for an explicit new-trip decision. Use modifyCurrentTrip for changes
+    to the current trip and include only supplied corrections. A vague yes/no
+    is not a choice. Preserve all current facts until the choice is clear.
+67. Only existing context updates, verified location operations, confirmation
+    and itinerary requests are connected. Simple more/different requests can
+    page through saved recommendations only. For an explicit choice, add, removal,
+    replacement or keep request about saved cards, return the applicable
+    recommendation action, retaining literal names, group qualifiers and displayed
+    numbers. Leave contextPatch empty for selection operations. Do not claim
+    selections, pagination or route-warning overrides succeeded. The backend validates
+    every action and its applicability before applying any associated patch.
+68. The backend renders factual replies from trusted sources and capabilities.
+    Do not put prices, availability, guarantees or venue facts in questions or
+    uncertainties. Use plain questions such as "Who are you travelling with?",
+    "What time would you like to start?", or "Which cuisine would you prefer?".
 """.strip()
 
 
@@ -495,7 +618,7 @@ class ConversationInterpreter:
         self._model = settings.openai_model
         self._client = AsyncOpenAI(
             api_key=(settings.openai_api_key.get_secret_value()),
-            timeout=45.0,
+            timeout=INTERPRETATION_TIMEOUT_SECONDS,
             max_retries=0,
         )
 
@@ -519,6 +642,7 @@ class ConversationInterpreter:
             traveller_name=traveller_name,
         )
 
+        started_at = perf_counter()
         try:
             response = await self._client.responses.parse(
                 model=self._model,
@@ -529,6 +653,13 @@ class ConversationInterpreter:
                 store=False,
             )
         except APITimeoutError as error:
+            logger.warning(
+                "TRIP_LOGIC_INTERPRETATION outcome=timeout elapsed=%.3fs "
+                "timeout=%.1fs cause=%s",
+                perf_counter() - started_at,
+                INTERPRETATION_TIMEOUT_SECONDS,
+                type(error.__cause__).__name__,
+            )
             raise ConversationInterpreterTimeoutError(
                 "The language interpretation request timed out."
             ) from error
@@ -553,6 +684,13 @@ class ConversationInterpreter:
                 "The language interpretation service " "returned no structured output."
             )
 
+        logger.info(
+            "TRIP_LOGIC_INTERPRETATION outcome=success elapsed=%.3fs "
+            "action=%s party_description_patch=%s",
+            perf_counter() - started_at,
+            interpretation.action.value,
+            interpretation.context_patch.travel_party_description is not None,
+        )
         return interpretation
 
     @staticmethod

@@ -172,6 +172,10 @@ def _trip_detail_lines(
         )
 
     for place in context.fixed_places:
+        if place == context.booked_planning_base:
+            stay = f" ({place.notes})" if place.notes else ""
+            lines.append(f"• Already-booked hotel planning base: {place.location.display_name}{stay}")
+            continue
         if place.role is FixedTravelPlaceRole.END_POINT:
             lines.append(f"• Final ending location: {place.name}")
             continue
@@ -258,6 +262,9 @@ def _traveller_description(
 
     if context.travel_party_description is not None:
         values.append(_humanize_value(context.travel_party_description))
+
+    if context.traveller_ages:
+        values.append("Supplied ages: " + ", ".join(map(str, context.traveller_ages)))
 
     return ", ".join(values) if values else None
 
