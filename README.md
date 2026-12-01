@@ -55,6 +55,19 @@ flowchart LR
 4. Approved operations use provider evidence to retrieve, rank or page recommendations and build feasible single-day routes. Unavailable route or forecast evidence is reported explicitly.
 5. Firestore transactions preserve context revisions and turn results. Flutter restores the saved chat and reconciles pending or failed requests on return.
 
+### Integration responsibilities
+
+| Integration | Responsibility |
+| --- | --- |
+| Firebase Authentication and Cloud Firestore | Email/password identity, authenticated chat reads and writes, profiles, context revisions and durable turn results |
+| OpenAI | Structured interpretation of traveller messages. Backend validation governs accepted actions and state changes. |
+| Open-Meteo Geocoding | Locality lookup. The backend checks Sri Lankan country membership using the bundled boundary data. |
+| Foursquare Places | Venue and landmark search and provider evidence for recommendations |
+| Open-Meteo Forecast | Hourly forecast evidence and available coverage across confirmed trip dates, used in single-day timing |
+| OpenRouteService Matrix | Travel times and distances between verified coordinates, used to assess timing and order stops |
+
+The conversation accepts up to 20 request groups and up to 19 requested recommendations per group. It can evaluate up to eight candidates for a single-day itinerary of up to five stops. When a trip exceeds those limits or provider evidence is missing, the app can report the limit or ask the traveller to narrow the request.
+
 ## Technology Stack
 
 | Area | Technology |
@@ -66,7 +79,7 @@ flowchart LR
 | Travel data | Foursquare Places, Open-Meteo Geocoding and Forecast, OpenRouteService Matrix |
 | Device services | Android foreground location through the Flutter client, local preferences for app settings |
 
-The backend reads `OPENAI_MODEL` and defaults to `gpt-5-mini` when the setting is omitted. Package declarations and pins are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
+The verified development configuration sets `OPENAI_MODEL=gpt-6-luna` (GPT-6 Luna). The backend reads `OPENAI_MODEL` and defaults to `gpt-5-mini` when the setting is omitted. Package declarations and pins are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
 
 ## Project Structure
 
@@ -79,7 +92,7 @@ lib/models/               Typed conversation, context and recommendation models
 lib/pages/                Onboarding, authentication, chat and profile screens
 lib/services/             Authenticated API, Firestore and device-location services
 lib/widgets/              Recommendation presentation
-test/                     Flutter widget and regression tests
+test/                     Existing Flutter widget test
 firebase.json             Firebase tooling configuration
 firestore.rules           Firestore access rules
 run_trip_logic.ps1        Windows emulator development launcher
@@ -87,7 +100,7 @@ run_trip_logic.ps1        Windows emulator development launcher
 
 ## Local Development
 
-Use Flutter and Android tooling compatible with the repository, a Python virtual environment, and a Firebase development project with Email/Password Authentication and Firestore.
+Use Flutter with a Dart SDK compatible with the `^3.12.2` constraint in `pubspec.yaml`, Android SDK tooling with Java 17, and Python with virtual environment support. Set up a Firebase development project with Email/Password Authentication and Firestore.
 
 1. In `backend/`, create a virtual environment and install `requirements.txt`.
 2. Set `FIREBASE_CREDENTIALS_PATH`, `OPENAI_API_KEY`, `FOURSQUARE_API_KEY` and `OPENROUTESERVICE_API_KEY` in a local `backend/.env`. Set `OPENAI_MODEL` explicitly for the intended configuration. Keep secrets and Firebase Admin credentials outside version control.
@@ -96,6 +109,8 @@ Use Flutter and Android tooling compatible with the repository, a Python virtual
 
 ```powershell
 # From backend/
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 # From the repository root in another terminal
@@ -104,6 +119,12 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
 ```
 
 Check the local API at `http://127.0.0.1:8000/health`. For a physical Android device, set up `adb -s <device-id> reverse tcp:8000 tcp:8000` and run Flutter against `http://127.0.0.1:8000`. The checked-in launcher is configured for the standard emulator. Local HTTP is for debug development.
+
+## Implementation Status
+
+The December 1, 2026 functional verification recorded **14 implementation batches, 41 work packages and 95 mapped requirements** passing in the approved scope. A debug build ran on a physical Samsung Galaxy A54. The verification combined live provider responses and Firestore readback with separately identified controlled cases.
+
+The approved regression runs recorded **266 backend and 22 Flutter tests passing**. These are historical results. The focused acceptance test files used for those runs were removed in a prior cleanup, so the current checkout cannot reproduce those exact runs as-is. This verification covers the approved implementation scope. Release signing, deployment and production safeguards remain separate.
 
 ## Scope
 

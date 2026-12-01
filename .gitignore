@@ -1,29 +1,4 @@
-# Miscellaneous
-*.class
-*.log
-*.pyc
-*.swp
-.DS_Store
-.atom/
-.build/
-.buildlog/
-.history
-.svn/
-.swiftpm/
-migrate_working_dir/
-
-# IntelliJ related
-*.iml
-*.ipr
-*.iws
-.idea/
-
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
-
-# Flutter/Dart/Pub related
+# Flutter and Dart build output and package caches
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
@@ -32,22 +7,56 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
-
-# Symbolication related
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
+# Android build output
+/android/build/
 /android/app/debug
 /android/app/profile
 /android/app/release
 
-# Firebase Flutter configuration generated locally
-lib/firebase_options.dart
+# Python bytecode and virtual environments
+__pycache__/
+*.pyc
+.venv/
+venv/
 
-# Firebase Android services configuration generated locally
-android/app/google-services.json
-Q & A.txt
+# IDE and editor metadata
+*.iml
+*.ipr
+*.iws
+.idea/
+.atom/
+.history
+# Allow shared VS Code launch configurations and tasks.
+
+# Logs, temporary files, and backups
+*.log
+*.swp
+.buildlog/
 /backend/requirements.txt.bak
+
+# Other build and tool metadata
+*.class
+.DS_Store
+.build/
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*-firebase-adminsdk-*.json
+service-account.json
+lib/firebase_options.dart
+android/app/google-services.json
+
+# Local verification data and planning notes
+/backend/tests/.private/
+/test/.private/
+Q & A.txt
