@@ -25,8 +25,6 @@
 
 Trip Logic is an Android application for conversational travel discovery and single-day planning in Sri Lanka. Travellers describe a trip, refine it over multiple messages, confirm the resulting plan, and receive grouped place recommendations. They can select stops and build a timed route within an available travel window.
 
-This academic FYP checkpoint covers the approved Group A/B implementation. The remaining requirements and release hardening are separate work.
-
 ## Implemented Features
 
 - **Trip interpretation.** Context-aware questions and targeted corrections preserve unrelated facts across messages. Date validation uses Sri Lankan local time and the supported 14-day window.
@@ -68,7 +66,7 @@ flowchart LR
 | Travel data | Foursquare Places, Open-Meteo Geocoding and Forecast, OpenRouteService Matrix |
 | Device services | Android foreground location through the Flutter client, local preferences for app settings |
 
-The verified development configuration uses **GPT-6 Luna** (`gpt-6-luna`) through `OPENAI_MODEL`. The backend has a separate code default when the setting is omitted. Package declarations and pins are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
+The backend reads `OPENAI_MODEL` and defaults to `gpt-5-mini` when the setting is omitted. Package declarations and pins are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
 
 ## Project Structure
 
@@ -107,15 +105,7 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
 
 Check the local API at `http://127.0.0.1:8000/health`. For a physical Android device, set up `adb -s <device-id> reverse tcp:8000 tcp:8000` and run Flutter against `http://127.0.0.1:8000`. The checked-in launcher is configured for the standard emulator. Local HTTP is for debug development.
 
-## Verification and Scope
-
-The physical-device acceptance report records **14 completed batches, 41 completed work packages and 95 passing mapped requirements**. Verification used a debug build on a **Samsung Galaxy A54**, scoped Firestore readback, representative live provider calls and controlled fixtures for deterministic cases.
-
-- **Backend:** 266 passing tests in the approved regression selection.
-- **Flutter:** 22 passing tests in the approved widget and regression selection.
-- **Device coverage:** Authentication, approximate location, conversation corrections, recommendations, selected-stop routes, forecast integration and chat recovery.
-
-These counts describe the approved test selection and mapped requirements. The repository also contains a default Flutter counter-template test outside that selection. Public release readiness, production configuration and the remaining requirements are separate from this checkpoint.
+## Scope
 
 Planning is limited to Sri Lanka and single-day itineraries. Multi-date forecast coverage supports trip context. Existing external hotel bookings serve as planning input only. Bookings, reservations, payments, new account methods and room inventory are outside scope. Android release signing and deployment configuration require separate work. Chat corrections use new messages.
 
