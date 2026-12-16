@@ -11,10 +11,11 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from app.traveller_limits import MAXIMUM_HOTEL_TRAVELLERS
+from app.trip_constraints import TripConstraint
+from app.weather import MAXIMUM_FORECAST_DAYS
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
-MAXIMUM_RECOMMENDATION_DAYS = 14
+MAXIMUM_RECOMMENDATION_DAYS = MAXIMUM_FORECAST_DAYS
 MAXIMUM_SELECTED_CATEGORIES = 3
 MAXIMUM_CATEGORY_ID_LENGTH = 64
 
@@ -30,6 +31,7 @@ TravelMode = Literal[
     "driving",
     "walking",
     "cycling",
+    "wheelchair",
 ]
 
 TravelPartner = Literal[
@@ -295,7 +297,10 @@ class FoursquareProviderFilter(BaseModel):
 
 
 class RecommendationRequest(BaseModel):
-    _party_context: tuple[str | None, int | None, tuple[int, ...]] | None = PrivateAttr(default=None)
+    _accessibility_needs: tuple[str, ...] = PrivateAttr(default=())
+    _custom_constraints: tuple[TripConstraint, ...] = PrivateAttr(default=())
+    _usual_preferences: dict[str, str] = PrivateAttr(default_factory=dict)
+    _party_context: tuple[str | None, tuple[int, ...]] | None = PrivateAttr(default=None)
     _provider_filters: tuple[FoursquareProviderFilter, ...] = PrivateAttr(
         default=(),
     )
@@ -370,13 +375,6 @@ class RecommendationRequest(BaseModel):
         default=None,
         alias="checkOutDate",
         description="Optional hotel-stay planning metadata.",
-    )
-
-    travellers: int | None = Field(
-        default=None,
-        ge=1,
-        le=MAXIMUM_HOTEL_TRAVELLERS,
-        description="Optional number of hotel guests for later planning.",
     )
 
     model_config = ConfigDict(
@@ -495,7 +493,6 @@ class RecommendationRequest(BaseModel):
             if (
                 self.check_in_date is not None
                 or self.check_out_date is not None
-                or self.travellers is not None
             ):
                 raise ValueError(
                     "Hotel-only fields cannot be used "
@@ -520,7 +517,6 @@ class RecommendationRequest(BaseModel):
             if (
                 self.check_in_date is not None
                 or self.check_out_date is not None
-                or self.travellers is not None
             ):
                 raise ValueError(
                     "Hotel-only fields cannot be used for restaurant requests."
@@ -647,14 +643,35 @@ class RecommendationRequest(BaseModel):
     def restaurant_meal_intents(self) -> tuple[str, ...]:
         return self._restaurant_meal_intents
 
+    def attach_accessibility_needs(self, needs: list[str]) -> None:
+        self._accessibility_needs = tuple(needs)
+
+    def attach_custom_constraints(self, items: tuple[TripConstraint, ...]) -> None:
+        self._custom_constraints = items
+
+    def attach_usual_preferences(self, values: dict[str, str]) -> None:
+        self._usual_preferences = values
+
+    @property
+    def usual_preferences(self) -> dict[str, str]:
+        return self._usual_preferences
+
+    @property
+    def custom_constraints(self) -> tuple[TripConstraint, ...]:
+        return self._custom_constraints
+
+    @property
+    def accessibility_needs(self) -> tuple[str, ...]:
+        return self._accessibility_needs
+
     def attach_place_preferences(self, preferences: list[str]) -> None:
         self._place_preferences = tuple(preferences)
 
-    def attach_party_context(self, description: str | None, count: int | None, ages: list[int]) -> None:
-        self._party_context = description, count, tuple(ages)
+    def attach_party_context(self, description: str | None, ages: list[int]) -> None:
+        self._party_context = description, tuple(ages)
 
     @property
-    def party_context(self) -> tuple[str | None, int | None, tuple[int, ...]] | None:
+    def party_context(self) -> tuple[str | None, tuple[int, ...]] | None:
         return self._party_context
 
     @property

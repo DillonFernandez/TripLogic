@@ -16,7 +16,6 @@ from app.conversation_extraction_models import (
     DateFieldPatch,
     ExtractedLocationSource,
     ExtractedRequestGroup,
-    IntegerFieldPatch,
     PatchOperation,
     RequestGroupReference,
     RequestGroupsPatch,
@@ -43,17 +42,20 @@ from app.conversation_models import (
 )
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.conversation_trip_window import TIMING_FIELDS, resolve_timing_details
+from app.conversation_time_parser import NUMBER_WORDS
 from app.conversation_party import (
-    COUNT_ISSUES,
     PARTY_ISSUES,
-    composition_problem,
+    asks_for_headcount,
     correct_description_age,
-    count_problem,
     literal_ages,
-    literal_count,
+    composition_without_quantities,
 )
-from app.conversation_decisions import SUPPORTED_MODE_WORDS, is_mode_advice, unresolved_mode_request
+from app.conversation_decisions import SUPPORTED_MODE_WORDS, is_mode_advice, requests_wheelchair_mode, unresolved_mode_request
 from app.conversation_preference_rules import activity_presets
+from app.conversation_scope import supported_preferences
+from app.trip_constraints import ConstraintConflict, TripConstraint, update_constraints
+from app.conversation_combined_requests import literal_combined_discovery, literal_duration_and_groups
+from app.venue_accessibility import accessibility_attribute
 
 
 class ContextPatchClarificationRequired(ValueError):
@@ -175,9 +177,6 @@ def _message_explicitly_mentions_party(
         r"\b(?:travellers?|travelers?|persons?|people|friends?|family|couple|partner|solo|colleagues?|coworkers?|business|children|adults?|kids?|grandparents?|aged?|years? old)\b",
         normalized,
     ):
-        return True
-
-    if re.search(r"\b(?:with|and|me and)\s+\d+\b", normalized):
         return True
 
     if re.search(r"\b(?:with|and)\s+my\b", normalized):
@@ -476,27 +475,53 @@ def apply_conversation_interpretation(
             or "Which details should I change? Please clarify the intended correction."
         )
 
-    if patch.starting_location is not None:
-        context_data["starting_location"] = _apply_location_patch(
+    base = current_context.verified_booked_base
+    both_at_base = (
+        base is not None
+        and interpretation.action is ConversationInterpretationAction.REQUEST_ITINERARY
+        and re.search(
+            r"\b(?:start|starting) and (?:end|ending|finish|finishing) at "
+            r"(?:the|my|our|that) (?:already[- ]?)?booked (?:hotel|accommodation)[.!?]?\s*$",
+            traveller_message, re.I,
+        )
+    )
+    if both_at_base:
+        # With no explicit override, the verified base already supplies this role.
+        if current_context.starting_location is not None:
+            context_data["starting_location"] = base.location.model_dump(mode="python")
+    elif patch.starting_location is not None:
+        starting_location = _apply_location_patch(
             current_value=context_data.get("starting_location"),
             patch=patch.starting_location,
             device_location=device_location,
         )
-
-    if patch.starting_location is not None and patch.starting_location.source is ExtractedLocationSource.VENUE:
-        context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
+        context_data["starting_location"] = (
+            starting_location.model_dump(mode="python") if starting_location is not None else None
+        )
 
     if patch.booked_hotel_name is not None or patch.booked_hotel_stay is not None:
         context_data["fixed_places"] = apply_booked_base(context_data["fixed_places"],
             name=patch.booked_hotel_name, stay=patch.booked_hotel_stay)
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
 
-    if patch.final_ending_location is not None:
+    if both_at_base:
+        context_data["fixed_places"] = [
+            {**place, "name": base.name, "location": base.location.model_dump(mode="python"), "confirmed": True}
+            if place["role"] is FixedTravelPlaceRole.END_POINT else place
+            for place in context_data["fixed_places"]
+        ]
+    elif patch.final_ending_location is not None:
         context_data["fixed_places"] = _apply_final_ending_location_patch(
             current_places=context_data.get("fixed_places", []),
             patch=patch.final_ending_location,
             device_location=device_location,
         )
+
+    # A changed endpoint can temporarily be unverified. Clear stale approval
+    # before validating that intermediate context rather than rejecting it.
+    prior = current_context.model_dump(mode="python")
+    if any(context_data[field] != prior[field] for field in ("starting_location", "fixed_places")):
+        context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
 
     if device_location is not None and any(
         item is not None and item.source is ExtractedLocationSource.CURRENT
@@ -554,6 +579,14 @@ def apply_conversation_interpretation(
             patch=patch.available_time_description,
         )
 
+    compound = literal_duration_and_groups(traveller_message)
+    if compound is not None:
+        # The requested duration replaces the old date span. Keep its anchor
+        # and daily times, and ask for an anchor if there isn't one.
+        context_data["trip_end_date"] = None
+        if compound[0] < 1:
+            raise ContextPatchClarificationRequired("How many calendar days should the trip cover? Use one day or more.")
+
     timing_issues = resolve_timing_details(
         context_data,
         previous=(TravelContext().model_dump(mode="python") if interpretation.action is ConversationInterpretationAction.START_NEW_TRIP else current_context.model_dump(mode="python")),
@@ -567,12 +600,16 @@ def apply_conversation_interpretation(
             "The end date would be before the start date. Which dates should I use?"
         )
 
-    for field in ("traveller_type", "travel_party_description", "traveller_count"):
+    for field in ("traveller_type", "travel_party_description"):
         party_patch = getattr(patch, field)
         if party_patch is None:
             continue
         current_value = context_data.get(field)
         new_value = _apply_scalar_patch(current_value=current_value, patch=party_patch)
+        if field == "travel_party_description" and new_value is not None:
+            new_value = composition_without_quantities(new_value)
+            if new_value is None:
+                continue
         if new_value != current_value and _should_allow_party_patch(
             current_value=current_value,
             traveller_message=traveller_message,
@@ -583,15 +620,6 @@ def apply_conversation_interpretation(
     previous_party_issue = next(
         (issue for issue in context_data["uncertainties"] if issue.startswith(PARTY_ISSUES)), None
     )
-    explicit_count, party_issue = literal_count(
-        traveller_message,
-        expecting_count=(
-            bool(previous_party_issue and previous_party_issue.startswith(COUNT_ISSUES))
-            or "travellerCount" in current_context.missing_fields
-        ),
-    )
-    if explicit_count is not None:
-        context_data["traveller_count"] = explicit_count
     ages, age_issue = literal_ages(traveller_message, context_data["traveller_ages"])
     context_data["traveller_ages"] = ages
 
@@ -599,15 +627,20 @@ def apply_conversation_interpretation(
     if unresolved_mode is not None:
         context_data["unresolved_travel_mode"] = unresolved_mode
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
+    elif requests_wheelchair_mode(traveller_message) and not is_mode_advice(traveller_message):
+        context_data["travel_modes"] = ["wheelchair"]
+        context_data["unresolved_travel_mode"] = None
     elif patch.travel_modes is not None and not is_mode_advice(traveller_message) and (
         SUPPORTED_MODE_WORDS.search(traveller_message)
         or patch.travel_modes.operation is PatchOperation.CLEAR
     ):
-        context_data["travel_modes"] = _apply_enum_list_patch(
-            current_values=context_data.get("travel_modes", []),
-            patch=patch.travel_modes,
-        )
-        context_data["unresolved_travel_mode"] = None
+        # Mentioning a venue need alongside another mode does not select wheelchair routing.
+        if "wheelchair" not in patch.travel_modes.values:
+            context_data["travel_modes"] = _apply_enum_list_patch(
+                current_values=context_data.get("travel_modes", []),
+                patch=patch.travel_modes,
+            )
+            context_data["unresolved_travel_mode"] = None
 
     if patch.request_groups is not None:
         group_patch = _separate_explicit_attraction_groups(patch.request_groups, traveller_message)
@@ -640,6 +673,10 @@ def apply_conversation_interpretation(
             ),
             patch=group_patch,
             replace_scope=replace_scope,
+            correction_text=traveller_message if interpretation.action in {
+                ConversationInterpretationAction.CORRECT_INFORMATION,
+                ConversationInterpretationAction.MODIFY_CURRENT_TRIP,
+            } else None,
         )
         if (
             interpretation.action
@@ -675,6 +712,24 @@ def apply_conversation_interpretation(
                 )
             )
 
+    if compound is not None:
+        existing = [TravelRequestGroup.model_validate(group) for group in context_data["request_groups"]]
+        kept = [
+            group for group in existing
+            if not (group.kind is TravelRequestKind.RESTAURANT
+                    and (re.fullmatch(r"seafood(?: restaurants?)?", _request_group_query_identity(group))
+                         or {item.casefold() for item in group.cuisine_preferences} == {"seafood"}))
+        ]
+        nature = _create_request_group(ExtractedRequestGroup.model_validate({
+            "kind": "attraction", "query": "nature places", "preferences": ["nature"],
+        }))
+        context_data["request_groups"] = [
+            group.model_dump(mode="python") for group in _merge_request_groups(kept, [nature])
+        ]
+        context_data["selected_place_ids"] = list(dict.fromkeys(
+            identity for group in context_data["request_groups"] for identity in group["selected_place_ids"]
+        ))
+
     if len(context_data["request_groups"]) > MAXIMUM_REQUEST_GROUPS:
         raise ContextPatchClarificationRequired(
             f"Trip Logic can keep up to {MAXIMUM_REQUEST_GROUPS} recommendation groups in one trip. "
@@ -702,34 +757,44 @@ def apply_conversation_interpretation(
             patch=patch.avoidances,
         )
 
-    has_hotel = any(group["kind"] == TravelRequestKind.HOTEL for group in context_data["request_groups"])
-    count = context_data["traveller_count"]
-    capacity_issue = count_problem(count, hotel=has_hotel)
-    party_issue = party_issue or capacity_issue or composition_problem(traveller_message, explicit_count) or age_issue
-    if count is not None and len(ages) > count:
-        party_issue = party_issue or "The supplied ages outnumber the travellers. What is the correct total or list of ages?"
-    if party_issue:
-        if (count_problem(count, hotel=False) is not None
-                or count != current_context.traveller_count):
-            context_data["traveller_count"] = current_context.traveller_count
-        if age_issue or (count is not None and len(ages) > count):
-            context_data["traveller_ages"] = current_context.traveller_ages
-    elif (
-        previous_party_issue
-        and explicit_count is None
-        and patch.traveller_count is None
-        and patch.travel_party_description is None
-        and ages == current_context.traveller_ages
-        and not (previous_party_issue.startswith("Hotel recommendations support ") and not has_hotel)
-    ):
-        party_issue = previous_party_issue
+    try:
+        custom = update_constraints(
+            [] if interpretation.action is ConversationInterpretationAction.START_NEW_TRIP else current_context.custom_constraints,
+            traveller_message, patch.custom_constraint_quotes or [],
+            hotel_is_origin=current_context.starting_location is None and base is not None,
+        )
+    except ConstraintConflict as error:
+        raise ContextPatchClarificationRequired(str(error)) from error
+    combined = literal_combined_discovery(traveller_message)
+    if (combined and combined[1]) or (compound and compound[1]):
+        quiet = re.search(r"quiet(?: in nature| nature places?)", traveller_message, re.I)
+        if quiet:
+            preference = TripConstraint(kind="unverified", scope="attraction", strength="preferred",
+                                        value="quiet nature places", wording=quiet[0])
+            if not any(item.key == preference.key for item in custom):
+                custom.append(preference)
+    scoped_attributes = {item.value for item in custom if item.kind == "venueAccess"}
+    previously_scoped = {item.value for item in current_context.custom_constraints if item.kind == "venueAccess"}
+    context_data["accessibility_needs"] = [
+        value for value in context_data.get("accessibility_needs", [])
+        if accessibility_attribute(value) not in scoped_attributes | previously_scoped
+        or value in current_context.accessibility_needs
+    ]
+    if custom:
+        context_data["custom_constraints"] = [item.model_dump(mode="python") for item in custom]
+    else:
+        context_data.pop("custom_constraints", None)
+
+    party_issue = age_issue
+    if previous_party_issue and patch.travel_party_description is None and ages == current_context.traveller_ages:
+        party_issue = party_issue or previous_party_issue
 
     if context_data["travel_party_description"] and context_data["traveller_ages"] != current_context.traveller_ages:
         context_data["travel_party_description"] = correct_description_age(
             context_data["travel_party_description"], traveller_message,
         )
 
-    issues = [*interpretation.uncertainties, *timing_issues]
+    issues = [*(issue for issue in interpretation.uncertainties if not asks_for_headcount(issue)), *timing_issues]
     if party_issue:
         issues.insert(0, party_issue)
     context_data["uncertainties"] = list(dict.fromkeys(issues))
@@ -739,8 +804,13 @@ def apply_conversation_interpretation(
         if not context_data.get("requires_complete_itinerary", False):
             context_data["requires_complete_itinerary"] = True
 
-    # Repeated extractions of the same facts must not invalidate confirmation.
-    if timing_issues or any(context_data.get(field) != getattr(current_context, field) for field in TIMING_FIELDS):
+    # A changed request group can contain a locality that still needs to be
+    # verified. Its predecessor's approval cannot apply to this intermediate state.
+    if (
+        context_data["request_groups"] != prior["request_groups"]
+        or timing_issues
+        or any(context_data.get(field) != getattr(current_context, field) for field in TIMING_FIELDS)
+    ):
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
     context_data = TravelContext.model_validate(context_data).model_dump(mode="python")
     derived_fields = {
@@ -776,7 +846,6 @@ def _apply_scalar_patch(
     current_value: object,
     patch: (
         TextFieldPatch
-        | IntegerFieldPatch
         | DateFieldPatch
         | TimeFieldPatch
         | TravellerTypeFieldPatch
@@ -911,13 +980,17 @@ def _apply_text_list_patch(
     if patch.operation is PatchOperation.CLEAR:
         return []
 
+    supported = supported_preferences(patch.values)
+    if not supported:
+        return values
+
     if patch.operation is PatchOperation.REPLACE:
-        return _unique_strings(patch.values)
+        return _unique_strings(supported)
 
     if patch.operation is PatchOperation.ADD:
-        return _unique_strings([*values, *patch.values])
+        return _unique_strings([*values, *supported])
 
-    remove_values = {value.casefold() for value in patch.values}
+    remove_values = {value.casefold() for value in supported}
 
     return [value for value in values if value.casefold() not in remove_values]
 
@@ -948,6 +1021,7 @@ def _apply_request_groups_patch(
     current_groups: list[dict],
     patch: RequestGroupsPatch,
     replace_scope: bool = False,
+    correction_text: str | None = None,
 ) -> list[dict]:
     groups = [TravelRequestGroup.model_validate(group) for group in current_groups]
 
@@ -956,6 +1030,11 @@ def _apply_request_groups_patch(
 
     if patch.operation is PatchOperation.ADD:
         additions = [_create_request_group(group) for group in patch.groups]
+        if correction_text and len(additions) == 1:
+            addition = additions[0]
+            if (index := _literal_count_target(groups, addition, correction_text)) is not None:
+                groups[index] = groups[index].model_copy(update={"requested_count": addition.requested_count})
+                return [group.model_dump(mode="python") for group in groups]
 
         return [
             group.model_dump(mode="python")
@@ -1342,6 +1421,61 @@ def _is_count_only_group_update(
         and not group.food_avoidances
         and not group.meal_intents
     )
+
+
+def _literal_count_target(
+    groups: list[TravelRequestGroup], addition: TravelRequestGroup, message: str,
+) -> int | None:
+    """Recover a plainly stated count correction when extraction rewords the query."""
+    if addition.requested_count is None or not groups:
+        return None
+    text = " ".join(message.casefold().strip().rstrip(".! ").split())
+    noun = {
+        TravelRequestKind.ATTRACTION: "attractions?",
+        TravelRequestKind.RESTAURANT: "restaurants?",
+        TravelRequestKind.HOTEL: "hotels?",
+    }[addition.kind]
+    prefix = (r"(?:(?:okay|ok|yes)\s*,?\s+but\s+|looks good except\s+)?"
+              r"(?:actually\s+)?(?:please\s+)?(?:make|set|change)\s+(?:the\s+)?")
+    counts = "|".join(word for word, number in NUMBER_WORDS.items() if len(word) > 2 and number != 0.5)
+    quantity = rf"(?:\d+|{counts})"
+    place = addition.search_location
+    locality = re.escape(" ".join(place.display_name.casefold().split())) if place else None
+    if locality and (match := re.fullmatch(
+        rf"{prefix}{locality}\s+(?:(?:count|to)\s+)?({quantity})(?:\s+please)?", text,
+    )):
+        candidates = [i for i, group in enumerate(groups) if _request_group_locations_match(group, addition)]
+        if len(candidates) == 1 and groups[candidates[0]].kind is not addition.kind:
+            candidates = []
+    elif match := re.fullmatch(
+        rf"{prefix}(?:(?:it\s+)?({quantity})\s+{noun}|{noun}\s+(?:to\s+)?({quantity}))(?:\s+please)?", text,
+    ):
+        # The words only identify a kind. Do not trust a locality added by extraction.
+        candidates = [i for i, group in enumerate(groups) if group.kind is addition.kind]
+    elif locality and (match := re.fullmatch(
+        rf"{prefix}(?:{noun}\s+in\s+{locality}|{locality}\s+{noun})"
+        rf"\s+(?:(?:count|to)\s+)?({quantity})(?:\s+please)?", text,
+    )):
+        candidates = [
+            i for i, group in enumerate(groups)
+            if group.kind is addition.kind and _request_group_locations_match(group, addition)
+        ]
+    else:
+        return None
+
+    count_text = next(part for part in match.groups() if part is not None)
+    count = int(count_text) if count_text.isdecimal() else NUMBER_WORDS[count_text]
+    if not 1 <= count <= MAXIMUM_REQUESTED_RECOMMENDATIONS:
+        raise ContextPatchClarificationRequired(
+            f"Trip Logic can rank up to {MAXIMUM_REQUESTED_RECOMMENDATIONS} results per item. What smaller result count should I use?"
+        )
+    if count != addition.requested_count:
+        raise ContextPatchClarificationRequired("How many results should I use for that recommendation group?")
+    if len(candidates) != 1:
+        raise ContextPatchClarificationRequired(
+            "Which recommendation group should receive that count? Give its position in the full request list, query, or locality."
+        )
+    return candidates[0]
 
 
 def _unique_strings(values: list[str]) -> list[str]:

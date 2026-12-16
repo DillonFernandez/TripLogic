@@ -124,6 +124,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         })
         self.history = []
         self.responses = {}
+        self.traveller_preferences = None
+        self.learning_events = []
         self.saved = None
         self.pool = []
         self.dispatch = AsyncMock(return_value=[
@@ -147,9 +149,10 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     def load(self, *, uid, request):
         return store.ConversationState(uid, request.chat_id, Mock(), {"title": "IB08"},
-                                       self.context.revision, self.context, tuple(self.history[-6:]))
+                                       self.context.revision, self.context, tuple(self.history[-6:]),
+                                       traveller_preferences=self.traveller_preferences)
 
-    def save(self, *, state, request, response, recommendation_pages=None):
+    def save(self, *, state, request, response, recommendation_pages=None, learning_events=None):
         self.context = TravelContext.model_validate_json(response.context.model_dump_json())
         self.history.extend((f"Traveller: {request.text}", f"Assistant: {response.assistant_messages[0].text}"))
         if recommendation_pages is not None:
@@ -157,6 +160,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             if previous is None:
                 self.pool = response.assistant_messages[0].data["recommendationGroups"]
         self.responses[request.request_id] = response
+        if learning_events:
+            self.learning_events.extend(learning_events)
         return response
 
     async def turn(self, text, replay=None):
@@ -205,7 +210,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_one_group_generic_different_options_and_unrelated_facts(self):
         self.context = refresh_missing_fields(TravelContext(
-            requestGroups=[self.groups[2]], travelPartyDescription="three colleagues", travellerCount=3,
+            requestGroups=[self.groups[2]], travelPartyDescription="three colleagues",
         ))
         self.context = self.context.model_copy(update={
             "stage": TravelContextStage.AWAITING_CONFIRMATION,
@@ -215,8 +220,56 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         await self.turn("yes")
         page = await self.turn("Show different options.")
         self.assertEqual(page["data"]["recommendationGroups"][0]["requestGroupId"], "r")
-        self.assertEqual(self.context.travel_party_description, "three colleagues")
+        self.assertEqual(self.context.travel_party_description, "colleagues")
         self.assertTrue(self.context.is_confirmed)
+
+    async def test_rejection_feedback_survives_a_replayed_turn_and_keeps_other_groups(self):
+        await self.turn("yes")
+        await self.turn("Show me more temples.")
+        original = await self.turn("None of these restaurants suit me.")
+        replayed = await self.turn("None of these restaurants suit me.", replay=3)
+        self.assertEqual(original, replayed)
+        self.assertEqual(original["data"]["recommendationRejections"], {"r": ["r-1", "r-2", "r-3"]})
+        self.assertEqual(self.saved["rejectedResults"], {"r": ["r-1", "r-2", "r-3"]})
+        self.assertEqual(self.saved["cursors"], {"t": 6, "n": 3, "r": 6, "h": 3})
+        self.dispatch.assert_awaited_once()
+
+    async def test_ib23_reuse_consent_cannot_approve_the_trip_summary(self):
+        from app.traveller_preferences import REUSE_QUESTION
+        self.traveller_preferences = {"manual": {"museums": "like"}}
+        self.context = refresh_missing_fields(TravelContext(requestGroups=[group("g", "attractions")]))
+        self.context.request_groups[0].preferences = []
+        self.dispatch.return_value = [ranked("g", "attractions")]
+        offered = await self.turn("yes")
+        self.assertEqual(offered["text"], REUSE_QUESTION)
+        self.dispatch.assert_not_awaited()
+        reviewed = await self.turn("yes")
+        self.assertIn("Saved preferences: Use where relevant", reviewed["text"])
+        self.assertFalse(self.context.is_confirmed)
+        self.dispatch.assert_not_awaited()
+        await self.turn("yes")
+        self.assertTrue(self.context.is_confirmed)
+        self.dispatch.assert_awaited_once()
+        self.assertEqual(self.dispatch.call_args.kwargs["traveller_preferences"], self.traveller_preferences)
+        self.assertFalse(self.learning_events)
+
+    async def test_ib23_eligible_actions_and_replay_reach_learning_once(self):
+        self.traveller_preferences = {"learningEnabled": True}
+        for result in self.dispatch.return_value:
+            if result["requestGroupId"] != "r":
+                continue
+            for place in result["result"]["topRecommendations"] + result["result"]["moreRecommendations"]:
+                place["categories"] = [{"name": "Seafood Restaurant"}]
+        await self.turn("yes")
+        self.assertFalse(self.learning_events)
+        await self.turn("Select seafood restaurants 1.")
+        self.assertEqual(len(self.learning_events), 1)
+        await self.turn("Select seafood restaurants 1.", replay=2)
+        self.assertEqual(len(self.learning_events), 1)
+        await self.turn("I accept seafood restaurants 2.")
+        await self.turn("None of these restaurants suit me.")
+        self.assertEqual([(item[0], item[1]) for item in self.learning_events],
+                         [("seafood", "like"), ("seafood", "like"), ("seafood", "avoid")])
 
     def prepare_itinerary(self, groups):
         tomorrow = datetime.now(ZoneInfo("Asia/Colombo")).date() + timedelta(days=1)
@@ -224,7 +277,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             requestGroups=groups, startingLocation=KANDY,
             fixedPlaces=[{"id": "end", "name": "Kandy", "role": "endPoint", "location": KANDY, "confirmed": True}],
             tripStartDate=tomorrow, tripEndDate=tomorrow, dailyStartTime="08:00:00",
-            dailyEndTime="18:00:00", travelModes=["driving"], travellerCount=1,
+            dailyEndTime="18:00:00", travelModes=["driving"],
             travelPartyDescription="solo traveller", requiresCompleteItinerary=True,
         ))
         self.context = self.context.model_copy(update={
@@ -232,14 +285,19 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             "confirmation_summary": build_confirmation_summary(self.context),
         })
 
-    async def test_six_requested_stops_blocks_confirmed_dispatch(self):
+    async def test_six_requested_stops_allows_discovery_and_preserves_final_limit(self):
         self.prepare_itinerary([group("t", "temples", count=3), group("n", "nature", count=3)])
-        reply = await self.turn("yes")
+        self.dispatch.return_value = [ranked("t", "temples", count=3), ranked("n", "nature", count=3)]
+        with patch.object(router, "build_conversation_itinerary", new=AsyncMock()) as route:
+            reply = await self.turn("yes")
         self.assertIn("at most 5 stops", reply["text"])
-        self.assertFalse(self.context.is_confirmed)
-        self.dispatch.assert_not_called()
+        self.assertTrue(self.context.is_confirmed)
+        self.assertIsNone(reply["data"]["itinerary"])
+        self.assertEqual(len(reply["data"]["recommendationGroups"]), 2)
+        self.dispatch.assert_awaited_once()
+        route.assert_not_awaited()
 
-    async def test_ninth_candidate_required_by_group_prompts_before_route(self):
+    async def test_ninth_candidate_remains_discoverable_without_building_route(self):
         self.prepare_itinerary([
             group("t", "temples"), group("r", "seafood", "restaurant", count=3),
         ])
@@ -248,9 +306,11 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         ]
         with patch.object(router, "build_conversation_itinerary", new=AsyncMock()) as route:
             reply = await self.turn("yes")
-        self.assertIn("at most 8 itinerary candidates", reply["text"])
+        self.assertIn("displayed cards", reply["text"])
+        self.assertIsNone(reply["data"]["itinerary"])
         self.assertTrue(reply["data"]["showRecommendationNotice"])
         self.assertEqual(len(self.context.request_groups), 2)
+        self.assertEqual(reply["data"]["recommendationGroups"][1]["requestGroupId"], "r")
         self.dispatch.assert_awaited_once()
         route.assert_not_called()
 

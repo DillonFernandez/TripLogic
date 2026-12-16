@@ -45,7 +45,7 @@ def context(*, hotel=False, itinerary=False, dates=True, clocks=True):
         "requestGroups": [{"id": "ib02-group", "kind": "hotel" if hotel else "attraction",
             "query": "hotels" if hotel else "temples", "preferences": ["no specific preference"],
             "searchLocation": location().model_dump(by_alias=True)}],
-        "travelPartyDescription": "two colleagues", "travellerCount": 2,
+        "travelPartyDescription": "colleagues",
     }
     if dates:
         data.update(tripStartDate="2026-11-19", tripEndDate="2026-11-19")
@@ -124,7 +124,7 @@ class DurationInterpretationTests(unittest.TestCase):
         self.assertEqual(result.trip_end_date,date(2026,11,19))
         self.assertFalse(result.missing_fields)
         self.assertIsNone(build_next_question(result))
-        self.assertEqual(result.travel_party_description,"two colleagues")
+        self.assertEqual(result.travel_party_description,"colleagues")
 
     def test_model_supplied_matching_finish_still_derives_the_missing_date(self):
         result=self.apply(context(dates=False,clocks=False),"20 November 2026 from 8am for four hours",
@@ -260,14 +260,14 @@ class DurationInterpretationTests(unittest.TestCase):
 
 
 class TripWindowPolicyTests(unittest.TestCase):
-    def test_today_and_day_thirteen_are_inclusive(self):
-        for value in (TODAY,TODAY+timedelta(days=13)):
+    def test_today_and_day_fifteen_are_inclusive(self):
+        for value in (TODAY,TODAY+timedelta(days=15)):
             self.assertIsNone(window.window_problem({"trip_start_date":value,"trip_end_date":value,
                 "daily_start_time":"11:00:00","daily_end_time":"12:00:00"},now=NOW))
 
     def test_each_supplied_date_is_validated_even_without_the_other(self):
         for key in ("trip_start_date","trip_end_date"):
-            for value in (TODAY-timedelta(days=1),TODAY+timedelta(days=14)):
+            for value in (TODAY-timedelta(days=1),TODAY+timedelta(days=16)):
                 with self.subTest(key=key,value=value):
                     self.assertIsNotNone(window.window_problem({key:value},now=NOW))
 
@@ -285,11 +285,11 @@ class TripWindowPolicyTests(unittest.TestCase):
         self.assertIsNotNone(window.window_problem(data,now=after+timedelta(seconds=1)))
         self.assertIsNotNone(window.window_problem({"trip_end_date":TODAY},now=after))
 
-    def test_overnight_finish_beyond_day_thirteen_is_rejected(self):
+    def test_overnight_finish_beyond_day_fifteen_is_rejected(self):
         result=DurationInterpretationTests().apply(context(dates=False,clocks=False),
-            "1 December 2026 at 10pm for four hours",tripStartDate="2026-12-01",
+            "4 December 2026 at 10pm for four hours",tripStartDate="2026-12-04",
             dailyStartTime="22:00:00",availableTimeDescription="four hours")
-        self.assertEqual(result.trip_end_date,date(2026,12,2))
+        self.assertEqual(result.trip_end_date,date(2026,12,5))
         self.assertIsNotNone(window.window_problem(result.model_dump(mode="python"),now=NOW))
 
     def test_inconsistent_and_unanchored_overnight_windows_are_not_accepted(self):
@@ -327,7 +327,7 @@ class TripWindowPolicyTests(unittest.TestCase):
     def test_shared_confirmation_and_adapter_reject_invalid_hotel_context(self):
         with patch.object(window,"sri_lanka_now",return_value=NOW):
             old=context(hotel=True,clocks=False)
-            data=old.model_dump(mode="python");data.update(trip_end_date=TODAY+timedelta(days=14),stage="awaitingConfirmation")
+            data=old.model_dump(mode="python");data.update(trip_end_date=TODAY+timedelta(days=16),stage="awaitingConfirmation")
             invalid=TravelContext.model_validate(data)
             with self.assertRaises(ValueError):confirm_travel_context(invalid)
             data.update(stage="confirmed",is_confirmed=True)
@@ -403,9 +403,9 @@ class TripWindowConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assert_closed(result)
         self.assertIn("ambiguous",result["assistantMessages"][0]["text"])
 
-    async def test_day_fourteen_and_past_dates_are_clarified_for_each_boundary(self):
-        for start,end in ((TODAY+timedelta(days=14),TODAY+timedelta(days=14)),
-                          (TODAY+timedelta(days=1),TODAY+timedelta(days=14)),
+    async def test_day_sixteen_and_past_dates_are_clarified_for_each_boundary(self):
+        for start,end in ((TODAY+timedelta(days=16),TODAY+timedelta(days=16)),
+                          (TODAY+timedelta(days=1),TODAY+timedelta(days=16)),
                           (TODAY-timedelta(days=1),TODAY)):
             with self.subTest(start=start,end=end):
                 self.context=context()
@@ -421,7 +421,7 @@ class TripWindowConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("future",result["assistantMessages"][0]["text"])
 
     async def test_invalid_awaiting_confirmation_is_rechecked_without_model_or_providers(self):
-        data=self.context.model_dump(mode="python");data.update(trip_end_date=TODAY+timedelta(days=14),stage="awaitingConfirmation")
+        data=self.context.model_dump(mode="python");data.update(trip_end_date=TODAY+timedelta(days=16),stage="awaitingConfirmation")
         self.context=TravelContext.model_validate(data)
         self.context=self.context.model_copy(update={"confirmation_summary":build_confirmation_summary(self.context)})
         result=await self.turn("yes",action="confirmSummary")
@@ -462,7 +462,7 @@ class TripWindowConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assert_closed(result)
         self.assertEqual(result["context"]["tripEndDate"],old["trip_end_date"])
         self.assertEqual(result["context"]["requestGroups"][0]["searchLocation"]["countryCode"],"LK")
-        self.assertEqual(result["context"]["travelPartyDescription"],"two colleagues")
+        self.assertEqual(result["context"]["travelPartyDescription"],"colleagues")
 
 
 if __name__ == "__main__":

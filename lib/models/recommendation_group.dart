@@ -128,9 +128,13 @@ class PlaceRecommendation {
     this.website,
     this.route,
     this.weatherSuitability,
+    this.forecast,
     this.score,
     this.scoreBreakdown,
     this.explanation,
+    this.venueAccessibilityStatus,
+    this.constraintChecks = const <RecommendationConstraintCheck>[],
+    this.suitabilityWarnings = const <RecommendationWarning>[],
     this.rank,
   }) : categories = List<RecommendationPlaceCategory>.unmodifiable(categories);
 
@@ -186,11 +190,32 @@ class PlaceRecommendation {
       weatherSuitability: weatherSuitabilityMap == null
           ? null
           : RecommendationWeatherSuitability.fromJson(weatherSuitabilityMap),
+      forecast: forecastDescription(json['weather']),
       score: _doubleValue(json['score']),
       scoreBreakdown: scoreBreakdownMap == null
           ? null
           : RecommendationScoreBreakdown.fromJson(scoreBreakdownMap),
       explanation: _stringValue(json['explanation']),
+      venueAccessibilityStatus: _stringValue(
+        _mapValue(json['venueAccessibility'])?['status'],
+      ),
+      constraintChecks: List.unmodifiable(
+        (json['constraintEvidence'] is List
+                ? json['constraintEvidence'] as List
+                : const [])
+            .map(_mapValue)
+            .whereType<Map<String, dynamic>>()
+            .map(RecommendationConstraintCheck.fromJson),
+      ),
+      suitabilityWarnings: List.unmodifiable(
+        (json['suitabilityWarnings'] is List
+                ? json['suitabilityWarnings'] as List
+                : const [])
+            .map(_mapValue)
+            .whereType<Map<String, dynamic>>()
+            .map(RecommendationWarning.fromJson)
+            .where((warning) => warning.message.isNotEmpty),
+      ),
       rank: _integerValue(json['rank']),
     );
   }
@@ -212,11 +237,15 @@ class PlaceRecommendation {
   final RecommendationRoute? route;
 
   final RecommendationWeatherSuitability? weatherSuitability;
+  final String? forecast;
 
   final double? score;
   final RecommendationScoreBreakdown? scoreBreakdown;
 
   final String? explanation;
+  final String? venueAccessibilityStatus;
+  final List<RecommendationConstraintCheck> constraintChecks;
+  final List<RecommendationWarning> suitabilityWarnings;
   final int? rank;
 
   bool get isValid {
@@ -226,6 +255,37 @@ class PlaceRecommendation {
   bool get hasCoordinates {
     return latitude != null && longitude != null;
   }
+}
+
+class RecommendationWarning {
+  const RecommendationWarning(this.status, this.message, this.evidence);
+
+  factory RecommendationWarning.fromJson(Map<String, dynamic> json) =>
+      RecommendationWarning(
+        _stringValue(json['status']) ?? 'unknown',
+        _stringValue(json['message']) ?? '',
+        _stringValue(json['evidence']) ?? '',
+      );
+
+  final String status;
+  final String message;
+  final String evidence;
+}
+
+class RecommendationConstraintCheck {
+  const RecommendationConstraintCheck(this.kind, this.strength, this.status);
+
+  factory RecommendationConstraintCheck.fromJson(Map<String, dynamic> json) {
+    return RecommendationConstraintCheck(
+      _stringValue(json['kind']),
+      _stringValue(json['strength']),
+      _stringValue(json['status']),
+    );
+  }
+
+  final String? kind;
+  final String? strength;
+  final String? status;
 }
 
 class RecommendationOpeningHours {
@@ -371,8 +431,11 @@ class RecommendationRoute {
     this.distanceKilometres,
     this.availableTimeMinutes,
     this.remainingVisitMinutes,
+    this.plannedVisitSeconds,
+    this.visitDurationSource,
     this.timeFeasible,
     this.outboundDurationSeconds,
+    this.outboundDistanceMeters,
     this.returnDurationSeconds,
   });
 
@@ -384,10 +447,13 @@ class RecommendationRoute {
       distanceKilometres: _doubleValue(json['distanceKilometres']),
       availableTimeMinutes: _doubleValue(json['availableTimeMinutes']),
       remainingVisitMinutes: _doubleValue(json['remainingVisitMinutes']),
+      plannedVisitSeconds: _doubleValue(json['plannedVisitSeconds']),
+      visitDurationSource: _stringValue(json['visitDurationSource']),
       timeFeasible: json['timeFeasible'] is bool
           ? json['timeFeasible'] as bool
           : null,
       outboundDurationSeconds: _doubleValue(json['outboundDurationSeconds']),
+      outboundDistanceMeters: _doubleValue(json['outboundDistanceMeters']),
       returnDurationSeconds: _doubleValue(json['returnDurationSeconds']),
     );
   }
@@ -400,10 +466,62 @@ class RecommendationRoute {
 
   final double? availableTimeMinutes;
   final double? remainingVisitMinutes;
+  final double? plannedVisitSeconds;
+  final String? visitDurationSource;
   final bool? timeFeasible;
 
   final double? outboundDurationSeconds;
+  final double? outboundDistanceMeters;
   final double? returnDurationSeconds;
+}
+
+String? forecastDescription(Object? value) {
+  final data = _mapValue(value);
+  if (data == null) return null;
+  final descriptions = switch (data['conditions']) {
+    final List items => items.whereType<String>().toList(),
+    _ => <String>[],
+  };
+  if (data['weatherCodes'] case final List codes when descriptions.isEmpty) {
+    for (final code in codes) {
+      final label = switch (code) {
+        0 => 'Clear sky',
+        1 => 'Mainly clear',
+        2 => 'Partly cloudy',
+        3 => 'Overcast',
+        45 || 48 => 'Fog',
+        51 || 53 || 55 => 'Drizzle',
+        56 || 57 => 'Freezing drizzle',
+        61 || 63 || 65 => 'Rain',
+        66 || 67 => 'Freezing rain',
+        71 || 73 || 75 || 77 => 'Snow',
+        80 || 81 || 82 => 'Rain showers',
+        85 || 86 => 'Snow showers',
+        95 => 'Thunderstorms',
+        96 || 99 => 'Thunderstorms with hail',
+        _ => null,
+      };
+      if (label != null && !descriptions.contains(label)) {
+        descriptions.add(label);
+      }
+    }
+  }
+  final average = _doubleValue(data['temperatureAverageC']);
+  final low = _doubleValue(data['temperatureMinC']);
+  final high = _doubleValue(data['temperatureMaxC']);
+  final chance = _doubleValue(data['precipitationProbabilityMax']);
+  final parts = <String>[
+    if (descriptions.isNotEmpty) descriptions.join(', '),
+    if (average != null && average.isFinite)
+      'Average ${average.toStringAsFixed(1)} °C'
+    else if (low != null && high != null && low.isFinite && high.isFinite)
+      low == high
+          ? '${low.toStringAsFixed(1)} °C'
+          : '${low.toStringAsFixed(1)}–${high.toStringAsFixed(1)} °C',
+    if (chance != null && chance >= 0 && chance <= 100)
+      'Up to ${chance.round()}% precipitation chance',
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
 }
 
 class RecommendationWeatherSuitability {

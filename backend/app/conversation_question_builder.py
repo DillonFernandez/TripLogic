@@ -10,13 +10,13 @@ from app.conversation_context_requirements import (
     MISSING_REQUEST_GROUPS,
     MISSING_SEARCH_LOCATION,
     MISSING_STARTING_LOCATION,
-    MISSING_TRAVELLER_COUNT,
     MISSING_TRAVEL_MODE,
     MISSING_TRAVELLER_TYPE,
     MISSING_TRIP_END_DATE,
     MISSING_TRIP_START_DATE,
 )
 from app.conversation_models import TravelContext
+from app.conversation_party import asks_for_headcount
 from app.conversation_trip_window import timing_question
 from app.conversation_preference_rules import (
     build_request_preference_question,
@@ -40,8 +40,7 @@ QUESTION_BY_MISSING_FIELD: dict[str, str] = {
     MISSING_DAILY_START_TIME: ("What time would you like to start?"),
     MISSING_DAILY_END_TIME: ("What time must you finish?"),
     MISSING_TRAVELLER_TYPE: ("Who are you travelling with?"),
-    MISSING_TRAVELLER_COUNT: ("How many travellers will be staying?"),
-    MISSING_TRAVEL_MODE: ("Will you be driving, walking, or cycling?"),
+    MISSING_TRAVEL_MODE: "Will you be driving, walking, cycling, or using a wheelchair?",
 }
 
 
@@ -72,7 +71,7 @@ def build_next_question(
 
 def is_relevant_question(context: TravelContext, question: str | None) -> bool:
     """Treat model wording as a proposal, never as evidence a fact is missing."""
-    if not question or question.count("?") != 1 or not question.rstrip().endswith("?"):
+    if not question or question.count("?") != 1 or not question.rstrip().endswith("?") or asks_for_headcount(question):
         return False
     text = question.casefold()
     if re.search(r"\b(?:and|also|plus)\s+(?:what|which|who|how|where|when)\b", text):
@@ -89,7 +88,6 @@ def is_relevant_question(context: TravelContext, question: str | None) -> bool:
         "dailyEndTime": r"\b(?:time|when).*(?:end|finish|return)\b|\b(?:end|finish|return).*\btime\b",
         "availableTime": r"\b(?:how long|how much time|duration|hours available)\b",
         "travellerType": r"\b(?:who.*(?:with|travell)|solo|couple|family|friends|party)\b",
-        "travellerCount": r"\b(?:how many|number of) (?:people|travellers|travelers|guests)\b",
         "travelMode": r"\b(?:transport|travel mode|travel method|driv|walk|cycl)\w*\b|\bhow.*(?:travel|get around)\b",
         "requestGroups": r"\b(?:what|which).*(?:help|plan|looking for|place types)\b",
         "restaurantPreference": r"\b(?:eat|food|cuisine|diet|dietary|meal|dining)\b",

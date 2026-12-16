@@ -62,6 +62,10 @@ class StoredConversationSummary {
     required this.updatedAt,
     required this.context,
     required this.nextAction,
+    this.titleManuallyRenamed = false,
+    this.titleAutomaticallyAssigned = false,
+    this.pendingEdit = false,
+    this.requestProgress,
   });
 
   final String id;
@@ -73,6 +77,10 @@ class StoredConversationSummary {
   final DateTime updatedAt;
   final TravelContext context;
   final ConversationNextAction nextAction;
+  final bool titleManuallyRenamed;
+  final bool titleAutomaticallyAssigned;
+  final bool pendingEdit;
+  final String? requestProgress;
 
   factory StoredConversationSummary.fromDocument(
     DocumentSnapshot<Map<String, dynamic>> document,
@@ -94,6 +102,12 @@ class StoredConversationSummary {
           ? storedTitle.trim()
           : 'New trip',
       pinned: data['pinned'] == true,
+      titleManuallyRenamed: data['titleManuallyRenamed'] == true,
+      titleAutomaticallyAssigned: data['titleAutomaticallyAssigned'] == true,
+      pendingEdit: data['pendingEdit'] is String,
+      requestProgress: data['requestProgress'] is String
+          ? data['requestProgress'] as String
+          : null,
       contextRevision: revision,
       context: TravelContext.fromJson({
         if (rawContext is Map) ...Map<String, dynamic>.from(rawContext),
@@ -125,6 +139,20 @@ class ConversationStoreService {
 
   String allocateChatId(String uid) => _chatReferences(uid).doc().id;
 
+  Future<StoredConversationSummary?> readCurrentSummary(
+    String uid,
+    String chatId,
+  ) async {
+    final doc = await _chatReferences(
+      uid,
+    ).doc(chatId).get(const GetOptions(source: Source.server));
+    if (!doc.exists || doc.data()?['deletedAt'] != null) return null;
+    return StoredConversationSummary.fromDocument(doc);
+  }
+
+  String allocateEditId(String uid, String chatId) =>
+      _chatReferences(uid).doc(chatId).collection('requests').doc().id;
+
   Future<void> createGpsDraftChat(
     String uid,
     String chatId,
@@ -134,6 +162,8 @@ class ConversationStoreService {
     await _chatReferences(uid).doc(chatId).set({
       'uid': uid,
       'title': title,
+      'titleManuallyRenamed': false,
+      'titleAutomaticallyAssigned': false,
       'pinned': false,
       'contextRevision': 0,
       'travelContext': null,
@@ -147,17 +177,6 @@ class ConversationStoreService {
 
   CollectionReference<Map<String, dynamic>> _chatReferences(String uid) =>
       _firestore.collection('users').doc(uid).collection('chats');
-
-  Future<StoredConversationSummary> loadSummary({
-    required String uid,
-    required String chatId,
-  }) async {
-    final snapshot = await _chatReferences(uid).doc(chatId).get();
-    if (!snapshot.exists) {
-      throw const ConversationStoreException('The conversation was not found.');
-    }
-    return StoredConversationSummary.fromDocument(snapshot);
-  }
 
   Stream<List<StoredConversationSummary>> watchChats({required String uid}) {
     final normalizedUid = uid.trim();
@@ -195,10 +214,10 @@ class ConversationStoreService {
         });
   }
 
-  Future<List<ConversationMessage>> loadMessages({
+  Stream<ConversationTranscriptSnapshot> watchMessages({
     required String uid,
     required String chatId,
-  }) async {
+  }) async* {
     final normalizedUid = uid.trim();
     final normalizedChatId = chatId.trim();
 
@@ -215,39 +234,31 @@ class ConversationStoreService {
     }
 
     try {
-      final snapshot = await _firestore
-          .collection('users')
-          .doc(normalizedUid)
-          .collection('chats')
+      final snapshots = _chatReferences(normalizedUid)
           .doc(normalizedChatId)
           .collection('messages')
           .orderBy('sequence')
-          .get();
+          .snapshots(includeMetadataChanges: true);
 
-      final messages = <ConversationMessage>[];
-
-      for (final document in snapshot.docs) {
-        try {
-          messages.add(
-            ConversationMessage.fromFirestore(
-              id: document.id,
-              data: document.data(),
-            ),
-          );
-        } on FormatException catch (error) {
-          throw ConversationStoreException(
-            'A stored conversation message is invalid: '
-            '${error.message}',
-          );
-        }
+      await for (final snapshot in snapshots) {
+        yield ConversationTranscriptSnapshot(
+          messages: [
+            for (final document in snapshot.docs)
+              ConversationMessage.fromFirestore(
+                id: document.id,
+                data: document.data(),
+              ),
+          ],
+          isFromCache: snapshot.metadata.isFromCache,
+        );
       }
-
-      return List<ConversationMessage>.unmodifiable(messages);
-    } on ConversationStoreException {
-      rethrow;
-    } on FirebaseException catch (error) {
-      throw ConversationStoreException(
-        error.message ?? 'Unable to load the conversation messages.',
+    } on FormatException {
+      throw const ConversationStoreException(
+        'A saved message could not be read.',
+      );
+    } on FirebaseException {
+      throw const ConversationStoreException(
+        'Unable to synchronize conversation messages.',
       );
     }
   }
@@ -287,6 +298,7 @@ class ConversationStoreService {
           .doc(normalizedChatId)
           .update({
             'title': normalizedTitle,
+            'titleManuallyRenamed': true,
             'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
           });
     } on FirebaseException catch (error) {
@@ -330,61 +342,6 @@ class ConversationStoreService {
       throw ConversationStoreException(
         error.message ?? 'Unable to update the conversation pin.',
       );
-    }
-  }
-
-  Future<void> deleteChat({required String uid, required String chatId}) async {
-    final normalizedUid = uid.trim();
-    final normalizedChatId = chatId.trim();
-
-    if (normalizedUid.isEmpty) {
-      throw const ConversationStoreException(
-        'A signed-in traveller is required.',
-      );
-    }
-
-    if (normalizedChatId.isEmpty || normalizedChatId.contains('/')) {
-      throw const ConversationStoreException(
-        'The conversation identifier is invalid.',
-      );
-    }
-
-    final chatReference = _firestore
-        .collection('users')
-        .doc(normalizedUid)
-        .collection('chats')
-        .doc(normalizedChatId);
-
-    try {
-      await _deleteCollectionDocuments(chatReference.collection('messages'));
-
-      await _deleteCollectionDocuments(chatReference.collection('requests'));
-
-      await chatReference.delete();
-    } on FirebaseException catch (error) {
-      throw ConversationStoreException(
-        error.message ?? 'Unable to delete the conversation.',
-      );
-    }
-  }
-
-  Future<void> _deleteCollectionDocuments(
-    CollectionReference<Map<String, dynamic>> collection,
-  ) async {
-    while (true) {
-      final snapshot = await collection.limit(400).get();
-
-      if (snapshot.docs.isEmpty) {
-        return;
-      }
-
-      final batch = _firestore.batch();
-
-      for (final document in snapshot.docs) {
-        batch.delete(document.reference);
-      }
-
-      await batch.commit();
     }
   }
 
@@ -452,7 +409,18 @@ class ConversationStoreService {
         var lastSequence = -1;
 
         if (chatSnapshot.exists) {
+          if (isNewChat ||
+              chatSnapshot.data()?.containsKey('deletedAt') == true) {
+            throw const ConversationStoreException(
+              'The conversation is no longer available.',
+            );
+          }
           final chatData = chatSnapshot.data() ?? const <String, dynamic>{};
+          if (chatData.containsKey('pendingEdit')) {
+            throw const ConversationStoreException(
+              'A conversation edit is being saved.',
+            );
+          }
 
           final storedUid = chatData['uid'];
 
@@ -497,6 +465,8 @@ class ConversationStoreService {
           transaction.set(chatReference, {
             ...chatUpdate,
             'title': normalizedTitle.isEmpty ? 'New trip' : normalizedTitle,
+            'titleManuallyRenamed': false,
+            'titleAutomaticallyAssigned': false,
             'pinned': false,
             'contextRevision': 0,
             'travelContext': null,
@@ -556,6 +526,19 @@ class ConversationStoreService {
       );
     }
   }
+}
+
+class ConversationTranscriptSnapshot {
+  const ConversationTranscriptSnapshot({
+    required this.messages,
+    required this.isFromCache,
+  });
+
+  final List<ConversationMessage> messages;
+  final bool isFromCache;
+
+  List<ConversationMessage> get orderedMessages =>
+      mergeConversationMessages(const [], messages);
 }
 
 int _readNonNegativeInteger(

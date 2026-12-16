@@ -40,7 +40,6 @@ void main() {
         'dailyEndTime': '18:00:00',
         'availableTimeDescription': 'two days',
         'travelPartyDescription': 'family and colleagues',
-        'travellerCount': 4,
         'travellerType': null,
         'travellerAges': [9, 9],
         'travelModes': ['driving'],

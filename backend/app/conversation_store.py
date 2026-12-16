@@ -1,7 +1,9 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import re
 from typing import Any
+from uuid import uuid4
 
 from fastapi import HTTPException, status
 from google.api_core.exceptions import (
@@ -9,6 +11,7 @@ from google.api_core.exceptions import (
     GoogleAPICallError,
 )
 from google.cloud import firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import ValidationError
 
 from app.conversation_models import (
@@ -19,7 +22,10 @@ from app.conversation_models import (
 )
 from app.firebase import firestore_db
 from app.conversation_context_requirements import refresh_missing_fields
-from app.conversation_recommendation_pages import context_key, matches_pool
+from app.conversation_recommendation_pages import context_key, matches_pool, restore_page_context
+from app.conversation_legacy_fields import strip_retired_card_data
+from app.conversation_party import composition_without_quantities
+from app.traveller_preference_store import read_preferences, stage_learning
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +37,66 @@ class ConversationState:
     context_revision: int
     context: TravelContext
     recent_messages: tuple[str, ...]
+    historical_pages: tuple[dict | None, list[dict]] | None = None
+    checkpoint_pages: dict | None = None
+    traveller_preferences: dict | None = None
+    execution_token: str | None = None
+
+
+class ConversationInProgress(HTTPException):
+    def __init__(self):
+        super().__init__(409, "This request is already processing. Check the saved conversation for its result.")
+
+
+_INTERRUPTED_REQUEST = "The previous execution was interrupted. Your trip is saved. Send a new message if you want to try again."
+
+
+class ConversationExecutionInterrupted(HTTPException):
+    def __init__(self):
+        super().__init__(409, _INTERRUPTED_REQUEST)
+
+
+@firestore.transactional
+def _reserve_execution(transaction, state, request):
+    chat = state.chat_reference
+    data = chat.get(transaction=transaction).to_dict() or {}
+    _validate_chat_owner(chat_data=data, uid=state.uid)
+    receipt = chat.collection("requests").document(request.request_id).get(transaction=transaction)
+    if receipt.exists:
+        return _read_stored_response(request_data=receipt.to_dict() or {}, request=request)
+    pending = _loading_reference(chat, request).get(transaction=transaction).to_dict() or {}
+    if (data.get("pendingEdit") or data.get("lastTurnId") != request.turn_id
+            or _read_context_revision(data) != request.expected_context_revision
+            or pending.get("requestId") != request.request_id or pending.get("type") != "loading"):
+        raise ConversationInProgress()
+    active = data.get("activeRequest") or {}
+    now = datetime.now(timezone.utc)
+    expiry = active.get("leaseUntil")
+    if active.get("id") == request.request_id:
+        if isinstance(expiry, datetime) and expiry > now:
+            raise ConversationInProgress()
+        # An expired executor may already have called a provider. End this
+        # request atomically rather than silently issuing those calls again.
+        traveller = chat.collection("messages").document(request.traveller_message_id)
+        _validate_traveller_message_data(message_data=traveller.get(transaction=transaction).to_dict() or {}, request=request)
+        _write_failed_turn(transaction, chat, data, traveller, _loading_reference(chat, request), request,
+                           _INTERRUPTED_REQUEST)
+        return None
+    token = uuid4().hex
+    title = _new_chat_title(data, request)
+    transaction.update(chat, {
+        "activeRequest": {"id": request.request_id, "token": token, "leaseUntil": now + timedelta(minutes=5)},
+        "requestProgress": "processing",
+        **({"title": title, "titleAutomaticallyAssigned": True} if title else {}),
+    })
+    return token
+
+
+def reserve_execution(state, request):
+    result = _reserve_execution(firestore_db.transaction(), state, request)
+    if result is None:
+        raise ConversationExecutionInterrupted()
+    return result
 
 
 def get_processed_response(
@@ -75,6 +141,8 @@ def get_processed_response(
         chat_data=chat_snapshot.to_dict() or {},
         uid=uid,
     )
+    if (chat_snapshot.to_dict() or {}).get("pendingEdit"):
+        raise HTTPException(status_code=409, detail="A conversation edit is being saved.")
 
     if not request_snapshot.exists:
         return None
@@ -124,6 +192,8 @@ def load_conversation_state(
         chat_data=chat_data,
         uid=uid,
     )
+    if chat_data.get("pendingEdit"):
+        raise HTTPException(status_code=409, detail="A conversation edit is being saved.")
 
     context_revision = _read_context_revision(chat_data)
 
@@ -145,6 +215,15 @@ def load_conversation_state(
         chat_reference=chat_reference,
         current_sequence=request.traveller_message_sequence,
     )
+    try:
+        checkpoint_pages = _pages_reference(uid, request.chat_id).get().to_dict()
+    except GoogleAPICallError as error:
+        raise HTTPException(status_code=503, detail="Unable to read saved conversation state.") from error
+
+    try:
+        traveller_preferences = read_preferences(firestore_db, uid)
+    except GoogleAPICallError:
+        traveller_preferences = None
 
     return ConversationState(
         uid=uid,
@@ -154,6 +233,8 @@ def load_conversation_state(
         context_revision=context_revision,
         context=context,
         recent_messages=recent_messages,
+        checkpoint_pages=checkpoint_pages,
+        traveller_preferences=traveller_preferences,
     )
 
 
@@ -165,6 +246,7 @@ def _load_recent_messages(
     try:
         snapshots = (
             chat_reference.collection("messages")
+            .where(filter=FieldFilter("sequence", "<", current_sequence))
             .order_by(
                 "sequence",
                 direction=firestore.Query.DESCENDING,
@@ -292,6 +374,11 @@ def _persist_failure_transaction(transaction: Any, chat: Any, uid: str,
         return
     chat_data = chat_snapshot.to_dict() or {}
     _validate_chat_owner(chat_data=chat_data, uid=uid)
+    if chat_data.get("pendingEdit"):
+        return
+    active = chat_data.get("activeRequest") or {}
+    if active.get("id") == request.request_id and active.get("token") != request._execution_token:
+        return
     if processed.get(transaction=transaction).exists:
         return
     traveller_data = traveller.get(transaction=transaction).to_dict() or {}
@@ -310,6 +397,10 @@ def _persist_failure_transaction(transaction: Any, chat: Any, uid: str,
         422: "Trip Logic could not process these details. Please check them and try again.",
         504: "Trip Logic could not complete this request in time. Please try again.",
     }.get(status_code, "Trip Logic could not complete this request. Please try again.")
+    _write_failed_turn(transaction, chat, chat_data, traveller, loading, request, text)
+
+
+def _write_failed_turn(transaction, chat, chat_data, traveller, loading, request, text):
     created_at = datetime.now(timezone.utc)
     transaction.update(traveller, {"deliveryStatus": "failed"})
     transaction.set(loading, {
@@ -327,19 +418,59 @@ def _persist_failure_transaction(transaction: Any, chat: Any, uid: str,
     if chat_data.get("lastTurnId") == request.turn_id:
         transaction.update(chat, {
             "lastMessageText": text, "lastMessageAt": created_at, "updatedAt": created_at,
+            "lastProcessedRequestId": request.request_id, "requestProgress": "failed",
+            "activeRequest": firestore.DELETE_FIELD,
         })
 
 
 def _recommendation_pages_reference(state: ConversationState) -> Any:
     # This top-level collection is outside the client-accessible users tree.
-    key = sha256(f"{state.uid}/{state.chat_id}".encode()).hexdigest()
+    return _pages_reference(state.uid, state.chat_id)
+
+
+def _pages_reference(uid: str, chat_id: str) -> Any:
+    key = sha256(f"{uid}/{chat_id}".encode()).hexdigest()
     return firestore_db.collection("conversationRecommendationPages").document(key)
 
 
+def delete_conversation(*, uid: str, chat_id: str) -> None:
+    chat = firestore_db.collection("users").document(uid).collection("chats").document(chat_id)
+    try:
+        if not _retire_chat(firestore_db.transaction(), chat, uid):
+            return
+        for collection in chat.collections():
+            firestore_db.recursive_delete(collection)
+        _pages_reference(uid, chat_id).delete()
+    except GoogleAPICallError as error:
+        raise HTTPException(status_code=503, detail="Unable to delete the conversation. Please retry.") from error
+
+
+@firestore.transactional
+def _retire_chat(transaction: Any, chat: Any, uid: str) -> bool:
+    snapshot = chat.get(transaction=transaction)
+    if not snapshot.exists:
+        return False
+    data = snapshot.to_dict() or {}
+    if "deletedAt" not in data:
+        _validate_chat_owner(chat_data=data, uid=uid)
+        if data.get("pendingEdit"):
+            raise HTTPException(status_code=409, detail="Finish saving the edit before deleting this chat.")
+        # Keep an empty marker to prevent reuse of an ID with in-flight turns.
+        # Omitting updatedAt also removes the chat from the saved-chat query.
+        transaction.set(chat, {"uid": uid, "deletedAt": firestore.SERVER_TIMESTAMP})
+    return True
+
+
 def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict]] | None:
+    if state.historical_pages is not None:
+        paging, groups = state.historical_pages
+        return (paging, groups) if paging is not None else None
     try:
         paging = _recommendation_pages_reference(state).get().to_dict()
-        if not paging or paging.get("contextKey") != context_key(state.context):
+        if not paging:
+            return None
+        restored = restore_page_context(paging, state.context, state.chat_data.get("travelContext"))
+        if restored is None:
             return None
         source = (
             state.chat_reference.collection("messages")
@@ -347,7 +478,7 @@ def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict
         )
         groups = (source.get("data") or {}).get("recommendationGroups")
         if matches_pool(paging, groups):
-            return paging, groups
+            return restored, strip_retired_card_data(groups)
     except GoogleAPICallError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -362,6 +493,7 @@ def persist_conversation_response(
     request: ConversationTurnRequest,
     response: ConversationTurnResponse,
     recommendation_pages: tuple[dict | None, dict] | None = None,
+    learning_events: list | None = None,
 ) -> ConversationTurnResponse:
     """
     Atomically persist one trusted backend response.
@@ -386,6 +518,7 @@ def persist_conversation_response(
             request,
             response,
             recommendation_pages,
+            learning_events,
         )
     except HTTPException:
         raise
@@ -411,6 +544,7 @@ def _persist_response_transaction(
     request: ConversationTurnRequest,
     response: ConversationTurnResponse,
     recommendation_pages: tuple[dict | None, dict] | None = None,
+    learning_events: list | None = None,
 ) -> ConversationTurnResponse:
     chat_reference = state.chat_reference
 
@@ -447,6 +581,8 @@ def _persist_response_transaction(
         chat_data=chat_data,
         uid=state.uid,
     )
+    if chat_data.get("pendingEdit"):
+        raise HTTPException(status_code=409, detail="A conversation edit is being saved.")
 
     # Check idempotency before comparing revisions. A successful earlier
     # request has already advanced the revision.
@@ -456,6 +592,8 @@ def _persist_response_transaction(
             request=request,
         )
 
+    if state.execution_token is not None and (chat_data.get("activeRequest") or {}).get("token") != state.execution_token:
+        raise ConversationInProgress()
     current_revision = _read_context_revision(chat_data)
 
     if current_revision != request.expected_context_revision:
@@ -508,24 +646,45 @@ def _persist_response_transaction(
             ),
         )
 
+    pages_reference = _recommendation_pages_reference(state)
+    current_pages = state.checkpoint_pages
+    learning_update = None
+    if learning_events and state.traveller_preferences is not None:
+        learning_update = stage_learning(
+            transaction, firestore_db, state.uid, state.traveller_preferences, learning_events,
+        )
     if recommendation_pages is not None:
         previous_pages, updated_pages = recommendation_pages
-        pages_reference = _recommendation_pages_reference(state)
         current_pages = pages_reference.get(transaction=transaction).to_dict()
-        if previous_pages is not None and current_pages != previous_pages:
+        restored = (restore_page_context(current_pages, state.context, state.chat_data.get("travelContext"))
+                    if current_pages is not None else None)
+        if previous_pages is not None and current_pages != previous_pages and restored != previous_pages:
             raise HTTPException(status_code=409, detail="The saved recommendation page has changed.")
         if previous_pages is None and current_pages:
             updated_pages = {
                 **updated_pages,
                 "hasPreviousResults": True,
-                "selectedResults": {
-                    key: entries
-                    for key, entries in current_pages.get("selectedResults", {}).items()
-                    if key in updated_pages["cursors"]
-                },
             }
-        transaction.set(pages_reference, updated_pages)
+        transaction.set(pages_reference, strip_retired_card_data(updated_pages))
+    elif current_pages and current_pages.get("contextKey") != context_key(state.context):
+        actual_pages = pages_reference.get(transaction=transaction).to_dict()
+        if actual_pages == current_pages:
+            restored = restore_page_context(current_pages, state.context, state.chat_data.get("travelContext"))
+            if restored is not None:
+                transaction.set(pages_reference, restored)
 
+    if learning_update is not None:
+        document, preferences = learning_update
+        transaction.set(document, preferences)
+
+    if managed_turn:
+        transaction.set(
+            chat_reference.collection("turnCheckpoints").document(request.request_id),
+            turn_checkpoint(state, request, strip_retired_card_data(current_pages)),
+        )
+
+    assigned_title = _new_chat_title(chat_data, request)
+    response = response.model_copy(update={"suggested_chat_title": assigned_title})
     response_payload = response.model_dump(
         by_alias=True,
         mode="json",
@@ -582,14 +741,18 @@ def _persist_response_transaction(
         "nextAction": response.next_action.value,
         "lastTurnId": response.turn_id,
         "lastProcessedRequestId": request.request_id,
+        "requestProgress": response.next_action.value if response.next_action.value != "none"
+        else ("completed" if response.context.stage.value == "completed" else "answered"),
+        "activeRequest": firestore.DELETE_FIELD,
         "lastMessageText": final_assistant_message.text,
         "lastMessageAt": response.created_at,
         "lastSequence": final_assistant_message.sequence,
         "updatedAt": response.created_at,
     }
 
-    if response.suggested_chat_title is not None:
-        chat_updates["title"] = response.suggested_chat_title
+    if assigned_title is not None:
+        chat_updates["title"] = assigned_title
+        chat_updates["titleAutomaticallyAssigned"] = True
 
     transaction.update(
         chat_reference,
@@ -616,6 +779,37 @@ def _persist_response_transaction(
     return response
 
 
+def _new_chat_title(chat_data: dict[str, Any], request: ConversationTurnRequest) -> str | None:
+    # Absent flags identify legacy titles whose provenance cannot be recovered.
+    if (request.operation is not ConversationTurnOperation.SEND_MESSAGE
+            or request.traveller_message_sequence != 0
+            or chat_data.get("titleAutomaticallyAssigned") is not False
+            or chat_data.get("titleManuallyRenamed") is not False
+            or str(chat_data.get("title", "")).strip().casefold() not in {"", "new chat", "new trip"}):
+        return None
+    text = composition_without_quantities(request.text) or ""
+    text = re.sub(r"https?://\S+|\S+@\S+", " ", text, flags=re.I)
+    text = re.sub(r"^(?:(?:hi|hey|hello|please)\b[\s,!.]*|"
+                  r"(?:can you|could you|i want to|i would like to|help me)\s+)+", "", text, flags=re.I)
+    words = re.findall(r"[^\W\d_]+(?:['’\-][^\W\d_]+)*", text)
+    title_words = words[:6]
+    while title_words and title_words[-1].casefold() in {"and", "for", "from", "in", "on", "or", "to", "with"}:
+        title_words.pop()
+    title = " ".join(title_words)[:100].strip()
+    return (title[0].upper() + title[1:]) if title else "Travel planning chat"
+
+
+def turn_checkpoint(
+    state: ConversationState, request: ConversationTurnRequest, pages: dict | None,
+) -> dict[str, Any]:
+    return {
+        "travellerMessageId": request.traveller_message_id,
+        "travellerMessageSequence": request.traveller_message_sequence,
+        "context": state.context.model_dump(mode="json", by_alias=True),
+        "pages": pages,
+    }
+
+
 def _read_stored_response(
     *,
     request_data: dict[str, Any],
@@ -626,6 +820,8 @@ def _read_stored_response(
         or request_data.get("turnId") != request.turn_id
         or request_data.get("travellerMessageId") != request.traveller_message_id
         or request_data.get("operation") != request.operation.value
+        or (request.operation is ConversationTurnOperation.EDIT_MESSAGE
+            and request_data.get("replacementDigest") != sha256(request.text.encode()).hexdigest())
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -693,6 +889,8 @@ def _validate_chat_owner(
     chat_data: dict[str, Any],
     uid: str,
 ) -> None:
+    if "deletedAt" in chat_data:
+        raise HTTPException(status_code=404, detail="The conversation was not found.")
     stored_uid = chat_data.get("uid")
 
     if stored_uid is not None and stored_uid != uid:

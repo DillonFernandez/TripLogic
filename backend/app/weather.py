@@ -8,7 +8,20 @@ from fastapi import HTTPException, status
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
-MAXIMUM_FORECAST_DAYS = 14
+MAXIMUM_FORECAST_DAYS = 16
+
+_CONDITIONS = {
+    "Clear sky": {0}, "Mainly clear": {1}, "Partly cloudy": {2}, "Overcast": {3},
+    "Fog": {45, 48}, "Drizzle": {51, 53, 55}, "Freezing drizzle": {56, 57},
+    "Rain": {61, 63, 65}, "Freezing rain": {66, 67}, "Snow": {71, 73, 75, 77},
+    "Rain showers": {80, 81, 82}, "Snow showers": {85, 86},
+    "Thunderstorms": {95}, "Thunderstorms with hail": {96, 99},
+}
+WMO_CODES = set().union(*_CONDITIONS.values())
+
+
+def forecast_conditions(codes: set[int]) -> list[str]:
+    return [name for name, values in _CONDITIONS.items() if values & codes]
 
 
 def _is_number(value: Any) -> bool:

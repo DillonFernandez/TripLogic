@@ -58,6 +58,8 @@ class ConversationMessage {
     required this.createdAt,
     this.editedAt,
     this.deliveryStatus = ConversationMessageDeliveryStatus.delivered,
+    this.requestId,
+    this.contextRevision,
     Map<String, dynamic> data = const <String, dynamic>{},
   }) : data = Map<String, dynamic>.unmodifiable(
          Map<String, dynamic>.from(data),
@@ -201,6 +203,10 @@ class ConversationMessage {
       ),
       deliveryStatus: deliveryStatus,
       data: _mapValue(data['data']) ?? const <String, dynamic>{},
+      requestId: data['requestId'] is String
+          ? data['requestId'] as String
+          : null,
+      contextRevision: _readStoredInteger(data['contextRevision']),
     );
 
     if (!message.isValid) {
@@ -213,6 +219,8 @@ class ConversationMessage {
   }
 
   final String id;
+  final String? requestId;
+  final int? contextRevision;
 
   /// Groups the traveller message and its related assistant response.
   final String turnId;
@@ -234,6 +242,27 @@ class ConversationMessage {
   /// Flexible payload for confirmation summaries, recommendation groups,
   /// itineraries, warnings, attributions, routes, and other backend results.
   final Map<String, dynamic> data;
+
+  String get displayText {
+    if (isFromTraveller) return text;
+    return text
+        .replaceAllMapped(
+          RegExp(
+            r'^• Travellers: \d+ travellers?(?:, *([^\n]*)|\n|$)',
+            multiLine: true,
+          ),
+          (match) => match[1] == null ? '' : '• Travellers: ${match[1]}',
+        )
+        .replaceAllMapped(
+          RegExp(
+            r'\b(?:time buffers|reserved buffers?|travel buffer|stop buffer)\b',
+            caseSensitive: false,
+          ),
+          (match) => match[0]![0] == match[0]![0].toUpperCase()
+              ? 'Extra time for delays'
+              : 'extra time for delays',
+        );
+  }
 
   bool get isFromTraveller {
     return author == ConversationMessageAuthor.traveller;
@@ -361,6 +390,8 @@ class ConversationMessage {
           ? this.editedAt
           : editedAt as DateTime?,
       deliveryStatus: deliveryStatus ?? this.deliveryStatus,
+      requestId: requestId,
+      contextRevision: contextRevision,
       data: data ?? this.data,
     );
   }

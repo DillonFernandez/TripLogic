@@ -45,7 +45,7 @@ def context(*, complete=False):
     if complete:
         data.update(requiresCompleteItinerary=True, startingLocation=location,
             tripStartDate="2026-11-20", tripEndDate="2026-11-20", dailyStartTime="08:00:00",
-            dailyEndTime="12:00:00", travelPartyDescription="two colleagues", travellerCount=2,
+            dailyEndTime="12:00:00", travelPartyDescription="two colleagues",
             travellerType="friendsGroup", travelModes=["driving"], fixedPlaces=[{
                 "id":"ib03-end", "name":"Kandy", "role":"endPoint", "location":location}])
     return refresh_missing_fields(TravelContext.model_validate(data))
@@ -134,6 +134,8 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.raw = None
         self.number = 0
         self.recent = []
+        self.saved_pages = None
+        self.saved_cards = []
         self.messages = [{"type":"itinerary", "text":"Earlier saved itinerary"}]
         self.processed = {}
         self.interpreter = SimpleNamespace(interpret=AsyncMock())
@@ -144,7 +146,10 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
         stack.enter_context(patch.object(window, "sri_lanka_now", return_value=NOW))
         stack.enter_context(patch("app.conversation_weather.get_weather_forecast", new=AsyncMock(return_value={})))
         for name, value in (("get_processed_response", Mock(side_effect=lambda **kw:self.processed.get(kw['request'].request_id))),
-                ("load_conversation_state", Mock(side_effect=self.load)), ("load_recommendation_pages", Mock(return_value=None)),
+                ("load_conversation_state", Mock(side_effect=self.load)),
+                ("load_recommendation_pages", Mock(side_effect=lambda state: (
+                    (self.saved_pages, self.saved_cards) if self.saved_pages else None
+                ))),
                 ("validate_traveller_message", Mock()),
                 ("persist_conversation_response", Mock(side_effect=self.save)),
                 ("get_conversation_interpreter", Mock(return_value=self.interpreter)),
@@ -160,11 +165,15 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
         return ConversationState(uid=uid, chat_id=request.chat_id, chat_reference=Mock(), chat_data={},
             context_revision=self.context.revision, context=self.context, recent_messages=tuple(self.recent))
 
-    def save(self, *, state, request, response):
+    def save(self, *, state, request, response, recommendation_pages=None):
         self.raw = copy.deepcopy(response.context.model_dump(mode="json", by_alias=True))
         self.context = _read_travel_context({"travelContext":self.raw}, context_revision=response.context_revision)
         self.recent.extend(["Traveller: "+request.text, "Assistant: "+response.assistant_messages[0].text])
         self.messages.extend(m.model_dump(mode="json") for m in response.assistant_messages)
+        if recommendation_pages is not None:
+            previous, self.saved_pages = recommendation_pages
+            if previous is None:
+                self.saved_cards = response.assistant_messages[0].data["recommendationGroups"]
         self.processed[request.request_id] = response
         return response
 
@@ -265,7 +274,7 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assert_not_dispatched(result)
 
     async def test_unsupported_modes_preserve_intent_and_existing_profile(self):
-        for text in ("I want to travel by train", "Use a wheelchair", "Take a tuk tuk", "I will use the ferry"):
+        for text in ("I want to travel by train", "Take a tuk tuk", "I will use the ferry"):
             with self.subTest(text=text):
                 self.context = context(complete=True)
                 result = await self.turn(text, interpretation(contextPatch={"travelModes":{"operation":"replace","values":["driving"]}}))
@@ -386,9 +395,21 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
 
     async def generate_itinerary(self):
         self.context = context(complete=True)
+        group = self.context.request_groups[0]
+        self.runner.return_value = [{
+            "requestGroupId": group.id,
+            "recommendationType": "attraction",
+            "result": {"topRecommendations": [
+                {"id": "ib03-card", "name": "Test display place", "rank": 1,
+                 "latitude": 7.285, "longitude": 80.641},
+            ]},
+        }]
         await self.turn("Please plan the day",interpretation("requestItinerary"))
         self.runner.assert_not_awaited()
-        return await self.turn("yes")
+        discovery = await self.turn("yes")
+        self.assertIsNone(discovery["assistantMessages"][0]["data"]["itinerary"])
+        await self.turn("Select Test display place")
+        return await self.turn("Build the itinerary", interpretation("requestItinerary"))
 
     async def test_generated_itinerary_asks_and_persists_two_choice_question(self):
         result = await self.generate_itinerary()
@@ -442,7 +463,7 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unsupported_action_during_pending_decision_is_explicitly_rejected(self):
         await self.generate_itinerary()
-        result = await self.turn("Select the first place",interpretation("selectRecommendation"))
+        result = await self.turn("Select place 99 and change my group",interpretation("selectRecommendation"))
         self.assertIn("cannot run",result["assistantMessages"][0]["text"])
         self.assertTrue(self.context.awaiting_trip_decision)
         self.assertEqual(self.runner.await_count,1)

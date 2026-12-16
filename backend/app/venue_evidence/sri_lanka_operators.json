@@ -1,0 +1,143 @@
+[
+  {
+    "key": "hilton-colombo",
+    "names": ["Hilton Colombo"],
+    "localities": ["Colombo", "Colombo 1", "කොළඹ"],
+    "kind": "hotel",
+    "category_names": ["Hotel"],
+    "latitude": 6.9321398,
+    "longitude": 79.844877,
+    "radius_metres": 100,
+    "evidence": [
+      {
+        "attribute": "accessibleEntrance",
+        "status": "supported",
+        "source": "Hilton Colombo",
+        "url": "https://www.hilton.com/en/hotels/colhitw-hilton-colombo/",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "Hilton describes its public entrance as accessible. This source does not specify the entrance geometry or confirm a step-free entrance, toilet or lift."
+      }
+    ]
+  },
+  {
+    "key": "courtyard-colombo",
+    "names": ["Courtyard by Marriott Colombo", "Courtyard Colombo"],
+    "localities": ["Colombo", "Colombo 2", "කොළඹ", "Slave Island", "Weekanda"],
+    "kind": "hotel",
+    "category_names": ["Hotel"],
+    "latitude": 6.9176898,
+    "longitude": 79.8557649,
+    "radius_metres": 100,
+    "evidence": [
+      {
+        "attribute": "accessibleEntrance",
+        "status": "supported",
+        "source": "Courtyard by Marriott Colombo",
+        "url": "https://www.marriott.com/en-us/hotels/cmbcy-courtyard-colombo/overview/",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "The operator reports that its main entrance is accessible. Step heights and door widths are unverified."
+      }
+    ]
+  },
+  {
+    "key": "hilton-yala-resort",
+    "names": ["Hilton Yala Resort"],
+    "localities": ["Palatupana", "Yala", "Kirinda", "Tissamaharama"],
+    "kind": "hotel",
+    "category_names": ["Hotel", "Resort"],
+    "latitude": 6.2560165,
+    "longitude": 81.4012132,
+    "radius_metres": 150,
+    "evidence": [
+      {
+        "attribute": "accessibleEntrance",
+        "status": "supported",
+        "source": "Hilton Yala Resort",
+        "url": "https://www.hilton.com/en/hotels/kdwyahi-hilton-yala-resort/",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "The operator reports an accessible public entrance. The source does not give entrance dimensions."
+      },
+      {
+        "attribute": "accessibleLift",
+        "status": "supported",
+        "source": "Hilton Yala Resort",
+        "url": "https://www.hilton.com/en/hotels/kdwyahi-hilton-yala-resort/",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "The operator reports accessible lifts. Dimensions and the areas served are unverified."
+      }
+    ]
+  },
+  {
+    "key": "xplorers-by-the-sea",
+    "names": ["Xplorers by the Sea"],
+    "localities": ["Habaraduwa", "හබරාදුව"],
+    "kind": "restaurant",
+    "category_names": ["Restaurant", "Café"],
+    "latitude": 5.993547887789247,
+    "longitude": 80.30481908027905,
+    "radius_metres": 100,
+    "evidence": [
+      {
+        "attribute": "wheelchairAccess",
+        "status": "supported",
+        "source": "Xplorers by the Sea",
+        "url": "https://xplorers.lk/accessibility",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "The operator reports accessible ground-floor dining. Beach access may require assistance."
+      },
+      {
+        "attribute": "stepFreeEntrance",
+        "status": "supported",
+        "source": "Xplorers by the Sea",
+        "url": "https://xplorers.lk/accessibility",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "The operator reports a street entrance without steps."
+      },
+      {
+        "attribute": "accessibleToilet",
+        "status": "supported",
+        "source": "Xplorers by the Sea",
+        "url": "https://xplorers.lk/accessibility",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "The operator reports an accessible ground-floor toilet but gives no dimensions."
+      }
+    ]
+  },
+  {
+    "key": "sigiriya-rock-fortress",
+    "names": ["Sigiriya", "Sigiriya Rock", "Sigiriya Rock Fortress", "Sigiriya Rock (සීගිරිය)"],
+    "localities": ["Sigiriya", "Ehalagala", "සීගිරිය"],
+    "kind": "attraction",
+    "category_names": ["Historic and Protected Site", "Historical Landmark"],
+    "latitude": 7.9566634,
+    "longitude": 80.7599301,
+    "radius_metres": 340,
+    "evidence": [
+      {
+        "attribute": "wheelchairAccess",
+        "status": "limited",
+        "source": "Central Cultural Fund",
+        "url": "https://ccf.gov.lk/heritage-sites/sigiriya-rock-fortress/",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "The documented summit visitor route includes steep stairs. Accessibility in other parts of the site is unverified."
+      },
+      {
+        "attribute": "stepFreeSummit",
+        "status": "unsuitable",
+        "source": "Central Cultural Fund",
+        "url": "https://ccf.gov.lk/heritage-sites/sigiriya-rock-fortress/",
+        "date": "2026-12-10",
+        "date_kind": "operator page checked",
+        "limitation": "The published summit ascent requires stairs. This applies to the documented ascent, not the entrance or surrounding gardens."
+      }
+    ]
+  }
+]

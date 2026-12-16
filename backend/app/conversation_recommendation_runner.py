@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from fastapi import HTTPException
 
 from app.conversation_models import TravelContext
 from app.conversation_recommendation_adapter import (
@@ -10,12 +11,14 @@ from app.conversation_recommendation_adapter import (
 from app.recommendation_engine import (
     generate_recommendations,
 )
+from app.traveller_preferences import usual_preferences
 
 
 async def generate_conversation_recommendations(
     context: TravelContext,
     *,
     include_internal_route_matrix: bool = False,
+    traveller_preferences: dict | None = None,
 ) -> list[dict[str, Any]]:
     """
     Generate recommendations for every confirmed request group.
@@ -26,6 +29,12 @@ async def generate_conversation_recommendations(
     """
 
     tasks = build_recommendation_tasks(context)
+    if context.use_usual_preferences and traveller_preferences:
+        groups = {group.id: group for group in context.request_groups}
+        for task in tasks:
+            task.request.attach_usual_preferences(
+                usual_preferences(traveller_preferences, context, groups[task.request_group_id]),
+            )
 
     results = await asyncio.gather(
         *[
@@ -36,7 +45,8 @@ async def generate_conversation_recommendations(
                 explicit_place_name=task.traveller_query,
             )
             for task in tasks
-        ]
+        ],
+        return_exceptions=True,
     )
 
     grouped_results: list[dict[str, Any]] = []
@@ -46,6 +56,14 @@ async def generate_conversation_recommendations(
         results,
         strict=True,
     ):
+        if isinstance(result, HTTPException) and (result.status_code == 429 or result.status_code >= 500):
+            result = {
+                "recommendationType": task.request.recommendation_type,
+                "count": 0, "topRecommendations": [], "moreRecommendations": [],
+                "message": f"Verified recommendations for {task.traveller_query or task.request.recommendation_type} are unavailable right now.",
+            }
+        elif isinstance(result, BaseException):
+            raise result
         limited_result = _limit_recommendation_result(
             result=result,
             requested_count=task.requested_count,

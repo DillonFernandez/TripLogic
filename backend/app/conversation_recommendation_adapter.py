@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import time
-from typing import Literal
+from typing import Literal, get_args
 
 from app.conversation_models import (
     FixedTravelPlaceRole,
@@ -33,15 +33,12 @@ from app.recommendation_models import (
     RecommendationCategory,
     RecommendationLocation,
     RecommendationRequest,
+    TravelMode,
 )
 from app.conversation_trip_window import window_problem
-from app.conversation_party import count_problem
+from app.trip_constraints import constraint_problem, matching_constraints
 
-SUPPORTED_TRAVEL_MODES = {
-    "driving",
-    "walking",
-    "cycling",
-}
+SUPPORTED_TRAVEL_MODES = frozenset(get_args(TravelMode))
 
 MAXIMUM_CATEGORY_NAME_LENGTH = 100
 
@@ -116,12 +113,6 @@ def build_recommendation_tasks(
         raise ConversationRecommendationAdapterError(
             "The travel context must be confirmed first."
         )
-    party_problem = count_problem(
-        context.traveller_count,
-        hotel=any(group.kind is TravelRequestKind.HOTEL for group in context.request_groups),
-    )
-    if party_problem is not None:
-        raise ConversationRecommendationAdapterError(party_problem)
 
     route_location = _resolve_route_origin(context)
     route_origin = (
@@ -146,6 +137,9 @@ def build_recommendation_tasks(
         context,
         required=not simple_route_independent_discovery,
     )
+    if problem := constraint_problem(context.custom_constraints, route_origin=route_origin is not None,
+                                     mode=travel_mode is not None, request_groups=context.request_groups):
+        raise ConversationRecommendationAdapterError(problem)
 
     if (
         context.traveller_type is None
@@ -170,8 +164,12 @@ def build_recommendation_tasks(
             travel_mode=travel_mode,
         )
         request.attach_party_context(
-            context.travel_party_description, context.traveller_count, context.traveller_ages,
+            context.travel_party_description, context.traveller_ages,
         )
+        request.attach_accessibility_needs(context.accessibility_needs)
+        request.attach_custom_constraints(matching_constraints(
+            context.custom_constraints, group.kind.value, (group.query, *group.preferences),
+        ))
         if group.kind is not TravelRequestKind.HOTEL:
             endpoint = next(
                 (place.location for place in context.fixed_places
@@ -213,12 +211,7 @@ def _build_group_request(
     group: TravelRequestGroup,
     location: RecommendationLocation,
     route_origin: RecommendationLocation | None,
-    travel_mode: Literal[
-        "driving",
-        "walking",
-        "cycling",
-    ]
-    | None,
+    travel_mode: TravelMode | None,
 ) -> RecommendationRequest:
     search_query = _provider_search_query(group)
     semantic_category_name = (
@@ -271,7 +264,6 @@ def _build_group_request(
             **common_fields,
             checkInDate=check_in_date,
             checkOutDate=check_out_date,
-            travellers=context.traveller_count,
         )
 
         request.attach_place_preferences(provider_preferences(group))
@@ -390,11 +382,7 @@ def _resolve_travel_mode(
     context: TravelContext,
     *,
     required: bool = True,
-) -> Literal[
-    "driving",
-    "walking",
-    "cycling",
-] | None:
+) -> TravelMode | None:
     if not context.travel_modes:
         if required:
             raise ConversationRecommendationAdapterError("A travel mode is required.")

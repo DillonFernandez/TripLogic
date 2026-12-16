@@ -67,6 +67,7 @@ class RecommendationGroupView extends StatelessWidget {
             for (final recommendation in recommendations) ...[
               _PlaceRecommendationCard(
                 recommendation: recommendation,
+                kind: group.recommendationType,
                 selected: selectedPlaceIds.contains(recommendation.id),
               ),
               if (recommendation != recommendations.last)
@@ -81,10 +82,12 @@ class RecommendationGroupView extends StatelessWidget {
 class _PlaceRecommendationCard extends StatelessWidget {
   const _PlaceRecommendationCard({
     required this.recommendation,
+    required this.kind,
     required this.selected,
   });
 
   final PlaceRecommendation recommendation;
+  final TravelRequestKind kind;
   final bool selected;
 
   @override
@@ -173,6 +176,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
                 ],
               ),
             ],
+            const SizedBox(height: 10),
             if (recommendation.location?.displayAddress != null) ...[
               const SizedBox(height: 10),
               _InformationRow(
@@ -211,6 +215,23 @@ class _PlaceRecommendationCard extends StatelessWidget {
                     'minutes remain for the visit',
               ),
             ],
+            if (route?.plannedVisitSeconds case final seconds?
+                when seconds.isFinite && seconds > 0) ...[
+              const SizedBox(height: 8),
+              _InformationRow(
+                icon: Icons.schedule_outlined,
+                text:
+                    '${route?.visitDurationSource == 'traveller' ? 'Your visit duration' : 'Estimated visit duration'}: '
+                    '${(seconds / 60).round()} min',
+              ),
+            ],
+            if (recommendation.forecast case final forecast?) ...[
+              const SizedBox(height: 8),
+              _InformationRow(
+                icon: _weatherIcon(weather?.status),
+                text: 'Visit forecast: $forecast',
+              ),
+            ],
             if (weather?.message != null) ...[
               const SizedBox(height: 8),
               _InformationRow(
@@ -218,18 +239,106 @@ class _PlaceRecommendationCard extends StatelessWidget {
                 text: weather.message!,
               ),
             ],
-            if (recommendation.explanation != null) ...[
+            if (_cardDescription(recommendation, kind)
+                case final description?) ...[
               const SizedBox(height: 12),
               Text(
-                recommendation.explanation!,
+                description,
                 style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
               ),
+            ],
+            if (recommendation.suitabilityWarnings.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text('Suitability warnings', style: theme.textTheme.titleSmall),
+              for (final warning in recommendation.suitabilityWarnings) ...[
+                const SizedBox(height: 8),
+                _InformationRow(
+                  icon: warning.status == 'unknown'
+                      ? Icons.info_outline
+                      : Icons.warning_amber_rounded,
+                  text: warning.evidence.isEmpty
+                      ? warning.message
+                      : '${warning.message}\nEvidence: ${warning.evidence}',
+                ),
+              ],
             ],
           ],
         ),
       ),
     );
   }
+}
+
+String? _cardDescription(PlaceRecommendation place, TravelRequestKind kind) {
+  final notes = <String>[];
+  final route = place.route;
+  final access = switch (place.venueAccessibilityStatus) {
+    'supported' => 'Venue evidence supports your access needs.',
+    'limited' => 'Venue accessibility is limited or partly verified.',
+    'unsuitable' => 'A documented venue barrier conflicts with your needs.',
+    'unknown' => 'Venue accessibility is unverified.',
+    _ when route?.travelMode == 'wheelchair' =>
+      'Venue accessibility is unverified.',
+    _ => null,
+  };
+  if (access != null) notes.add(access);
+  final evidence = place.explanation?.toLowerCase() ?? '';
+  if (kind == TravelRequestKind.restaurant &&
+      (evidence.contains('dietary suitability') ||
+          evidence.contains('allergy safety'))) {
+    notes.add('Dietary suitability is unverified. Check with the venue.');
+  }
+  if (route?.timeFeasible == false) {
+    notes.add('The estimated visit and travel exceed your available time.');
+  }
+
+  for (final strength in ['required', 'preferred']) {
+    final checks = place.constraintChecks.where(
+      (check) => check.strength == strength,
+    );
+    if (checks.isEmpty) continue;
+    if (checks.any((check) => check.status == 'conflict')) {
+      notes.add('Falls outside a $strength constraint.');
+    } else if (checks.any((check) => check.status != 'met')) {
+      notes.add('Some $strength details could not be verified.');
+    } else {
+      notes.add('Meets your $strength constraints.');
+    }
+  }
+
+  final metrics = <String>[];
+  final seconds = route?.outboundDurationSeconds;
+  final metres = route?.outboundDistanceMeters;
+  for (final check in place.constraintChecks) {
+    if (check.status != 'met' && check.status != 'conflict') continue;
+    if (check.kind == 'travelTimeLimit' && seconds != null) {
+      metrics.add('${(seconds / 60).round()} min');
+    }
+    if (check.kind == 'travelDistanceLimit' && metres != null) {
+      metrics.add('${(metres / 1000).toStringAsFixed(2)} km');
+    }
+  }
+  if (metrics.isNotEmpty) {
+    notes.add('One-way estimate ${metrics.toSet().join(', ')}.');
+  }
+  if (route?.timeFeasible == true && place.constraintChecks.isEmpty) {
+    notes.add('The estimated visit and travel fit your available time.');
+  }
+  if (evidence.contains('could not verify these requested details')) {
+    notes.add('Some requested venue details are unverified.');
+  }
+  if (notes.isEmpty) return null;
+
+  final visible = <String>[];
+  var words = 0;
+  for (final note in notes) {
+    final count = note.split(RegExp(r'\s+')).length;
+    if (words + count < 50) {
+      visible.add(note);
+      words += count;
+    }
+  }
+  return visible.join(' ');
 }
 
 class _InformationRow extends StatelessWidget {

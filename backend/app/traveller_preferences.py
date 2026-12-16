@@ -1,0 +1,122 @@
+"""Evidence-backed preference choices and bounded, account-scoped learning."""
+
+from dataclasses import dataclass
+from hashlib import sha256
+import re
+
+
+@dataclass(frozen=True)
+class PreferenceFacet:
+    group: str
+    label: str
+    categories: tuple[str, ...]
+
+
+# Match actual place category names. A search keyword or a venue name is not
+# evidence of cuisine, dietary safety, hotel facilities or accessibility.
+FACETS = {
+    "museums": PreferenceFacet("attraction", "Museums", ("museum", "history museum", "art museum", "science museum")),
+    "parks": PreferenceFacet("attraction", "Parks and gardens", ("park", "garden", "botanical garden", "national park")),
+    "temples": PreferenceFacet("attraction", "Temples", ("buddhist temple", "hindu temple", "temple")),
+    "galleries": PreferenceFacet("attraction", "Art galleries", ("art gallery",)),
+    "beaches": PreferenceFacet("attraction", "Beaches", ("beach",)),
+    "seafood": PreferenceFacet("restaurant", "Seafood", ("seafood restaurant",)),
+    "sriLankan": PreferenceFacet("restaurant", "Sri Lankan cuisine", ("sri lankan restaurant",)),
+    "indian": PreferenceFacet("restaurant", "Indian cuisine", ("indian restaurant", "south indian restaurant", "north indian restaurant")),
+    "italian": PreferenceFacet("restaurant", "Italian cuisine", ("italian restaurant",)),
+    "cafes": PreferenceFacet("restaurant", "Cafés", ("café", "cafe", "coffee shop")),
+    "resorts": PreferenceFacet("hotel", "Resorts", ("resort", "beach resort")),
+    "guestHouses": PreferenceFacet("hotel", "Guest houses", ("guest house", "guesthouse", "bed and breakfast")),
+    "hostels": PreferenceFacet("hotel", "Hostels", ("hostel",)),
+}
+REUSE_QUESTION = "Would you like me to use your usual travel preferences for this request?"
+_GENERIC_QUERIES = {
+    "attraction": {"attractions", "places", "things to do", "sightseeing", "activities", "tourist attractions", "places to visit"},
+    "restaurant": {"restaurants", "food", "places to eat", "dining", "food places", "restaurant"},
+    "hotel": {"hotels", "hotel", "accommodation", "places to stay", "lodging"},
+}
+
+
+def _normalize(value: str) -> str:
+    return " ".join(re.findall(r"\w+", value.casefold()))
+
+
+def card_facets(place: dict, group: str) -> set[str]:
+    names = {_normalize(item["name"]) for item in place.get("categories", [])
+             if isinstance(item, dict) and isinstance(item.get("name"), str)}
+    return {key for key, facet in FACETS.items() if facet.group == group and names.intersection(facet.categories)}
+
+
+def activated(learning: dict) -> dict[str, str]:
+    result = {}
+    for key in FACETS:
+        choices = learning.get(key, {})
+        like, avoid = (len(choices.get(polarity, [])) >= 2 for polarity in ("like", "avoid"))
+        # Contradictory signals are insufficient to apply a learned default.
+        if like != avoid:
+            result[key] = "like" if like else "avoid"
+    return result
+
+
+def aggregate_events(profile: dict, events: list[tuple[str, str, tuple[str, ...]]]) -> dict | None:
+    if not profile.get("learningEnabled", True):
+        return None
+    previous = profile.get("learning", {})
+    learned = {key: dict(value) for key, value in previous.items() if key in FACETS}
+    for key, polarity, identities in events:
+        choices = learned.setdefault(key, {})
+        occurrences = choices.get(polarity, [])
+        seen = {value for occurrence in occurrences for value in occurrence["cards"]}
+        novel = sorted(set(identities) - seen)
+        # One turn contributes at most one occurrence per facet and polarity.
+        # Two is sufficient to establish activation and bounds retained data.
+        if novel and len(occurrences) < 2:
+            choices[polarity] = [*occurrences, {"cards": novel}]
+    return learned if learned != previous else None
+
+
+def collect_events(chat_id: str, cards: list[tuple[str, str, str, dict]]) -> list[tuple[str, str, tuple[str, ...]]]:
+    events: dict[tuple[str, str], set[str]] = {}
+    for group, identity, polarity, place in cards:
+        card = sha256(f"{chat_id}/{identity}".encode()).hexdigest()
+        for key in card_facets(place, group):
+            events.setdefault((key, polarity), set()).add(card)
+    return [(key, polarity, tuple(sorted(cards))) for (key, polarity), cards in sorted(events.items())]
+
+
+def usual_preferences(profile: dict, context, group) -> dict[str, str]:
+    if not profile or _normalize(group.query) not in _GENERIC_QUERIES.get(group.kind.value, set()):
+        return {}
+    if (context.preferences or context.avoidances
+            or any(_normalize(value) != "no specific preference" for value in group.preferences)
+            or group.cuisine_preferences
+            or group.dietary_requirements or group.food_avoidances):
+        return {}
+    learned = (activated(profile.get("learning", {}))
+               if profile.get("learningEnabled", True) else {})
+    merged = {**learned, **profile.get("manual", {})}
+    return {key: value for key, value in merged.items() if key in FACETS and FACETS[key].group == group.kind.value}
+
+
+def reuse_reply(text: str, pending: bool) -> bool | None:
+    normalized = _normalize(text)
+    if normalized in {"use my usual preferences", "use my saved preferences"}:
+        return True
+    if normalized in {"skip my usual preferences", "ignore my saved preferences"}:
+        return False
+    if pending and "?" not in text:
+        if normalized in {"yes", "yes please", "sure", "use them", "yes use them", "yes use my usual preferences"}:
+            return True
+        if normalized in {"no", "no thanks", "skip them", "not this time", "no skip them"}:
+            return False
+    return None
+
+
+def explicit_card_acceptance(text: str) -> str | None:
+    if "?" in text:
+        return None
+    match = re.fullmatch(r"(?:i )?(?:accept|approve) (.+)", _normalize(text))
+    if not match or match[1] in {"the summary", "the trip details", "the plan", "the overrun", "the route",
+                                "this summary", "this plan", "these trip details"}:
+        return None
+    return match[1]

@@ -5,6 +5,7 @@ import re
 
 from app.conversation_question_builder import QUESTION_BY_MISSING_FIELD
 from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS
+from app.conversation_decisions import MODE_SUPPORT
 
 _SAFE_QUESTIONS = frozenset(question.casefold() for question in QUESTION_BY_MISSING_FIELD.values()) | {
     "who are you traveling with?",
@@ -26,7 +27,6 @@ _SOCIAL_REPLIES = {
     "you're welcome!", "you're welcome.", "happy to help!", "glad to help!",
     "hello!", "hi!", "hey!", "have a great trip!", "goodbye!",
 }
-_MODE_SUPPORT = "Trip Logic supports driving, walking and cycling."
 _CLARIFY = "Which trip detail should I use?"
 
 
@@ -64,13 +64,12 @@ def grounded_reply(message: str, proposed: str | None, intent: str) -> str | Non
         if re.fullmatch(r"\s*(?:hi|hey|hello)[!. ]*", text):
             return "Hi! What would you like to plan?"
 
-    notice = unverified_information_reply(message)
-    if notice is not None:
-        return notice
     if notice := routing_capability_reply(message):
         return notice
+    if notice := unverified_information_reply(message):
+        return notice
     if re.search(r"\b(?:travel modes?|route modes?|transport (?:modes?|options)|driving|walking|cycling)\b", text):
-        return _MODE_SUPPORT + " Compare the route estimates with the time and effort you want to allow."
+        return MODE_SUPPORT + " Compare the route estimates with the time and effort you want to allow."
     if intent in {"requestAdvice", "askTravelQuestion"}:
         return "I don't have verified information to answer that here. I can help narrow the options using your destination, timing and preferences."
     if proposed and proposed.casefold().replace("’", "'") in _SOCIAL_REPLIES:
@@ -80,7 +79,13 @@ def grounded_reply(message: str, proposed: str | None, intent: str) -> str | Non
 
 def routing_capability_reply(message: str) -> str | None:
     if re.match(r"\s*(?:can|could) (?:we|i|you) (?:take|use|route by|travel by) (?:the |a )?train\b", message, re.I):
-        return "Train routing is unavailable in Trip Logic. " + _MODE_SUPPORT
+        return "Train routing is unavailable in Trip Logic. " + MODE_SUPPORT
+    if re.fullmatch(
+        r"\s*(?:does (?:trip logic|the app) support wheelchair (?:routing|routes?)|"
+        r"is wheelchair routing available|(?:can|could) (?:we|i) (?:travel|get around) by wheelchair)\s*\?\s*",
+        message, re.I,
+    ):
+        return MODE_SUPPORT + " Wheelchair estimates describe the mapped journey. Confirm actual route conditions and venue access separately."
     return None
 
 
@@ -88,12 +93,10 @@ def unverified_information_reply(message: str) -> str | None:
     text = message.casefold()
     if not re.match(r"^\s*(?:what|which|how|is|are|can|could|does|do|has|have|tell me)\b", text):
         return None
-    if re.match(r"^\s*(?:(?:can|could) you\s+)?(?:find|show|recommend|plan|change|add|look for)\b", text):
+    if re.match(r"^\s*(?:(?:can|could) you\s+)?(?:find|show|recommend|plan|build|create|change|add|look for)\b", text):
         return None
-    if re.search(r"\b(?:price[sd]?|pricing|costs?|fares?|fees?|rates?|charges?|free (?:entry|admission)|lkr|rupees?)\b|[$€£]", text):
-        return "I don't have verified current prices or fees. Check with the venue or provider for the latest amount."
-    if re.search(r"\b(?:availability|vacanc\w*|open(?:ing)?|clos(?:ed|es|ing)|sold out|rooms? available|available rooms?)\b", text):
-        return "I can't verify current opening or availability from this chat. Check the venue directly before visiting."
+    if re.search(r"\b(?:open(?:ing)?|clos(?:ed|es|ing))\b", text):
+        return "I can't verify current opening hours from this chat. Check the venue directly before visiting."
     if re.search(r"\b(?:allerg\w*|vegetarian|vegan|halal|gluten|wheelchair|accessib\w*|suitab\w*|facilit\w*|amenit\w*|parking)\b", text):
         return "I can't verify that requirement from the available information. Search matches can help find options, and the venue can confirm the details."
     return None

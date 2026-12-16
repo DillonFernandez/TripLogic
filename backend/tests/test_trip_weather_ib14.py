@@ -13,13 +13,13 @@ from app.conversation_trip_window import sri_lanka_now
 from app.weather import get_weather_forecast
 import test_recommendation_pages_ib08 as fixture
 from test_selected_routes_ib11 import MATRIX, SECOND, selected_fixture
-from test_itinerary_timing_ib10 import VISIT, context, groups
+from test_itinerary_timing_ib10 import MATRIX as SINGLE_STOP_MATRIX, VISIT, context, enable_itinerary_turns, groups
 
 
 class TripWeatherTests(IsolatedAsyncioTestCase):
     async def test_inclusive_provider_range_and_horizon(self):
         day = sri_lanka_now().date() + timedelta(days=1)
-        last = day + timedelta(days=12)
+        last = day + timedelta(days=14)
 
         async def respond(client, request, **kwargs):
             self.assertEqual(request.url.host, "api.open-meteo.com")
@@ -38,10 +38,10 @@ class TripWeatherTests(IsolatedAsyncioTestCase):
                 await get_weather_forecast(latitude=7.29, longitude=80.64, visit_date=day,
                                            end_date=last + timedelta(days=1))
         send.assert_awaited_once()
-        hours = forecast._hourly_risk(payload)
-        self.assertEqual(hours[datetime.combine(day, time(8))], "high")
+        hours = forecast._hourly_forecast(payload)
+        self.assertEqual(hours[datetime.combine(day, time(8))].risk, "high")
         coverage = forecast.forecast_coverage(day, last, hours)
-        self.assertEqual([entry["availableHours"] for entry in coverage], [1] + [0] * 11 + [1])
+        self.assertEqual([entry["availableHours"] for entry in coverage], [1] + [0] * 13 + [1])
         notice = forecast.coverage_notice([{"name": "Kandy", "days": coverage}], limit=4000)
         self.assertIn(f"Unavailable: {day + timedelta(days=1)}", notice)
         self.assertIn(f"Partial hourly data: {day}, {last}", notice)
@@ -56,9 +56,21 @@ class TripWeatherTests(IsolatedAsyncioTestCase):
 
     def test_partial_visit_spanning_hours_preserves_known_risk(self):
         first = datetime.combine(sri_lanka_now().date(), time(8))
-        self.assertEqual(forecast.visit_weather({first: "high"}, first + timedelta(minutes=45),
+        self.assertEqual(forecast.visit_weather({first: forecast.ForecastHour("high")}, first + timedelta(minutes=45),
                                                 first + timedelta(minutes=75)),
                          {"status": "high", "complete": False, "timezone": "Asia/Colombo"})
+
+    def test_forecast_shows_only_values_returned_for_the_visit(self):
+        day = sri_lanka_now().date()
+        data = forecast._hourly_forecast({"timezone": "Asia/Colombo", "hourly": [
+            {"time": f"{day}T08:00", "weather_code": 3, "temperature_2m": 26.5},
+            {"time": f"{day}T09:00", "weather_code": 200, "precipitation_probability": 40},
+        ]})
+        first = datetime.combine(day, time(8))
+        result = forecast.visit_weather(data, first, first + timedelta(hours=1))
+        self.assertEqual(forecast.forecast_observation_text(result), "Overcast · 26.5 °C · up to 40% precipitation chance")
+        later = forecast.visit_weather(data, first + timedelta(hours=1), first + timedelta(hours=2))
+        self.assertEqual(forecast.forecast_observation_text(later), "")
 
     def test_preceding_hour_values_are_assessed_during_the_hour_they_describe(self):
         day = sri_lanka_now().date()
@@ -72,9 +84,9 @@ class TripWeatherTests(IsolatedAsyncioTestCase):
         ctx, page, _ = selected_fixture("11:00:00", required=True)
         start = datetime.combine(ctx.trip_start_date, time(8))
         next_hour = start + timedelta(hours=1)
-        clear = {VISIT: {start: "low", next_hour: "low"},
-                 SECOND: {start: "low", next_hour: "low"}}
-        contrast = {**clear, SECOND: {start: "high", next_hour: "low"}}
+        clear = {VISIT: {start: forecast.ForecastHour("low"), next_hour: forecast.ForecastHour("low")},
+                 SECOND: {start: forecast.ForecastHour("low"), next_hour: forecast.ForecastHour("low")}}
+        contrast = {**clear, SECOND: {start: forecast.ForecastHour("high"), next_hour: forecast.ForecastHour("low")}}
 
         async def route(hours):
             with patch.object(builder, "get_route_matrix", AsyncMock(return_value=MATRIX)), \
@@ -113,26 +125,35 @@ class ForecastConversationTests(IsolatedAsyncioTestCase):
     turn = fixture.WorkflowTests.turn
 
     async def test_requires_confirmation_and_saves_weather_with_route(self):
+        from app import conversation_multi_day
+
         ctx = context("10:00:00", confirmed=False)
         ctx.trip_end_date = ctx.trip_start_date + timedelta(days=2)
         ctx.stage = TravelContextStage.AWAITING_CONFIRMATION
         ctx.confirmation_summary = build_confirmation_summary(ctx)
         self.context = ctx
         self.dispatch.return_value = groups()
-        with patch.object(builder, "get_route_matrix", AsyncMock(return_value={
-            "durationsSeconds": [[0, 300, 500], [500, 0, 600], [400, 300, 0]]
-        })), patch.object(forecast, "get_weather_forecast", AsyncMock(return_value={
+        enable_itinerary_turns()
+        with patch.object(conversation_multi_day, "get_route_matrix", AsyncMock(return_value=SINGLE_STOP_MATRIX)), \
+                patch.object(forecast, "get_weather_forecast", AsyncMock(return_value={
             "timezone": "Asia/Colombo", "hourly": [{"time": f"{ctx.trip_start_date}T08:00", "weather_code": 0}],
         })) as provider:
             await self.turn("Show more temples.")
             provider.assert_not_called()
-            result = await self.turn("Yes")
+            self.history.append(f"Assistant: {ctx.confirmation_summary}")
+            discovery = await self.turn("Yes")
+            self.assertIsNone(discovery["data"]["itinerary"])
+            self.assertIn("Trip forecast (Sri Lanka local dates)", discovery["text"])
+            await self.turn("Select the first temple.")
+            provider.reset_mock()
+            result = await self.turn("Build the itinerary.")
         self.assertEqual(result["type"], "itinerary")
+        self.assertEqual(len(result["data"]["itinerary"]["days"]), 3)
         self.assertIn("Trip forecast (Sri Lanka local dates)", result["text"])
         self.assertIn(f"Unavailable: {ctx.trip_start_date + timedelta(days=1)}, {ctx.trip_end_date}", result["text"])
         self.assertIn("Finish at Peradeniya", result["text"])
         self.assertEqual(provider.await_count, 3)
         self.assertTrue(all(call.kwargs["end_date"] == ctx.trip_end_date for call in provider.await_args_list))
-        saved = self.responses["ib08-request-2"].assistant_messages[0]
+        saved = self.responses["ib08-request-4"].assistant_messages[0]
         self.assertEqual(saved.data["tripForecast"], result["data"]["tripForecast"])
         self.assertEqual(saved.text, result["text"])

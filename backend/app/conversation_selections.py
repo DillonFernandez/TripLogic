@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 import re
 from typing import Any
 
 from app.conversation_models import TravelContext
 from app.conversation_itinerary_builder import MAXIMUM_ITINERARY_STOPS
 from app.conversation_recommendation_pages import _normalize, _terms
+from app.recommendation_models import SRI_LANKA_TIMEZONE
+from app.recommendation_warnings import suitability_warnings
 from app.sri_lanka_boundary import is_supported_coordinate
+from app.venue_accessibility import assess_venue_accessibility
 
 _COMMAND = re.compile(r"^(?:please\s+)?(choose|select|pick|include|add|remove|drop|replace|swap|keep)\s+(.+)$", re.I)
 _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
@@ -87,8 +91,48 @@ def _available_results(state: dict, groups: list[dict[str, Any]]) -> list[Result
         for index, place in enumerate(places):
             identity = place.get("fsqId") or place.get("id")
             if isinstance(identity, str) and isinstance(place.get("name"), str):
-                results.append(Result(key, identity, place, index < state["cursors"][key]))
+                results.append(Result(key, identity, place, index < state["cursors"][key]
+                                      or identity in state.get("alternativeDisplays", {}).get(key, ())))
     return results
+
+
+def accepted_recommendations(text: str, context: TravelContext, state: dict, groups: list[dict]) -> list[Result]:
+    available = _available_results(state, groups)
+    generic = re.fullmatch(r"(?:these|the displayed|the current) (?:recommendations|options|places|restaurants|hotels|attractions)", text)
+    if not generic:
+        return _reference(text, available, context, require_latest=bool(state.get("hasPreviousResults")) and not _LATEST.search(text))
+    noun = text.split()[-1].removesuffix("s")
+    kinds = {group.id: group.kind.value for group in context.request_groups}
+    targets = [group for group in groups if noun not in _KIND_WORDS or kinds[group["requestGroupId"]] == _KIND_WORDS[noun]]
+    if len(targets) != 1:
+        raise SelectionClarification("Which recommendation group should I use? Give its name or one displayed card.")
+    group_id = targets[0]["requestGroupId"]
+    cursor = state["cursors"][group_id]
+    first = state.get("pageStarts", {}).get(group_id, max(0, cursor - 3))
+    cards = [card for card in available if card.group_id == group_id][first:cursor]
+    if not cards:
+        raise SelectionClarification("There are no displayed cards in that group.")
+    return cards
+
+
+def current_route_selections(
+    context: TravelContext, state: dict, groups: list[dict[str, Any]],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Resolve the persisted choices against the same displayed, server-owned result version."""
+    displayed = {(result.group_id, result.identity): result.place
+                 for result in _available_results(state, groups) if result.displayed}
+    persisted = state.get("selectedResults", {})
+    verified = {}
+    for group in context.request_groups:
+        for identity in group.selected_place_ids:
+            saved = persisted.get(group.id, {}).get(identity)
+            place = displayed.get((group.id, identity))
+            if (saved is None or place is None or any(saved.get(field) != place.get(field)
+                    for field in ("latitude", "longitude"))
+                    or not is_supported_coordinate(place.get("latitude"), place.get("longitude"))):
+                raise SelectionClarification("A selection is stale or unverified. Choose the places again from the current displayed cards.")
+            verified.setdefault(group.id, {})[identity] = place
+    return verified
 
 
 def _reference(
@@ -153,14 +197,6 @@ def _reference(
     raise SelectionClarification("Several saved cards match. Which group and card number or exact place name do you mean?")
 
 
-def _concern(result: Result) -> str | None:
-    weather = result.place.get("weatherSuitability")
-    if isinstance(weather, dict) and weather.get("status") in {"unsuitable", "caution"}:
-        if isinstance(weather.get("message"), str) and weather["message"].strip():
-            return f"{result.name}: {weather['message']}"
-    return None
-
-
 def apply_selections(
     text: str, context: TravelContext, state: dict, groups: list[dict[str, Any]],
 ) -> tuple[TravelContext, str, dict]:
@@ -186,6 +222,9 @@ def apply_selections(
     )
     acknowledged = []
     concerns = {}
+    group_kinds = {group.id: group.kind.value for group in context.request_groups}
+    mode = context.travel_modes[0] if context.travel_modes else None
+    today = datetime.now(SRI_LANKA_TIMEZONE).date()
     for operation, raw in _commands(text, available):
         raw = raw.strip().strip(".!")
         target, separator, replacement = re.split(r"(\s+(?:with|for)\s+)", raw, maxsplit=1, flags=re.I) if operation in {"replace", "swap"} and re.search(r"\s+(?:with|for)\s+", raw, re.I) else (raw, "", "")
@@ -193,7 +232,7 @@ def apply_selections(
         eligible = available if not modifying else [
             result for result in available if result.identity in chosen[result.group_id]
         ]
-        matches = _reference(target, eligible, context, include_exact_hidden=True, require_latest=require_latest)
+        matches = _reference(target, eligible, context, include_exact_hidden=modifying, require_latest=require_latest)
         for result in matches:
             ids = chosen[result.group_id]
             if operation in {"remove", "drop"}:
@@ -230,15 +269,25 @@ def apply_selections(
                 acknowledged.append(f"Selected {result.name}" if not modifying else f"Kept {result.name}")
             if not is_supported_coordinate(result.place.get("latitude"), result.place.get("longitude")):
                 raise SelectionClarification("I could not verify that card's location in Sri Lanka. Which verified displayed place should I use?")
-            if notice := _concern(result):
-                concerns[result.identity] = notice
+            notices = [
+                f"{result.name}: {item['message']} ({item['evidence']})"
+                for item in suitability_warnings(result.place)
+            ]
+            if "suitabilityWarnings" not in result.place:
+                access = assess_venue_accessibility(
+                    result.place, group_kinds[result.group_id], tuple(context.accessibility_needs), mode, today=today,
+                )
+                if access is not None and access.status != "supported":
+                    notices.append(f"{result.name}: {access.explanation()}")
+            if notices:
+                concerns[result.identity] = " ".join(notices)
 
     updated_groups = [group.model_copy(update={"selected_place_ids": chosen[group.id]}) for group in context.request_groups]
     total = list(dict.fromkeys(identity for ids in chosen.values() for identity in ids))
     reply = ". ".join(acknowledged) + "."
     if concerns:
         reply += " Suitability warning: " + " ".join(concerns.values())
-    if len(total) > MAXIMUM_ITINERARY_STOPS:
+    if not context.is_multi_day and len(total) > MAXIMUM_ITINERARY_STOPS:
         reply += (
             f" All {len(total)} choices are saved. A single-day itinerary supports up to "
             f"{MAXIMUM_ITINERARY_STOPS} stops. Which stops should I prioritize when planning the route?"
@@ -249,7 +298,8 @@ def apply_selections(
         if ids:
             by_group[key] = {
                 identity: {k: value for k, value in lookup[key, identity].items()
-                           if k in {"name", "latitude", "longitude", "weatherSuitability", "categories"}}
+                           if k in {"name", "latitude", "longitude", "location", "weatherSuitability", "categories", "hours",
+                                    "suitabilityWarnings", "constraintEvidence", "venueAccessibility", "route"}}
                 for identity in ids
             }
     return (

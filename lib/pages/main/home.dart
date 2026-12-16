@@ -5,14 +5,18 @@ import 'package:flutter/material.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/conversation_turn_request.dart';
 import 'package:trip_logic/models/conversation_turn_response.dart';
+import 'package:trip_logic/models/recommendation_group.dart';
 import 'package:trip_logic/models/travel_context.dart';
 import 'package:trip_logic/pages/main/profile.dart';
 import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/services/conversation_store_service.dart';
 import 'package:trip_logic/services/device_location_service.dart';
 import 'package:trip_logic/services/gps_chat_intent.dart';
+import 'package:trip_logic/services/itinerary_navigation.dart';
+import 'package:trip_logic/services/open_conversation_transcript.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/widgets/recommendation_group_view.dart';
+import 'package:trip_logic/widgets/edit_conversation_message_dialog.dart';
 
 bool shouldRenderConversationMessageText(ConversationMessage message) {
   return message.type == ConversationMessageType.itinerary ||
@@ -31,12 +35,16 @@ class _ChatEntry {
   String? id;
   TravelContext travelContext;
   ConversationNextAction nextAction = ConversationNextAction.none;
-  int loadGeneration = 0;
+  String? requestProgress;
+  bool hasServerTranscript = false;
   DateTime? updatedAt;
   String preview = '';
   PendingGpsRequest? pendingGps;
   String? gpsExplanation;
   bool pinned;
+  bool titleManuallyRenamed = false;
+  bool titleAutomaticallyAssigned = false;
+  bool pendingEdit = false;
   final List<ConversationMessage> messages;
 }
 
@@ -57,9 +65,12 @@ class _HomePageState extends State<HomePage> {
   final _deviceLocation = const DeviceLocationService();
   bool _gpsInProgress = false;
   StreamSubscription<List<StoredConversationSummary>>? _chatSubscription;
+  final _transcript = OpenConversationTranscript();
   bool _isSendingMessage = false;
   String? _activeTurnId;
   _ChatEntry? _sendingChat;
+  _ChatEntry? _editingChat;
+  final _resumingEdits = <String>{};
   late final AppLifecycleListener _appLifecycle;
   late final ScrollController _scrollController;
   late final TextEditingController _messageController;
@@ -83,7 +94,8 @@ class _HomePageState extends State<HomePage> {
         final entry = _selectedChat;
         final user = FirebaseAuth.instance.currentUser;
         if (entry.id != null && user != null) {
-          unawaited(_reloadSavedChat(entry, uid: user.uid, showError: false));
+          _watchSelectedTranscript();
+          unawaited(_resumePendingEdit(entry, user.uid));
           unawaited(_restoreGps(entry, user.uid));
         }
       },
@@ -96,6 +108,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _appLifecycle.dispose();
     _chatSubscription?.cancel();
+    _transcript.stop();
     _drawerFeedbackTimer?.cancel();
     _apiService.close();
 
@@ -115,7 +128,11 @@ class _HomePageState extends State<HomePage> {
     _chatSubscription = _conversationStoreService
         .watchChats(uid: user.uid)
         .listen(
-          _applyStoredChats,
+          (chats) {
+            if (FirebaseAuth.instance.currentUser?.uid == user.uid) {
+              _applyStoredChats(chats);
+            }
+          },
           onError: (Object error, StackTrace stackTrace) {
             debugPrint('Unable to watch saved chats: $error');
             debugPrintStack(stackTrace: stackTrace);
@@ -130,6 +147,7 @@ class _HomePageState extends State<HomePage> {
 
     final currentlySelectedEntry = _selectedChat;
     final currentlySelectedId = currentlySelectedEntry.id;
+    final wasPendingEdit = currentlySelectedEntry.pendingEdit;
 
     final existingEntriesById = <String, _ChatEntry>{
       for (final entry in _chatHistory)
@@ -145,7 +163,9 @@ class _HomePageState extends State<HomePage> {
       mergedEntries.add(entry);
     }
     if (_sendingChat case final sendingChat?) {
-      if (sendingChat.id != null && !mergedEntries.contains(sendingChat)) {
+      if (sendingChat.id != null &&
+          sendingChat.updatedAt == null &&
+          !mergedEntries.contains(sendingChat)) {
         mergedEntries.add(sendingChat);
       }
     }
@@ -177,6 +197,10 @@ class _HomePageState extends State<HomePage> {
 
       _selectedChatIndex = newSelectedIndex;
     });
+    if (!identical(currentlySelectedEntry, _selectedChat) ||
+        wasPendingEdit != _selectedChat.pendingEdit) {
+      _watchSelectedTranscript();
+    }
   }
 
   void _handleScroll() {
@@ -244,6 +268,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   bool _hasMeaningfulChatTitle(_ChatEntry entry) {
+    if (entry.titleManuallyRenamed || entry.titleAutomaticallyAssigned) {
+      return true;
+    }
     final title = entry.title.trim().toLowerCase();
 
     return title.isNotEmpty &&
@@ -263,6 +290,7 @@ class _HomePageState extends State<HomePage> {
 
   bool get _canSendMessage {
     return !_isSendingMessage &&
+        !_selectedChat.pendingEdit &&
         !_gpsInProgress &&
         _messageController.text.trim().isNotEmpty;
   }
@@ -326,6 +354,7 @@ class _HomePageState extends State<HomePage> {
           _messageController.clear();
         }
       });
+      _watchSelectedTranscript();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -343,7 +372,12 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _restoreGps(_ChatEntry entry, String uid) async {
     final chatId = entry.id;
-    if (chatId == null || _gpsInProgress || _isSendingMessage) return;
+    if (chatId == null ||
+        entry.pendingEdit ||
+        _gpsInProgress ||
+        _isSendingMessage) {
+      return;
+    }
     PendingGpsRequest? pending;
     try {
       pending = await _gpsIntents.read(uid, chatId);
@@ -373,6 +407,7 @@ class _HomePageState extends State<HomePage> {
     final pending = entry.pendingGps;
     if (!mounted ||
         pending == null ||
+        entry.pendingEdit ||
         _gpsInProgress ||
         _isSendingMessage ||
         !identical(_selectedChat, entry) ||
@@ -387,6 +422,8 @@ class _HomePageState extends State<HomePage> {
       );
       if (!mounted ||
           !identical(_selectedChat, entry) ||
+          !identical(entry.pendingGps, pending) ||
+          entry.pendingEdit ||
           FirebaseAuth.instance.currentUser?.uid != uid ||
           WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
         return;
@@ -411,11 +448,15 @@ class _HomePageState extends State<HomePage> {
           ? LocationFailureReason.permissionDeniedForever
           : error.reason;
       final updated = pending.withFailure(reason);
-      if (mounted) {
+      if (mounted &&
+          identical(entry.pendingGps, pending) &&
+          FirebaseAuth.instance.currentUser?.uid == uid) {
         setState(() {
           entry.pendingGps = updated;
           entry.gpsExplanation = null;
         });
+      } else {
+        return;
       }
       try {
         await _gpsIntents.save(uid, updated);
@@ -451,6 +492,86 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  bool _canOfferNavigation(ConversationMessage message) {
+    final entry = _selectedChat;
+    return entry.hasServerTranscript &&
+        !entry.pendingEdit &&
+        !_isSendingMessage &&
+        _editingChat == null &&
+        ItineraryNavigation.currentPlan(
+              message,
+              entry.travelContext.revision,
+            ) !=
+            null &&
+        !entry.messages.any((item) => item.sequence > message.sequence);
+  }
+
+  Future<void> _openItineraryNavigation(
+    ConversationMessage message,
+    Map plan,
+  ) async {
+    final entry = _selectedChat;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final chatId = entry.id;
+    if (uid == null || chatId == null || !_canOfferNavigation(message)) return;
+    final legs = ItineraryNavigation.legs(plan);
+    final mode = ItineraryNavigation.modeLabel(plan);
+    if (legs.isEmpty || mode == null) return;
+    final chosen = await showDialog<MapsLeg>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Ready to open Google Maps?'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+            child: Text(
+              'Google Maps will open with $mode selected. It calculates its own directions. Review the itinerary and its warnings before leaving.',
+            ),
+          ),
+          for (final leg in legs)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, leg),
+              child: Text('Open ${leg.label}'),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted || !identical(entry, _selectedChat)) return;
+    String? error;
+    try {
+      final current = await _conversationStoreService.readCurrentSummary(
+        uid,
+        chatId,
+      );
+      if (!mounted ||
+          !identical(entry, _selectedChat) ||
+          FirebaseAuth.instance.currentUser?.uid != uid) {
+        return;
+      }
+      if (!_canOfferNavigation(message) ||
+          current == null ||
+          current.pendingEdit ||
+          current.contextRevision != plan['revision'] ||
+          current.lastSequence != message.sequence) {
+        error =
+            'The trip changed. Review the current itinerary before opening Maps.';
+      } else if (!await ItineraryNavigation.open(chosen.url)) {
+        error = 'Google Maps is unavailable on this device.';
+      }
+    } catch (_) {
+      error = 'Unable to verify and open this itinerary in Google Maps.';
+    }
+    if (mounted && error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
   Future<void> _sendConversationMessage(
     _ChatEntry selectedChat,
     String uid,
@@ -464,7 +585,6 @@ class _HomePageState extends State<HomePage> {
 
     setState(() {
       selectedChat.id = chatId;
-      selectedChat.loadGeneration++;
       _sendingChat = selectedChat;
       _isSendingMessage = true;
       if (deviceLocation == null) _messageController.clear();
@@ -488,53 +608,15 @@ class _HomePageState extends State<HomePage> {
           selectedChat.pendingGps = null;
         }
       }
-      final loadingId = 'loading_${turn.travellerMessageId}';
-      if (!mounted) return;
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
 
       setState(() {
         _activeTurnId = turn.turnId;
-        selectedChat.loadGeneration++;
-        _mergeMessages(selectedChat, [
-          ConversationMessage.travellerText(
-            id: turn.travellerMessageId,
-            turnId: turn.turnId,
-            sequence: turn.travellerMessageSequence,
-            text: turn.text,
-            createdAt: turn.clientCreatedAt,
-          ),
-          ConversationMessage.loading(
-            id: loadingId,
-            turnId: turn.turnId,
-            sequence: turn.travellerMessageSequence + 1,
-            createdAt: turn.clientCreatedAt,
-          ),
-        ]);
       });
-      if (identical(_selectedChat, selectedChat)) _scrollToLatestMessage();
-
-      final response = await _apiService.processConversationTurn(
+      if (identical(_selectedChat, selectedChat)) _watchSelectedTranscript();
+      await _apiService.processConversationTurn(
         turn.toRequest(deviceLocation: deviceLocation),
       );
-      if (!mounted) return;
-
-      setState(() {
-        selectedChat.loadGeneration++;
-        if (response.contextRevision >= selectedChat.travelContext.revision) {
-          selectedChat.travelContext = response.context;
-          selectedChat.nextAction = response.nextAction;
-        }
-        final delivered = [
-          for (final message in selectedChat.messages)
-            if (message.id == turn.travellerMessageId)
-              message.copyWith(
-                deliveryStatus: ConversationMessageDeliveryStatus.delivered,
-              ),
-        ];
-        _mergeMessages(selectedChat, [
-          ...delivered,
-          ...response.assistantMessages,
-        ]);
-      });
     } catch (_) {
       if (!mounted) return;
       if (preparedTurn == null) {
@@ -542,7 +624,8 @@ class _HomePageState extends State<HomePage> {
           if (createChat && selectedChat.updatedAt == null) {
             selectedChat.id = null;
           }
-          if (deviceLocation == null) {
+          if (deviceLocation == null &&
+              identical(_selectedChat, selectedChat)) {
             _messageController.text = messageText;
             _messageController.selection = TextSelection.collapsed(
               offset: messageText.length,
@@ -554,10 +637,6 @@ class _HomePageState extends State<HomePage> {
             content: Text('Unable to save the message. Please try again.'),
           ),
         );
-      } else {
-        // A transport timeout cannot establish whether FastAPI committed.
-        setState(() => _activeTurnId = null);
-        await _reloadSavedChat(selectedChat, uid: uid, showError: false);
       }
     } finally {
       if (mounted) {
@@ -571,14 +650,81 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  void _mergeMessages(
-    _ChatEntry entry,
-    Iterable<ConversationMessage> incoming,
-  ) {
-    final messages = mergeConversationMessages(entry.messages, incoming);
-    entry.messages
-      ..clear()
-      ..addAll(messages);
+  ConversationMessage? _pendingTurn(_ChatEntry entry) {
+    if (entry.messages.length < 2 || entry.pendingEdit) return null;
+    final loading = entry.messages.last;
+    final traveller = entry.messages[entry.messages.length - 2];
+    if (loading.type != ConversationMessageType.loading ||
+        loading.turnId != traveller.turnId ||
+        !traveller.isFromTraveller ||
+        traveller.deliveryStatus != ConversationMessageDeliveryStatus.pending ||
+        traveller.requestId == null ||
+        traveller.contextRevision != entry.travelContext.revision) {
+      return null;
+    }
+    return traveller;
+  }
+
+  Future<void> _continuePendingTurn(ConversationMessage traveller) async {
+    final entry = _selectedChat;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final chatId = entry.id;
+    if (_isSendingMessage || uid == null || chatId == null) return;
+    setState(() {
+      _sendingChat = entry;
+      _isSendingMessage = true;
+      _activeTurnId = traveller.turnId;
+    });
+    try {
+      ConversationDeviceLocation? location;
+      if (requestsCurrentGps(traveller.text)) {
+        final fix = await _deviceLocation.getCurrentLocation();
+        location = ConversationDeviceLocation(
+          latitude: fix.latitude,
+          longitude: fix.longitude,
+          capturedAt: fix.timestamp,
+          accuracyMetres: fix.accuracyMeters,
+          approximate: fix.approximate,
+        );
+      }
+      if (!mounted ||
+          FirebaseAuth.instance.currentUser?.uid != uid ||
+          !identical(_selectedChat, entry)) {
+        return;
+      }
+      await _apiService.processConversationTurn(
+        ConversationTurnRequest.newMessage(
+          requestId: traveller.requestId!,
+          travellerMessageId: traveller.id,
+          turnId: traveller.turnId,
+          travellerMessageSequence: traveller.sequence,
+          expectedContextRevision: traveller.contextRevision!,
+          chatId: chatId,
+          text: traveller.text,
+          deviceLocation: location,
+          clientCreatedAt: traveller.createdAt,
+        ),
+      );
+    } catch (error) {
+      if (mounted && identical(_selectedChat, entry)) {
+        final message = error is ApiException
+            ? error.message
+            : error is LocationServiceException
+            ? error.message
+            : 'Unable to resume this request. Your saved conversation is available.';
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _sendingChat = null;
+          _isSendingMessage = false;
+          _activeTurnId = null;
+        });
+      }
+    }
   }
 
   Widget _pendingGpsNotice(_ChatEntry entry, ColorScheme colors) {
@@ -609,6 +755,21 @@ class _HomePageState extends State<HomePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Semantics(liveRegion: true, child: Text(message)),
+            if (failure != null)
+              TextButton(
+                onPressed:
+                    _gpsInProgress || _isSendingMessage || entry.pendingEdit
+                    ? null
+                    : () {
+                        final uid = FirebaseAuth.instance.currentUser?.uid;
+                        if (uid != null) {
+                          unawaited(
+                            _completeGps(entry, uid, requestPermission: true),
+                          );
+                        }
+                      },
+                child: const Text('Retry'),
+              ),
             if (failure == LocationFailureReason.permissionDeniedForever ||
                 failure == LocationFailureReason.approximateUnavailable)
               TextButton(
@@ -631,11 +792,19 @@ class _HomePageState extends State<HomePage> {
     entry
       ..id = summary.id
       ..title = summary.title
+      ..titleManuallyRenamed = summary.titleManuallyRenamed
+      ..titleAutomaticallyAssigned = summary.titleAutomaticallyAssigned
+      ..pendingEdit = summary.pendingEdit
       ..pinned = summary.pinned
       ..travelContext = summary.context
       ..nextAction = summary.nextAction
+      ..requestProgress = summary.requestProgress
       ..preview = summary.lastMessageText
       ..updatedAt = summary.updatedAt;
+    if (summary.pendingEdit) {
+      entry.hasServerTranscript = true;
+      entry.messages.clear();
+    }
   }
 
   Future<void> _openStoredChat(
@@ -646,50 +815,172 @@ class _HomePageState extends State<HomePage> {
     final index = _chatHistory.indexOf(entry);
     if (index < 0) return;
     setState(() => _selectedChatIndex = index);
+    _watchSelectedTranscript();
     final user = FirebaseAuth.instance.currentUser;
     if (entry.id != null && user != null) {
-      await _reloadSavedChat(entry, uid: user.uid);
+      if (entry.pendingEdit) {
+        await _resumePendingEdit(entry, user.uid);
+        return;
+      }
       await _restoreGps(entry, user.uid);
     }
   }
 
-  Future<void> _reloadSavedChat(
-    _ChatEntry entry, {
-    required String uid,
-    bool showError = true,
-  }) async {
-    final chatId = entry.id!;
-    final generation = ++entry.loadGeneration;
-    try {
-      final messagesFuture = _conversationStoreService.loadMessages(
-        uid: uid,
-        chatId: chatId,
-      );
-      final summaryFuture = _conversationStoreService.loadSummary(
-        uid: uid,
-        chatId: chatId,
-      );
-      final (messages, summary) = await (messagesFuture, summaryFuture).wait;
-      if (!mounted ||
-          !_chatHistory.contains(entry) ||
-          generation != entry.loadGeneration) {
-        return;
-      }
-      setState(() {
-        _applySummary(entry, summary);
-        _mergeMessages(entry, messages);
-      });
-      if (identical(_selectedChat, entry)) _scrollToLatestMessage();
-    } catch (_) {
-      if (mounted &&
-          showError &&
-          identical(_selectedChat, entry) &&
-          generation == entry.loadGeneration) {
+  void _watchSelectedTranscript() {
+    final entry = _selectedChat;
+    final chatId = entry.id;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (chatId == null || uid == null || entry.pendingEdit) {
+      _transcript.stop();
+      return;
+    }
+    bool isCurrent() =>
+        mounted &&
+        identical(_selectedChat, entry) &&
+        entry.id == chatId &&
+        !entry.pendingEdit &&
+        FirebaseAuth.instance.currentUser?.uid == uid;
+
+    _transcript.watch(
+      uid: uid,
+      chatId: chatId,
+      snapshots: () =>
+          _conversationStoreService.watchMessages(uid: uid, chatId: chatId),
+      onSnapshot: (snapshot) {
+        if (!isCurrent() ||
+            (snapshot.isFromCache && entry.hasServerTranscript)) {
+          return;
+        }
+        final scroll =
+            entry.messages.isEmpty ||
+            !_scrollController.hasClients ||
+            _scrollController.position.extentAfter < 100;
+        final messages = snapshot.orderedMessages;
+        setState(() {
+          entry.hasServerTranscript |= !snapshot.isFromCache;
+          entry.messages
+            ..clear()
+            ..addAll(messages);
+        });
+        if (scroll) _scrollToLatestMessage();
+      },
+      onError: () {
+        if (!isCurrent() || identical(_editingChat, entry)) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to load this conversation.')),
+          SnackBar(
+            content: const Text('Unable to synchronize this conversation.'),
+            action: SnackBarAction(
+              label: 'Retry',
+              onPressed: () {
+                if (isCurrent()) _watchSelectedTranscript();
+              },
+            ),
+          ),
         );
+      },
+    );
+  }
+
+  Future<void> _editMessage(ConversationMessage message) async {
+    final entry = _selectedChat;
+    final chatId = entry.id;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (_isSendingMessage ||
+        _gpsInProgress ||
+        entry.pendingEdit ||
+        !message.canEdit ||
+        chatId == null ||
+        uid == null) {
+      return;
+    }
+    final revision = entry.travelContext.revision;
+    final replacement = await showEditConversationMessageDialog(
+      context,
+      message,
+    );
+    if (replacement == null ||
+        !mounted ||
+        !identical(_selectedChat, entry) ||
+        FirebaseAuth.instance.currentUser?.uid != uid) {
+      return;
+    }
+    if (_isSendingMessage ||
+        _gpsInProgress ||
+        entry.pendingEdit ||
+        entry.travelContext.revision != revision ||
+        !entry.messages.any(
+          (candidate) =>
+              candidate.id == message.id &&
+              candidate.turnId == message.turnId &&
+              candidate.text == message.text,
+        )) {
+      _showMessage('The conversation changed. Reopen the edit and try again.');
+      return;
+    }
+    final requestId = _conversationStoreService.allocateEditId(uid, chatId);
+    final request = ConversationTurnRequest.editMessage(
+      requestId: requestId,
+      chatId: chatId,
+      travellerMessageId: message.id,
+      turnId: 'turn_$requestId',
+      travellerMessageSequence: message.sequence,
+      replacementText: replacement,
+      expectedContextRevision: revision,
+    );
+    setState(() {
+      _isSendingMessage = true;
+      _editingChat = entry;
+    });
+    try {
+      await _apiService.processConversationTurn(request);
+      await _clearEditedGpsIntent(entry, uid, chatId);
+    } on ApiException catch (error) {
+      if (mounted && identical(_selectedChat, entry)) {
+        _showMessage(error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSendingMessage = false;
+          _editingChat = null;
+        });
+        if (identical(_selectedChat, entry)) _watchSelectedTranscript();
       }
     }
+  }
+
+  Future<void> _resumePendingEdit(_ChatEntry entry, String uid) async {
+    final chatId = entry.id;
+    if (!entry.pendingEdit ||
+        chatId == null ||
+        identical(_editingChat, entry) ||
+        FirebaseAuth.instance.currentUser?.uid != uid ||
+        !_resumingEdits.add(chatId)) {
+      return;
+    }
+    try {
+      await _apiService.resumeConversationEdit(chatId);
+      await _clearEditedGpsIntent(entry, uid, chatId);
+    } on ApiException catch (error) {
+      if (mounted && identical(_selectedChat, entry)) {
+        _showMessage(error.message);
+      }
+    } finally {
+      _resumingEdits.remove(chatId);
+    }
+  }
+
+  Future<void> _clearEditedGpsIntent(
+    _ChatEntry entry,
+    String uid,
+    String chatId,
+  ) async {
+    try {
+      await _gpsIntents.clear(uid, chatId);
+    } catch (_) {
+      // A local settings failure cannot undo the saved edit.
+    }
+    if (mounted) setState(() => entry.pendingGps = null);
   }
 
   void _startNewChat() {
@@ -709,6 +1000,7 @@ class _HomePageState extends State<HomePage> {
       }
     });
 
+    _watchSelectedTranscript();
     Navigator.of(context).pop();
   }
 
@@ -733,10 +1025,7 @@ class _HomePageState extends State<HomePage> {
       }
 
       try {
-        await _conversationStoreService.deleteChat(
-          uid: user.uid,
-          chatId: chatId,
-        );
+        await _apiService.deleteConversation(chatId);
       } catch (error, stackTrace) {
         debugPrint('Unable to delete saved chat: $error');
         debugPrintStack(stackTrace: stackTrace);
@@ -803,6 +1092,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
+    _watchSelectedTranscript();
     _showSuccessMessage('Conversation deleted.');
   }
 
@@ -1635,116 +1925,207 @@ class _HomePageState extends State<HomePage> {
                     children: [
                       for (final message in _selectedMessages)
                         Align(
+                          key: ValueKey(message.id),
                           alignment: message.isFromTraveller
                               ? Alignment.centerRight
                               : Alignment.centerLeft,
-                          child: Container(
-                            constraints: BoxConstraints(
-                              maxWidth:
-                                  MediaQuery.of(context).size.width *
-                                  (message.hasRecommendationGroups
-                                      ? 0.94
-                                      : 0.78),
-                            ),
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: message.isFromTraveller
-                                  ? colorScheme.primary
-                                  : colorScheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (message.type ==
-                                        ConversationMessageType.loading &&
-                                    message.turnId == _activeTurnId)
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: colorScheme.primary,
+                          child: TravellerMessageActions(
+                            onEdit:
+                                message.canEdit &&
+                                    !_isSendingMessage &&
+                                    !_gpsInProgress &&
+                                    !_selectedChat.pendingEdit
+                                ? () => _editMessage(message)
+                                : null,
+                            child: Container(
+                              constraints: BoxConstraints(
+                                maxWidth:
+                                    MediaQuery.of(context).size.width *
+                                    (message.hasRecommendationGroups
+                                        ? 0.94
+                                        : 0.78),
+                              ),
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: message.isFromTraveller
+                                    ? colorScheme.primary
+                                    : colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (message.isFromTraveller &&
+                                      message.isEdited)
+                                    Text(
+                                      'Edited',
+                                      style: TextStyle(
+                                        color: colorScheme.onPrimary,
+                                      ),
+                                    ),
+                                  if (message.type ==
+                                          ConversationMessageType.loading &&
+                                      message.turnId == _activeTurnId)
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: colorScheme.primary,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          'Thinking...',
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                color: colorScheme
+                                                    .onSurfaceVariant,
+                                                fontStyle: FontStyle.italic,
+                                              ),
+                                        ),
+                                      ],
+                                    )
+                                  else if (shouldRenderConversationMessageText(
+                                    message,
+                                  ))
+                                    Text(
+                                      message.type ==
+                                              ConversationMessageType.loading
+                                          ? 'No response has been confirmed. Reopen this chat to check for a result.'
+                                          : message.displayText,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: message.isFromTraveller
+                                                ? colorScheme.onPrimary
+                                                : colorScheme.onSurface,
+                                          ),
+                                    ),
+                                  if (message.hasRecommendationGroups)
+                                    for (final group
+                                        in message.recommendationGroups)
+                                      RecommendationGroupView(
+                                        group: group,
+                                        selectedPlaceIds: _selectedChat
+                                            .travelContext
+                                            .requestGroups
+                                            .where(
+                                              (entry) =>
+                                                  entry.id ==
+                                                  group.requestGroupId,
+                                            )
+                                            .expand(
+                                              (entry) => entry.selectedPlaceIds,
+                                            )
+                                            .toSet(),
+                                      ),
+                                  if (ItineraryNavigation.currentPlan(
+                                        message,
+                                        _selectedChat.travelContext.revision,
+                                      )
+                                      case final plan?
+                                      when _canOfferNavigation(message)) ...[
+                                    if (plan['travelMode'] == 'wheelchair')
+                                      const Text(
+                                        'This wheelchair route stays in Trip Logic. Google Maps handoff does not support this travel mode.',
+                                      )
+                                    else if (ItineraryNavigation.legs(
+                                      plan,
+                                    ).isNotEmpty)
+                                      TextButton(
+                                        onPressed: () =>
+                                            _openItineraryNavigation(
+                                              message,
+                                              plan,
+                                            ),
+                                        child: const Text(
+                                          'Open in Google Maps',
                                         ),
                                       ),
-                                      const SizedBox(width: 10),
-                                      Text(
-                                        'Thinking...',
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                              color:
-                                                  colorScheme.onSurfaceVariant,
-                                              fontStyle: FontStyle.italic,
-                                            ),
-                                      ),
-                                    ],
-                                  )
-                                else if (shouldRenderConversationMessageText(
-                                  message,
-                                ))
-                                  Text(
-                                    message.type ==
-                                            ConversationMessageType.loading
-                                        ? 'No response has been confirmed. Reopen this chat to check for a result.'
-                                        : message.text,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: message.isFromTraveller
-                                          ? colorScheme.onPrimary
-                                          : colorScheme.onSurface,
+                                  ],
+                                  if (message.data['tripForecast']
+                                      case final List places
+                                      when places.isNotEmpty)
+                                    _TripForecastDetails(places: places),
+                                  if (message.hasFailed ||
+                                      (message.isFromTraveller &&
+                                          message.deliveryStatus ==
+                                              ConversationMessageDeliveryStatus
+                                                  .pending &&
+                                          message.turnId != _activeTurnId)) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      message.hasFailed
+                                          ? 'Not delivered'
+                                          : 'Response unconfirmed',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: message.isFromTraveller
+                                                ? colorScheme.onPrimary
+                                                : colorScheme.error,
+                                          ),
                                     ),
-                                  ),
-                                if (message.hasRecommendationGroups)
-                                  for (final group
-                                      in message.recommendationGroups)
-                                    RecommendationGroupView(
-                                      group: group,
-                                      selectedPlaceIds: _selectedChat
-                                          .travelContext
-                                          .requestGroups
-                                          .where(
-                                            (entry) =>
-                                                entry.id ==
-                                                group.requestGroupId,
-                                          )
-                                          .expand(
-                                            (entry) => entry.selectedPlaceIds,
-                                          )
-                                          .toSet(),
-                                    ),
-                                if (message.hasFailed ||
-                                    (message.isFromTraveller &&
-                                        message.deliveryStatus ==
-                                            ConversationMessageDeliveryStatus
-                                                .pending &&
-                                        message.turnId != _activeTurnId)) ...[
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    message.hasFailed
-                                        ? 'Not delivered'
-                                        : 'Response unconfirmed',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: message.isFromTraveller
-                                          ? colorScheme.onPrimary
-                                          : colorScheme.error,
-                                    ),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
                         ),
                     ],
                   ),
                 ),
+                if (_selectedChat.pendingEdit ||
+                    identical(_editingChat, _selectedChat))
+                  ListTile(
+                    leading: const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    title: const Text('Saving conversation edit…'),
+                    trailing: _selectedChat.pendingEdit && _editingChat == null
+                        ? TextButton(
+                            onPressed: () {
+                              final uid =
+                                  FirebaseAuth.instance.currentUser?.uid;
+                              if (uid != null) {
+                                unawaited(
+                                  _resumePendingEdit(_selectedChat, uid),
+                                );
+                              }
+                            },
+                            child: const Text('Finish saving'),
+                          )
+                        : null,
+                  ),
                 if (_selectedChat.pendingGps != null)
                   _pendingGpsNotice(_selectedChat, colorScheme),
+                if (_pendingTurn(_selectedChat) case final pending?
+                    when !_isSendingMessage)
+                  ListTile(
+                    title: const Text(
+                      'An earlier request is awaiting a result.',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () => _continuePendingTurn(pending),
+                      child: const Text('Resume request'),
+                    ),
+                  )
+                else if (_selectedChat.messages.isNotEmpty &&
+                    _selectedChat.messages.last.type !=
+                        ConversationMessageType.loading)
+                  if (_conversationStep(_selectedChat) case final hint?)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                      child: Text(hint, style: theme.textTheme.labelMedium),
+                    ),
                 Container(
                   padding: const EdgeInsets.all(16),
                   color: colorScheme.surface,
@@ -1834,6 +2215,62 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+class _TripForecastDetails extends StatelessWidget {
+  const _TripForecastDetails({required this.places});
+
+  final List places;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: const Text('Daily forecast details'),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final place in places)
+          if (place case {
+            'name': final String name,
+            'days': final List days,
+          }) ...[
+            Text(name, style: Theme.of(context).textTheme.titleSmall),
+            for (final day in days)
+              if (day case {'date': final String date})
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    '$date: ${forecastDescription(day) ?? 'Forecast details unavailable'}',
+                  ),
+                ),
+          ],
+      ],
+    );
+  }
+}
+
+String? _conversationStep(_ChatEntry entry) {
+  if (entry.pendingEdit || entry.pendingGps != null) return null;
+  if (entry.requestProgress == 'failed') {
+    return 'Review the last request and send a new message.';
+  }
+  return switch (entry.nextAction) {
+    ConversationNextAction.askQuestion =>
+      'Reply to the latest question to continue.',
+    ConversationNextAction.requestConfirmation =>
+      'Review the summary and confirm it when ready.',
+    ConversationNextAction.requestPreferenceReuse =>
+      'Say whether to use your saved travel preferences for this trip.',
+    ConversationNextAction.requestPlaceSelection =>
+      'Choose the places you want from the saved recommendations.',
+    ConversationNextAction.requestItinerary =>
+      'Keep choosing places or ask to build the itinerary.',
+    ConversationNextAction.resolveRouteWarning =>
+      'Review the route warning before continuing.',
+    ConversationNextAction.askModifyOrNewTrip =>
+      'Keep this itinerary, change it, or start a new trip.',
+    ConversationNextAction.none => null,
+  };
 }
 
 class SavedChatSearchEntry {

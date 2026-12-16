@@ -12,18 +12,23 @@ from app.foursquare import (
     create_search_client,
     search_places,
 )
-from app.openrouteservice import MAXIMUM_MATRIX_LOCATIONS, get_route_matrix
+from app.openrouteservice import MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
 from app.recommendation_models import (
     FoursquareProviderFilter,
     RecommendationCategory,
     RecommendationRequest,
+    SRI_LANKA_TIMEZONE,
 )
 from app.recommendation_preferences import evaluate_preferences, has_excluded_food_category
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.conversation_itinerary_timing import (
     STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, scheduled_travel_seconds, visit_duration,
 )
-from app.weather import get_weather_forecast
+from app.weather import WMO_CODES, forecast_conditions, get_weather_forecast
+from app.venue_accessibility import ACCESS_ORDER, AccessibilityAssessment, assess_venue_accessibility
+from app.trip_constraints import constraint_access_needs, evaluate_constraints
+from app.recommendation_warnings import suitability_warnings
+from app.traveller_preferences import FACETS, card_facets
 
 DEFAULT_RECOMMENDATION_RESULTS = 6
 TOP_RECOMMENDATION_RESULTS = 3
@@ -309,7 +314,8 @@ def _weather_entries_for_window(
         start_datetime,
     )
 
-    if closest_entry is None:
+    if (closest_entry is None or _parse_hourly_time(closest_entry.get("time"))
+            != start_datetime.replace(minute=0, second=0, microsecond=0)):
         return []
 
     return [
@@ -407,7 +413,7 @@ def _build_weather_summary(
         {
             int(weather_code)
             for entry in selected_entries
-            if _is_number(weather_code := entry.get("weather_code"))
+            if _is_number(weather_code := entry.get("weather_code")) and weather_code in WMO_CODES
         }
     )
 
@@ -466,6 +472,7 @@ def _build_weather_summary(
             )
         ),
         "weatherCodes": weather_codes,
+        "conditions": forecast_conditions(set(weather_codes)),
     }
 
 
@@ -677,8 +684,8 @@ def _partner_score(
 def _conversation_party_evidence(
     candidate: dict[str, Any], request: RecommendationRequest,
 ) -> tuple[float, str]:
-    description, count, ages = request.party_context or (None, None, ())
-    if not (description or count or ages or request.travel_partner):
+    description, ages = request.party_context or (None, ())
+    if not (description or ages or request.travel_partner):
         return 0.0, ""
 
     # An explicit meeting purpose may make a provider-labelled meeting venue
@@ -694,8 +701,6 @@ def _conversation_party_evidence(
     reasons = []
     if meeting_category:
         reasons.append(f"The provider lists {meeting_category} as a category relevant to your stated meeting plans.")
-    if count is not None:
-        reasons.append(f"Capacity for {count} {'traveller' if count == 1 else 'travellers'} is unverified.")
     if ages:
         reasons.append("Suitability for the supplied ages is unverified.")
     elif description or request.travel_partner:
@@ -707,6 +712,8 @@ def _route_score(
     *,
     route: dict[str, Any],
 ) -> float:
+    if route.get("travelMode") == "wheelchair" and route.get("available") is not True:
+        return 0.0
     if route.get("timeFeasible") is False and route.get("plannedVisitSeconds") is not None:
         return 0.0
     duration_seconds = _number_or_none(route.get("durationSeconds"))
@@ -844,6 +851,7 @@ def _build_explanation(
     route: dict[str, Any],
     weather_assessment: dict[str, Any],
     partner_match: bool,
+    accessibility: AccessibilityAssessment | None = None,
 ) -> str:
     explanation_parts: list[str] = []
 
@@ -852,6 +860,19 @@ def _build_explanation(
             "The place provider returned this result for the search. "
             "Search results alone do not verify dietary suitability, accessibility or facilities."
         )
+
+    if accessibility is not None:
+        explanation_parts.append(accessibility.explanation())
+    if request.travel_mode == "wheelchair":
+        if route.get("available") is not True:
+            explanation_parts.append("A wheelchair route estimate is unavailable for this journey.")
+        elif accessibility is not None and accessibility.status != "unknown":
+            explanation_parts.append(
+                "OpenRouteService estimated the journey using its wheelchair profile. "
+                "This estimate does not verify the conditions along the route or at the venue."
+            )
+        else:
+            explanation_parts.append(WHEELCHAIR_ROUTE_NOTICE)
 
     duration_seconds = _number_or_none(route.get("durationSeconds"))
 
@@ -887,7 +908,7 @@ def _build_explanation(
             visit = route["plannedVisitSeconds"] / 60
             duration_label = "your" if route["visitDurationSource"] == "traveller" else "an estimated"
             explanation_parts.append(
-                f"With {duration_label} {visit:g}-minute visit and reserved buffers, "
+                f"With {duration_label} {visit:g}-minute visit and extra time for delays, "
                 + ("this stop fits the supplied time allowance." if feasible else "this stop exceeds the supplied time allowance.")
             )
     elif (
@@ -1285,7 +1306,10 @@ async def _load_route_information(
         latitude = candidate.get("latitude")
         longitude = candidate.get("longitude")
 
-        if not _is_number(latitude) or not _is_number(longitude):
+        if (
+            not _is_number(latitude) or not _is_number(longitude)
+            or (request.travel_mode == "wheelchair" and not is_supported_coordinate(latitude, longitude))
+        ):
             candidate["route"] = {
                 "available": False,
                 "travelMode": request.travel_mode,
@@ -1331,14 +1355,28 @@ async def _load_route_information(
         final_index = len(route_locations)
         route_locations.append((endpoint.latitude, endpoint.longitude))
 
+    partial_matrix = False
     try:
         matrix = await get_route_matrix(
             locations=route_locations,
             travel_mode=request.travel_mode,
         )
-    except HTTPException:
+    except HTTPException as error:
+        matrix = None
+        if (request.travel_mode == "wheelchair" and len(routable_candidates) > 4
+                and any(item.kind in {"travelTimeLimit", "travelDistanceLimit"} for item in request.custom_constraints)
+                and "limit of visited nodes" in str(error.detail).casefold()):
+            # Discovery needs only the directed legs from the origin and to the
+            # endpoint. A dense wheelchair matrix can exceed the provider's
+            # searches even when the relevant short legs can be computed.
+            matrix = await _wheelchair_constraint_legs(route_locations, routable_candidates, final_index)
+            partial_matrix = True
+    if matrix is None:
         for candidate in candidates:
-            fallback_distance = _number_or_none(candidate.get("distanceMeters"))
+            fallback_distance = (
+                None if request.travel_mode == "wheelchair"
+                else _number_or_none(candidate.get("distanceMeters"))
+            )
 
             if final_index:
                 journey_distance = None
@@ -1437,6 +1475,7 @@ async def _load_route_information(
             "available": (
                 journey_duration is not None and journey_distance is not None
             ),
+            "directedEstimateSource": "OpenRouteService",
             "travelMode": request.travel_mode,
             "outboundDurationSeconds": outbound_duration,
             "returnDurationSeconds": return_duration,
@@ -1464,7 +1503,10 @@ async def _load_route_information(
     if overflow is not None:
         await _load_route_information(request, [overflow])
 
+    if partial_matrix:
+        return None
     return {
+        "travelMode": request.travel_mode,
         "locations": [
             {
                 "latitude": latitude,
@@ -1474,6 +1516,30 @@ async def _load_route_information(
         ],
         "durationsSeconds": durations,
     }
+
+
+async def _wheelchair_constraint_legs(locations, candidates, endpoint: int) -> dict:
+    results = {metric: [[None] * len(locations) for _ in locations]
+               for metric in ("durationsSeconds", "distancesMeters")}
+    candidate_indexes = [index for _, index in candidates]
+    for start in range(0, len(candidate_indexes), 4):
+        indexes = [0, *candidate_indexes[start:start + 4]]
+        if endpoint:
+            indexes.append(endpoint)
+        try:
+            response = await get_route_matrix(locations=[locations[index] for index in indexes],
+                                              travel_mode="wheelchair")
+        except HTTPException:
+            continue
+        local_end = len(indexes) - 1 if endpoint else 0
+        for metric, target in results.items():
+            values = response.get(metric)
+            if not isinstance(values, list):
+                continue
+            for local_index, index in enumerate(indexes[1:local_end] if endpoint else indexes[1:], 1):
+                target[0][index] = matrix_value(values, 0, local_index)
+                target[index][endpoint] = matrix_value(values, local_index, local_end)
+    return results
 
 
 def _assess_conversation_time(candidate, request, allowance, preferences, outbound, final):
@@ -1588,6 +1654,8 @@ def _score_candidates(
     request: RecommendationRequest,
     candidates: list[dict[str, Any]],
 ) -> None:
+    today = datetime.now(SRI_LANKA_TIMEZONE).date()
+    usual_order = {}
     for candidate in candidates:
         route = candidate.get("route")
 
@@ -1623,10 +1691,31 @@ def _score_candidates(
         search_score = _search_rank_score(candidate)
         preference_evidence = evaluate_preferences(request, candidate)
         preference_score = min(len(preference_evidence.matched), 3) * 2
+        accessibility = assess_venue_accessibility(
+            candidate, request.recommendation_type, request.accessibility_needs, request.travel_mode, today=today,
+        )
+        if accessibility is not None:
+            candidate["venueAccessibility"] = accessibility.payload()
+        checks = []
+        if request.custom_constraints:
+            declared = constraint_access_needs(request.custom_constraints)
+            custom_access = (assess_venue_accessibility(candidate, request.recommendation_type, declared, None, today=today)
+                             if declared else None)
+            verified = route.get("directedEstimateSource") == "OpenRouteService" and route.get("travelMode") == request.travel_mode
+            checks = evaluate_constraints(request.custom_constraints, custom_access.payload() if custom_access else None,
+                                          route.get("outboundDurationSeconds") if verified else None,
+                                          route.get("outboundDistanceMeters") if verified else None,
+                                          venue_categories=tuple(category["name"] for category in candidate.get("categories", [])
+                                                                 if isinstance(category, dict) and isinstance(category.get("name"), str)))
+            candidate["constraintEvidence"] = [
+                {"requirement": check.requirement.wording, "kind": check.requirement.kind, "strength": check.requirement.strength,
+                 "status": check.status, "evidence": check.evidence} for check in checks
+            ]
 
         total_score = (
             category_score + route_score + weather_score + partner_score + search_score
             + preference_score
+            + min(6, 2 * sum(check.status == "met" and check.requirement.strength == "preferred" for check in checks))
         )
 
         candidate["weatherSuitability"] = {
@@ -1652,12 +1741,28 @@ def _score_candidates(
             route=route,
             weather_assessment=weather_assessment,
             partner_match=partner_match,
+            accessibility=accessibility,
         )
         preference_explanation = preference_evidence.explanation()
         if preference_explanation:
             candidate["explanation"] += f" {preference_explanation}"
         if party_explanation:
             candidate["explanation"] += f" {party_explanation}"
+        if checks:
+            candidate["explanation"] += " " + " ".join(check.explanation() for check in checks)
+        candidate["suitabilityWarnings"] = suitability_warnings(candidate, request, preference_evidence.unverified)
+        if request.usual_preferences:
+            overlap = card_facets(candidate, request.recommendation_type) & request.usual_preferences.keys()
+            matches = sorted(key for key in overlap if request.usual_preferences[key] == "like")
+            avoidances = sorted(overlap - set(matches))
+            has_conflict = any(item["status"] == "conflict" for item in candidate["suitabilityWarnings"])
+            usual_order[id(candidate)] = (has_conflict, bool(avoidances), -len(matches))
+            if matches or avoidances:
+                candidate["usualPreferenceEvidence"] = {
+                    "matches": [FACETS[key].label for key in matches],
+                    "avoidances": [FACETS[key].label for key in avoidances],
+                }
+                candidate["explanation"] += " Saved preferences were compared with the venue's listed categories."
 
     def sort_duration(candidate: dict[str, Any]) -> float:
         route = candidate.get("route")
@@ -1671,6 +1776,8 @@ def _score_candidates(
 
     candidates.sort(
         key=lambda candidate: (
+            ACCESS_ORDER.get(candidate.get("venueAccessibility", {}).get("status"), 0),
+            usual_order.get(id(candidate), (False, False, 0)),
             -float(candidate.get("score", 0)),
             sort_duration(candidate),
             str(candidate.get("name", "")),
@@ -1748,6 +1855,23 @@ async def generate_recommendations(
         candidates,
     )
 
+    constraint_notice = None
+    if request.custom_constraints:
+        rejected = [candidate for candidate in candidates if any(
+            check["strength"] == "required" and check["status"] != "met"
+            for check in candidate.get("constraintEvidence", [])
+        )]
+        if rejected:
+            candidates = [candidate for candidate in candidates if candidate not in rejected]
+            unknown = any(check["strength"] == "required" and check["status"] == "unknown"
+                          for candidate in rejected for check in candidate.get("constraintEvidence", []))
+            constraint_notice = (
+                "Some places did not meet the required constraints or lacked the evidence needed to check them."
+                if unknown else "Places that exceeded a required limit or had a documented barrier were excluded."
+            )
+            if not candidates:
+                constraint_notice += " No verified options remain. Would you like to adjust a requirement or keep searching?"
+
     if explicit_place_name:
         exact_name = " ".join(explicit_place_name.casefold().split())
         exact_matches = [
@@ -1760,6 +1884,7 @@ async def generate_recommendations(
             # Preserve an explicitly named, verified venue in the initial
             # page while keeping the other ranked results in their order.
             preferred = exact_matches[0]
+            preferred["explicitlyRequested"] = True
             candidates = [preferred, *(candidate for candidate in candidates if candidate is not preferred)]
             for rank, candidate in enumerate(candidates, 1):
                 candidate["rank"] = rank
@@ -1783,6 +1908,8 @@ async def generate_recommendations(
         "topRecommendations": top_recommendations,
         "moreRecommendations": more_recommendations,
     }
+    if constraint_notice:
+        result["constraintNotice"] = constraint_notice
 
     if include_internal_route_matrix and route_matrix is not None:
         result["_internalRouteMatrix"] = route_matrix

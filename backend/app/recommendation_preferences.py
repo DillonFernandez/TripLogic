@@ -1,6 +1,7 @@
 """Evaluate traveller preferences against returned provider categories only."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -8,6 +9,10 @@ from app.conversation_preference_rules import activity_presets, food_cuisine_key
 from app.foursquare_categories import INTENT_CATEGORY_PRESETS
 from app.recommendation_models import RecommendationRequest
 
+_ACCESSIBILITY_TERMS = re.compile(
+    r"\b(?:wheelchair\w*|accessib\w*|step[- ]free|curb cuts?|kerb cuts?|"
+    r"wide (?:doors?|doorways?)|braille|hearing loops?|mobility access)\b", re.I,
+)
 
 @dataclass(frozen=True)
 class PreferenceEvidence:
@@ -49,7 +54,13 @@ def evaluate_preferences(
 ) -> PreferenceEvidence:
     matched: list[str] = []
     unverified: list[str] = []
-    categories = _categories(candidate)
+    # A venue category cannot establish a physical accessibility attribute,
+    # even if the same wording also appears as a generic preference.
+    needs = {value.casefold() for value in request.accessibility_needs}
+    categories = [
+        category for category in _categories(candidate)
+        if category["name"].casefold() not in needs and not _ACCESSIBILITY_TERMS.search(category["name"])
+    ]
     if request.recommendation_type == "restaurant":
         positive = (*request.restaurant_cuisine_preferences, *request.restaurant_meal_intents,
                     *request.place_preferences)

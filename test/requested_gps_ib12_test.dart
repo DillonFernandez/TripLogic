@@ -20,6 +20,7 @@ void main() {
   bool enabled = true;
   bool stale = false;
   bool error = false;
+  bool timesOut = false;
 
   setUp(() {
     calls = [];
@@ -29,6 +30,7 @@ void main() {
     enabled = true;
     stale = false;
     error = false;
+    timesOut = false;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(androidLocation, (
       call,
     ) async {
@@ -47,7 +49,9 @@ void main() {
         'getLocationAccuracy' => accuracy,
         'openAppSettings' || 'openLocationSettings' => true,
         'getCurrentPosition' =>
-          error
+          timesOut
+              ? await Completer<Map<String, dynamic>>().future
+              : error
               ? throw PlatformException(code: 'ERROR')
               : {
                   'latitude': 7.29061234,
@@ -86,6 +90,77 @@ void main() {
       expect(requestsCurrentGps(text), isFalse, reason: text);
     }
     expect(calls, isEmpty);
+  });
+
+  test(
+    'explicit retry rechecks services and permission and rejects stale fixes',
+    () async {
+      const original = 'Finish at my current GPS location';
+      final pending = PendingGpsRequest('saved-chat', original);
+      enabled = false;
+      await expectLater(
+        service.getCurrentLocation(),
+        throwsA(
+          isA<LocationServiceException>().having(
+            (e) => e.reason,
+            'reason',
+            LocationFailureReason.serviceDisabled,
+          ),
+        ),
+      );
+      expect(calls, ['isLocationServiceEnabled']);
+      enabled = true;
+      requested = 0;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        await expectLater(
+          service.getCurrentLocation(),
+          throwsA(
+            isA<LocationServiceException>().having(
+              (e) => e.reason,
+              'reason',
+              LocationFailureReason.permissionDenied,
+            ),
+          ),
+        );
+      }
+      expect(calls, isNot(contains('getCurrentPosition')));
+      checked = 2;
+      stale = true;
+      await expectLater(
+        service.getCurrentLocation(),
+        throwsA(isA<LocationServiceException>()),
+      );
+      stale = false;
+      expect((await service.getCurrentLocation()).isValid, isTrue);
+      expect(
+        calls.where((call) => call == 'isLocationServiceEnabled'),
+        hasLength(5),
+      );
+      expect(pending.text, original);
+      expect(pending.chatId, 'saved-chat');
+    },
+  );
+
+  testWidgets('an acquisition timeout can be retried with a fresh fix', (
+    tester,
+  ) async {
+    checked = 2;
+    timesOut = true;
+    final outcome = expectLater(
+      service.getCurrentLocation(),
+      throwsA(
+        isA<LocationServiceException>().having(
+          (e) => e.reason,
+          'reason',
+          LocationFailureReason.timeout,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 21));
+    await outcome;
+    timesOut = false;
+    expect((await service.getCurrentLocation()).isValid, isTrue);
   });
 
   test(

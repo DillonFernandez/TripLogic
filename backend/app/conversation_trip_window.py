@@ -1,4 +1,4 @@
-"""Overall trip-window arithmetic and the existing 14-day Sri Lankan policy.
+"""Overall trip-window arithmetic and the inclusive Sri Lankan planning period.
 
 This validates active requests, not historical deserialization. Clock-dependent
 rules must not make a saved chat unreadable after midnight or after its trip.
@@ -132,8 +132,8 @@ def resolve_timing_details(
     days = _day_count(description)
     if days is not None:
         count, nights = days
-        if count > MAXIMUM_RECOMMENDATION_DAYS:
-            return [*issues, "The duration exceeds the supported 14-day trip period. Which shorter period should I use?"]
+        if count + int(nights) > MAXIMUM_RECOMMENDATION_DAYS:
+            return [*issues, f"The duration exceeds the supported {MAXIMUM_RECOMMENDATION_DAYS}-day trip period. Which shorter period should I use?"]
         if not nights and "calendar" not in description.casefold() and "calendar" not in text and "daily" not in text:
             return [*issues, "Does that duration mean calendar days or full 24-hour days? Please clarify the intended trip period."]
         if may_derive and data.get("trip_start_date") is not None and data.get("trip_end_date") is None:
@@ -152,7 +152,7 @@ def resolve_timing_details(
             return issues
         return [*issues, "How much time is available exactly? Please give a clear duration or a start and finish time."]
     if seconds > MAXIMUM_RECOMMENDATION_DAYS * 86400:
-        return [*issues, "The duration exceeds the supported 14-day trip period. Which shorter period should I use?"]
+        return [*issues, f"The duration exceeds the supported {MAXIMUM_RECOMMENDATION_DAYS}-day trip period. Which shorter period should I use?"]
     if may_derive and start is not None and end is None:
         total = _seconds(start) + seconds
         if total >= 86400 and data.get("trip_start_date") is None:

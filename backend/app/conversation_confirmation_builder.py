@@ -55,6 +55,8 @@ def build_confirmation_summary(
         sections.append(_recommendation_section(context.request_groups))
 
     trip_lines = _trip_detail_lines(context)
+    if context.use_usual_preferences:
+        trip_lines.append("• Saved preferences: Use where relevant. Details supplied in this chat take priority.")
 
     if trip_lines:
         sections.append("\n".join(["Trip details", "", *trip_lines]))
@@ -211,6 +213,13 @@ def _trip_detail_lines(
             f"{_format_time(context.daily_end_time)}"
         )
 
+    if context.requires_complete_itinerary and context.is_multi_day:
+        if context.daily_start_time is None or context.daily_end_time is None:
+            lines.append("• Multi-day scheduling uses 9:00 AM to 6:00 PM where a time was not supplied.")
+        if (context.starting_location is None or not context.has_route_ready_final_ending_location
+                and context.booked_planning_base is None):
+            lines.append("• Verified accommodation will supply any missing route endpoints after selection.")
+
     if (
         context.available_time_description is not None
         and not (
@@ -244,6 +253,14 @@ def _trip_detail_lines(
 
     if context.avoidances:
         lines.append(f"• General avoidances: {_format_values(context.avoidances)}")
+    if context.custom_constraints:
+        labels = {"all": "all relevant places", "hotel": "hotels", "attraction": "attractions", "restaurant": "restaurants"}
+        lines.extend(dict.fromkeys(
+            f"• {item.strength.capitalize()} constraint ({item.subject or labels[item.scope]}): {item.wording}"
+            + (f" — {item.route_limit_label}" if item.route_limit_label else "")
+            + (" — provider verification unavailable" if item.kind == "unverified" else "")
+            for item in context.custom_constraints
+        ))
 
     return lines
 
@@ -252,10 +269,6 @@ def _traveller_description(
     context: TravelContext,
 ) -> str | None:
     values: list[str] = []
-
-    if context.traveller_count is not None:
-        noun = "traveller" if context.traveller_count == 1 else "travellers"
-        values.append(f"{context.traveller_count} {noun}")
 
     if context.traveller_type is not None:
         values.append(TRAVELLER_TYPE_LABELS[context.traveller_type])

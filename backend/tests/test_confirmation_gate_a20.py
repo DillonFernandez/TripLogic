@@ -36,7 +36,7 @@ def ready_context(stage=TravelContextStage.COLLECTING):
     context = refresh_missing_fields(TravelContext(
         startingLocation=location, tripStartDate="2030-08-08", tripEndDate="2030-08-08",
         dailyStartTime="08:00:00", dailyEndTime="18:00:00", travelModes=["driving"],
-        travellerType="soloTraveller", travellerCount=1, requiresCompleteItinerary=True,
+        travellerType="soloTraveller", requiresCompleteItinerary=True,
         requestGroups=[TravelRequestGroup(
             id="a20-attraction", kind="attraction", query="temples",
             preferences=["temples"], requestedCount=1, searchLocation=location,
@@ -153,15 +153,17 @@ class ConfirmationGateA20Tests(unittest.IsolatedAsyncioTestCase):
             self.assert_gate_closed(body)
             self.assertEqual(body["nextAction"], "requestConfirmation")
 
-    async def test_summary_then_acceptance_opens_all_guarded_boundaries_once(self):
+    async def test_summary_then_acceptance_opens_discovery_but_not_final_route(self):
         first = await self.turn("Make an itinerary")
         self.assert_gate_closed(first)
         body = await self.turn("yes", action="confirmSummary")
         self.assertTrue(body["context"]["isConfirmed"])
-        self.assertEqual(body["assistantMessages"][0]["type"], "itinerary")
-        self.assertEqual(self.events, ["confirmation", "places", "weather", "routes", "itinerary"])
-        for boundary in (self.runner, self.builder, self.places, self.weather, self.routes):
+        self.assertIsNone(body["assistantMessages"][0]["data"]["itinerary"])
+        self.assertIn("displayed cards", body["assistantMessages"][0]["text"])
+        self.assertEqual(self.events, ["confirmation", "places", "weather", "routes", "text"])
+        for boundary in (self.runner, self.places, self.weather, self.routes):
             boundary.assert_awaited_once()
+        self.builder.assert_not_awaited()
 
     async def test_acceptance_before_any_summary_only_displays_review(self):
         for text in ("yes", "I accept the summary. Please proceed."):
@@ -236,12 +238,13 @@ class ConfirmationGateA20Tests(unittest.IsolatedAsyncioTestCase):
         self.assert_gate_closed(body)
         self.assertTrue(body["context"]["requiresCompleteItinerary"])
 
-    async def test_unchanged_previously_accepted_itinerary_still_dispatches(self):
+    async def test_unchanged_summary_acceptance_does_not_stand_in_for_selection(self):
         self.acceptance_history = True
         self.context = ready_context(TravelContextStage.CONFIRMED)
         body = await self.turn("Show the itinerary for the accepted trip")
         self.runner.assert_awaited_once()
-        self.builder.assert_awaited_once()
+        self.builder.assert_not_awaited()
+        self.assertIsNone(body["assistantMessages"][0]["data"]["itinerary"])
         self.assertTrue(body["context"]["isConfirmed"])
 
     async def test_legacy_self_confirmed_flag_without_recorded_acceptance_requires_review(self):

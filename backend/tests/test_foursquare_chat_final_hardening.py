@@ -22,6 +22,7 @@ from app.conversation_confirmation_builder import (  # noqa: E402
     build_confirmation_summary,
 )
 from app.conversation_context_patcher import (  # noqa: E402
+    ContextPatchClarificationRequired,
     apply_conversation_interpretation,
 )
 from app.conversation_context_requirements import (  # noqa: E402
@@ -348,12 +349,17 @@ class FoursquareChatFinalHardeningTests(unittest.IsolatedAsyncioTestCase):
             action="correctInformation",
         )
 
-        with self.assertRaisesRegex(ValueError, "locality is ambiguous"):
+        context = self._awaiting_restaurant_context()
+        before = context.model_dump()
+        with self.assertRaisesRegex(
+            ContextPatchClarificationRequired, r"Which recommendation group.*query, or locality",
+        ):
             apply_conversation_interpretation(
-                current_context=self._awaiting_restaurant_context(),
+                current_context=context,
                 interpretation=correction,
                 traveller_message="Make the restaurants 4",
             )
+        self.assertEqual(context.model_dump(), before)
 
     def test_requested_counts_are_strict_bounded_integers(self) -> None:
         valid_values = (1, 2, 3, 6, 7, 10, 19)
@@ -367,9 +373,6 @@ class FoursquareChatFinalHardeningTests(unittest.IsolatedAsyncioTestCase):
             math.nan,
             math.inf,
             -math.inf,
-            20,
-            50,
-            100,
         )
         models = (
             (TravelRequestGroup, {"id": "group"}),
@@ -396,6 +399,28 @@ class FoursquareChatFinalHardeningTests(unittest.IsolatedAsyncioTestCase):
                             requestedCount=value,
                             **extra,
                         )
+
+        for value in (20, 50, 100):
+            with self.subTest(above_supported_capacity=value):
+                with self.assertRaises(ValidationError):
+                    TravelRequestGroup(
+                        id="group", kind="restaurant", query="restaurants", requestedCount=value,
+                    )
+                interpretation = self._interpretation(
+                    [{"kind": "restaurant", "query": "restaurants", "requestedCount": value}],
+                    action="correctInformation",
+                )
+                self.assertEqual(
+                    interpretation.context_patch.request_groups.groups[0].requested_count, value,
+                )
+                context = self._awaiting_restaurant_context()
+                before = context.model_dump()
+                with self.assertRaisesRegex(ContextPatchClarificationRequired, "up to 19 results"):
+                    apply_conversation_interpretation(
+                        current_context=context, interpretation=interpretation,
+                        traveller_message=f"Make the Galle restaurants {value}",
+                    )
+                self.assertEqual(context.model_dump(), before)
 
         for value in (3.0, True, 50):
             with self.subTest(action_count=value):

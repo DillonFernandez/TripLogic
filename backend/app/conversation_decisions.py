@@ -11,20 +11,36 @@ from app.conversation_extraction_models import (
 from app.conversation_models import ConversationDeviceLocation, TravelContext
 
 TRIP_DECISION_QUESTION = "Would you like to modify the current trip or start a new trip?"
+MODE_SUPPORT = "Trip Logic supports driving, walking and cycling, as well as wheelchair routing."
 MODE_QUESTION = (
-    "Trip Logic supports driving, walking and cycling. "
+    MODE_SUPPORT + " "
     "Which of these would you like to use? I will not substitute a different mode."
 )
 SUPPORTED_MODE_WORDS = re.compile(r"\b(?:driving|drive|car|taxi|walking|walk|on foot|cycling|cycle|bicycle|bike)\b", re.I)
+_WHEELCHAIR_MODE = re.compile(
+    r"^\s*(?:please )?(?:use )?(?:a |my |our )?wheelchair(?: (?:routing|mode|travel))?[.!?\s]*$|"
+    r"\b(?:by|(?:travel|go|get around) (?:in|using))\s+(?:a |my |our |the )?wheelchair\b(?![- ]accessib)|"
+    r"\b(?:use|choose|want|need|prefer|switch to) wheelchair (?:routing|mode|travel)\b|"
+    r"\b(?:using (?:a |my |our )?wheelchair to (?:travel|get around)|"
+    r"(?:or|versus) wheelchair|wheelchair (?:or|versus))\b",
+    re.I,
+)
 UNSUPPORTED_MODE_WORDS = re.compile(
     r"\b(?:bus|buses|train|rail|railway|tuk[ -]?tuk|three[ -]wheeler|motorcycle|motorbike|"
-    r"scooter|boat|ferry|plane|airplane|flight|helicopter|wheelchair|public transport|transit)\b", re.I,
+    r"scooter|boat|ferry|plane|airplane|flight|helicopter|public transport|transit)\b", re.I,
 )
 
 
 def is_mode_advice(text: str) -> bool:
     return bool("?" in text and re.search(r"\b(?:can|could|should|best|recommend|possible)\b", text, re.I)
                 and not re.search(r"\b(?:i want|i will|i'll|we will|we'll)\b", text, re.I))
+
+
+def requests_wheelchair_mode(text: str) -> bool:
+    return any(
+        not re.search(r"\b(?:not|no|don't|do not|instead of|rather than)\s+$", text[:match.start()], re.I)
+        for match in _WHEELCHAIR_MODE.finditer(text)
+    )
 
 
 def unresolved_mode_request(text: str, interpretation: ConversationInterpretation) -> str | None:
@@ -38,9 +54,10 @@ def unresolved_mode_request(text: str, interpretation: ConversationInterpretatio
     mode_statement = re.search(r"\b(?:travel|travelling|traveling|transport|use|take|by|aboard|ride|wheelchair)\b", text, re.I)
     if unsupported and not negated and (mode_statement or normalized.strip(' .!?') == unsupported[0].casefold()):
         return text[:300]
-    if len(SUPPORTED_MODE_WORDS.findall(text)) > 1 and re.search(r"\b(?:or|either|not sure|maybe)\b", text, re.I):
+    modes = len(SUPPORTED_MODE_WORDS.findall(text)) + int(requests_wheelchair_mode(text))
+    if modes > 1 and re.search(r"\b(?:or|either|not sure|maybe)\b", text, re.I):
         return text[:300]
-    if SUPPORTED_MODE_WORDS.search(text) and re.search(r"\b(?:maybe|perhaps|not sure|unsure)\b", text, re.I):
+    if modes and re.search(r"\b(?:maybe|perhaps|not sure|unsure)\b", text, re.I):
         return text[:300]
     if re.search(r"\bbike\b", text, re.I) and not re.search(r"\b(?:bicycle|cycling|pedal)\b", text, re.I):
         return text[:300]
@@ -81,20 +98,20 @@ def validate_requested_action(
     saved_page_request: bool = False,
     saved_selection_request: bool = False,
 ) -> ActionValidation:
-    """Only the existing implemented operations may reach their handlers.
-
-    Place selection/replacement and route-warning overrides remain unavailable;
-    validating a request must not accidentally implement those separate tasks.
-    """
+    """Require verified handlers and direct traveller authorization where applicable."""
     action, patch = interpretation.action, interpretation.context_patch
     if saved_page_request and action is Action.SHOW_MORE and not patch.model_dump(exclude_none=True):
         return ActionValidation()
     if saved_selection_request and not patch.model_dump(exclude_none=True):
         return ActionValidation()
+    if action is Action.CONTINUE_DESPITE_ROUTE_WARNING:
+        return ActionValidation(
+            'Review the current route warning and type "I accept the overrun" to accept it explicitly. '
+            "Your route choices are unchanged."
+        )
     unavailable = {
         Action.SELECT_RECOMMENDATION, Action.REMOVE_RECOMMENDATION,
         Action.REPLACE_RECOMMENDATION, Action.SHOW_MORE, Action.REJECT_RESULTS,
-        Action.CONTINUE_DESPITE_ROUTE_WARNING,
     }
     if action in unavailable or interpretation.recommendation_actions:
         if interpretation.recommendation_actions:
@@ -108,8 +125,7 @@ def validate_requested_action(
         label = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", action.value).lower()
         return ActionValidation(
             f"The requested {label} operation cannot run in this version of Trip Logic. "
-            "Place selection, result replacement and route-warning overrides "
-            "are not connected. No requested action or associated context change was applied."
+            "Use a current displayed card for place changes. Your trip details are unchanged."
         )
     if action is Action.UNKNOWN and interpretation.response_intent.value not in {"requestAdvice", "askTravelQuestion", "socialChat"}:
         return ActionValidation("I could not identify a supported action. What would you like to change or plan? No action was applied.")

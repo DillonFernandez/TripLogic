@@ -548,7 +548,7 @@ class _LegalNotice extends StatelessWidget {
                 const SizedBox(height: 5),
 
                 Text(
-                  'This version assumes Trip Logic has no payments, bookings, user accounts or permanent location history.',
+                  'Trip Logic can use accommodation you arranged elsewhere as a location for trip planning.',
                   style: noticeStyle,
                 ),
 

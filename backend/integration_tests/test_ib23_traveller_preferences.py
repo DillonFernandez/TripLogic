@@ -1,0 +1,108 @@
+"""Verify IB23 with real Firebase Auth and Firestore emulators."""
+
+import os
+from uuid import uuid4
+from unittest import TestCase
+
+from fastapi.testclient import TestClient
+import httpx
+
+from app.firebase import firestore_db
+from app.main import app
+from app.traveller_preference_store import reference, stage_learning
+from google.cloud import firestore
+
+
+class TravellerPreferenceIntegrationTests(TestCase):
+    def setUp(self):
+        self.auth = os.environ["FIREBASE_AUTH_EMULATOR_HOST"]
+        self.firestore = os.environ["FIRESTORE_EMULATOR_HOST"]
+        if not all(host.startswith("127.0.0.1:") for host in (self.auth, self.firestore)):
+            raise RuntimeError("Use isolated localhost emulators.")
+        if not firestore_db.project.startswith("demo-"):
+            raise RuntimeError("Use a demo Firebase project.")
+        self.api = TestClient(app)
+        self.addCleanup(self.api.close)
+        self.uid, self.owner = self.account()
+        _, self.other = self.account()
+
+    def account(self):
+        url = f"http://{self.auth}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key"
+        response = httpx.post(url, json={
+            "email": f"{uuid4().hex}@example.test", "password": uuid4().hex, "returnSecureToken": True,
+        })
+        response.raise_for_status()
+        payload = response.json()
+        return payload["localId"], {"Authorization": f"Bearer {payload['idToken']}"}
+
+    def change(self, profile, **change):
+        result = self.api.post("/traveller-preferences", headers=self.owner, json={
+            "revision": profile["revision"], **change,
+        })
+        self.assertEqual(result.status_code, 200, result.text)
+        return result.json()
+
+    def test_owner_controls_old_account_and_other_users_see_only_their_own_data(self):
+        path = "/traveller-preferences"
+        self.assertEqual(self.api.get(path).status_code, 401)
+        blank = self.api.get(path, headers=self.owner).json()
+        self.assertEqual(blank["manual"], {})
+        saved = self.change(blank, action="setManual", facet="museums", value="like")
+        edited = self.change(saved, action="setManual", facet="museums", value="avoid")
+        self.assertEqual(self.api.get(path, headers=self.owner).json()["manual"], {"museums": "avoid"})
+        self.assertEqual(self.api.get(path, headers=self.other).json()["manual"], {})
+        for headers in (self.owner, self.other):
+            attempted_impersonation = self.api.post(path, headers=headers, json={
+                "action": "setManual", "revision": "0", "uid": self.uid, "facet": "parks", "value": "like",
+            })
+            self.assertEqual(attempted_impersonation.status_code, 422)
+        self.assertEqual(self.change(edited, action="removeManual", facet="museums")["manual"], {})
+
+    def test_firestore_rejects_direct_client_reads_and_writes(self):
+        reference(firestore_db, self.uid).set({"manual": {"museums": "like"}})
+        base = f"http://{self.firestore}/v1/projects/{firestore_db.project}/databases/(default)/documents"
+        path = f"{base}/users/{self.uid}/travelPreferences/current"
+        for headers in (self.owner, self.other, {}):
+            self.assertEqual(httpx.get(path, headers=headers).status_code, 403)
+            self.assertEqual(httpx.patch(path, headers=headers, json={
+                "fields": {"learningEnabled": {"booleanValue": False}},
+            }).status_code, 403)
+            self.assertEqual(httpx.delete(path, headers=headers).status_code, 403)
+        valid = self.api.get("/traveller-preferences", headers=self.owner).json()
+        self.assertEqual(valid["manual"], {"museums": "like"})
+
+    def test_reset_opt_out_and_chat_deletion_do_not_reuse_stale_learning(self):
+        path = "/traveller-preferences"
+        document = reference(firestore_db, self.uid)
+        blank = self.api.get(path, headers=self.owner).json()
+        self.change(blank, action="setManual", facet="parks", value="like")
+
+        @firestore.transactional
+        def learn(transaction, baseline, identity):
+            changed = stage_learning(transaction, firestore_db, self.uid, baseline, [("museums", "like", (identity,))])
+            if changed is not None:
+                ref, state = changed
+                transaction.set(ref, state)
+
+        baseline = document.get().to_dict()
+        learn(firestore_db.transaction(), baseline, "one")
+        learn(firestore_db.transaction(), baseline, "two")
+        full = self.api.get(path, headers=self.owner).json()
+        self.assertEqual(full["learned"], {"museums": "like"})
+        chat = firestore_db.document(f"users/{self.uid}/chats/ib23-delete-check")
+        chat.set({"uid": self.uid, "title": "Disposable test"})
+        deleted = self.api.post("/conversation/chats/ib23-delete-check/delete", headers=self.owner)
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertEqual(self.api.get(path, headers=self.owner).json()["learned"], full["learned"])
+
+        paused = self.change(full, action="setLearning", enabled=False)
+        unconfirmed = self.api.post(path, headers=self.owner, json={
+            "action": "reset", "revision": paused["revision"], "confirmed": False,
+        })
+        self.assertEqual(unconfirmed.status_code, 422)
+        cleared = self.change(paused, action="reset", confirmed=True)
+        self.assertFalse(cleared["learningEnabled"])
+        self.assertEqual((cleared["manual"], cleared["learned"]), ({}, {}))
+        self.change(cleared, action="setLearning", enabled=True)
+        learn(firestore_db.transaction(), baseline, "stale-after-reset")
+        self.assertNotIn("learning", document.get().to_dict())

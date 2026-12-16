@@ -87,11 +87,14 @@ class SelectionTests(unittest.TestCase):
         self.apply("Choose The Twin Place from seafood restaurants.")
         self.assertEqual(self.context.selected_place_ids, ["r-1"])
 
-    def test_hidden_exact_low_rank_is_retained_with_evidence_and_capacity(self):
+    def test_low_rank_is_retained_with_evidence_and_capacity_after_display(self):
         low = self.groups[0]["result"]["moreRecommendations"][-1]
         low["name"] = "Hill Shrine"
         low["weatherSuitability"] = {"status": "unsuitable", "message": "The forecast indicates heavy rain."}
-        reply = self.apply("Select all temples, both nature places, and Hill Shrine.")
+        with self.assertRaisesRegex(SelectionClarification, "available saved card"):
+            self.apply("Select Hill Shrine.")
+        _, _, self.state = next_page("temples", self.context, self.state, self.groups)
+        reply = self.apply("Select the first temple, the second temple, the third temple, both nature places, and Hill Shrine.")
         self.assertEqual(len(self.context.selected_place_ids), 6)
         self.assertIn("t-6", self.context.selected_place_ids)
         self.assertIn("heavy rain", reply)

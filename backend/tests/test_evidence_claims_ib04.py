@@ -84,7 +84,7 @@ class ConversationEvidenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_fabricated_price_never_reaches_persisted_message(self):
         text = await self.turn("What is the ticket price?", responseIntent="askTravelQuestion",
                                assistantReply="The ticket costs LKR 1500 today.")
-        self.assertIn("don't have verified current prices", text)
+        self.assertIn("does not handle crowds, budgets, prices", text)
         self.assertNotIn("1500", text)
 
     async def test_model_prose_cannot_publish_a_price_on_generic_advice_path(self):
@@ -95,7 +95,7 @@ class ConversationEvidenceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fabricated_availability_or_accessibility_is_replaced(self):
         for query, expected in (
-            ("Is the temple open?", "current opening or availability"),
+            ("Is the temple open?", "current opening hours"),
             ("Is it wheelchair accessible?", "can't verify that requirement"),
         ):
             with self.subTest(query=query):

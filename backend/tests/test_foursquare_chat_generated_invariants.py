@@ -60,7 +60,7 @@ LOCALITIES: tuple[tuple[str, float, float], ...] = (
     ("Kandy", 7.2906, 80.6337),
     ("Galle", 6.0329, 80.2168),
     ("Ella", 6.8667, 81.0466),
-    ("Negombo", 7.2083, 79.8358),
+    ("Negombo", 7.2083, 79.8500),  # Inland of the coastline uncertainty band.
     ("Sigiriya", 7.9570, 80.7603),
     ("Haputale", 6.7667, 80.9597),
     ("Dehiwala", 6.8519, 79.8653),
@@ -297,7 +297,6 @@ class GeneratedFoursquareChatInvariantTests(
                 )
 
                 data["traveller_type"] = TravellerType.COUPLE
-                data["traveller_count"] = 2
                 data["travel_modes"] = ["driving"]
 
                 if case_number % 2 == 0:
@@ -372,10 +371,13 @@ class GeneratedFoursquareChatInvariantTests(
                         ],
                     }
                     expected[target_key] = replacement_count
-                    correction_message = (
-                        f"okay but make {target_locality} "
-                        f"{replacement_count}"
-                    )
+                    kind_noun = {TravelRequestKind.ATTRACTION: "attractions", TravelRequestKind.RESTAURANT: "restaurants",
+                                 TravelRequestKind.HOTEL: "hotels"}[target_kind]
+                    # The locality alone identifies a target only when it has one group.
+                    target = (f"{kind_noun} in {target_locality}"
+                              if sum(locality == target_locality for _, locality in expected) > 1
+                              else target_locality)
+                    correction_message = f"okay but make {target} {replacement_count}"
 
                 correction = ConversationInterpretation.model_validate(
                     {
@@ -400,6 +402,7 @@ class GeneratedFoursquareChatInvariantTests(
                     _group_key(group): group.requested_count
                     for group in corrected.request_groups
                 }
+                self.assertEqual(len(corrected.request_groups), len(expected), msg=correction_message)
                 self.assertEqual(actual, expected)
 
                 summary = corrected.confirmation_summary

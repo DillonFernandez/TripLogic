@@ -31,6 +31,7 @@ from app.recommendation_models import (
 )
 from app.weather import get_weather_forecast
 from app.conversation_router import router as conversation_router
+from app.traveller_preference_store import router as traveller_preference_router
 
 settings = get_settings()
 
@@ -41,6 +42,7 @@ app = FastAPI(
 )
 
 app.include_router(conversation_router)
+app.include_router(traveller_preference_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -93,7 +95,7 @@ class RouteMatrixRequest(BaseModel):
         alias="travelMode",
         min_length=1,
         max_length=30,
-        description=("Driving, walking, or cycling."),
+        description="Driving, walking, cycling, or wheelchair.",
     )
 
     model_config = ConfigDict(

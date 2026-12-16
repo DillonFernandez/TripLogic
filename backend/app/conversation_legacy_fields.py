@@ -1,0 +1,44 @@
+"""Read compatibility for saved chats from before the final scope revision."""
+
+import re
+
+from app.conversation_party import composition_without_quantities
+
+REMOVED_COUNT_KEYS = {"travellerCount", "traveller_count"}
+_COUNT_NOTICES = (
+    "The traveller count ", "Hotel recommendations support ", "The stated total ",
+    "The supplied ages outnumber ", "The supplied ages exceed the supported group size.",
+)
+
+
+def normalize_legacy_party(data: dict) -> dict:
+    cleaned = {key: value for key, value in data.items() if key not in REMOVED_COUNT_KEYS}
+    for key in ("missingFields", "missing_fields", "uncertainties"):
+        if isinstance(cleaned.get(key), list):
+            cleaned[key] = [value for value in cleaned[key] if not (
+                isinstance(value, str) and (value in REMOVED_COUNT_KEYS or value.startswith(_COUNT_NOTICES))
+            )]
+    for key in ("travelPartyDescription", "travel_party_description"):
+        if isinstance(cleaned.get(key), str):
+            cleaned[key] = composition_without_quantities(cleaned[key])
+    for key in ("confirmationSummary", "confirmation_summary"):
+        if isinstance(cleaned.get(key), str):
+            cleaned[key] = normalize_legacy_summary(cleaned[key])
+    return cleaned
+
+
+def normalize_legacy_summary(text: str) -> str:
+    def party_line(match):
+        value = re.sub(r"^\d+ travellers?(?:,\s*|$)", "", match[1])
+        composition = composition_without_quantities(value)
+        return f"• Travellers: {composition}\n" if composition else ""
+
+    return re.sub(r"^• Travellers: ([^\n]+)\n?", party_line, text, flags=re.M).rstrip()
+
+
+def strip_retired_card_data(value):
+    if isinstance(value, list):
+        return [strip_retired_card_data(item) for item in value]
+    if isinstance(value, dict):
+        return {key: strip_retired_card_data(item) for key, item in value.items() if key != "licensedPhoto"}
+    return value

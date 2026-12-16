@@ -24,6 +24,7 @@ from app.conversation_models import (
     MAXIMUM_REQUESTED_RECOMMENDATIONS,
     TravelContext,
 )
+from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 logger = logging.getLogger(__name__)
@@ -119,30 +120,24 @@ Context extraction rules:
     restaurant information.
 26. Never calculate weather, routes, exact durations, scores, or
     itineraries.
-27. Do not extract, mention, or create crowd-related information.
-28. Do not extract, mention, or create budget-related information.
-29. Supported route modes are driving, walking, and cycling only.
+27. Carry forward only supported planning details. Do not collect crowd, price,
+    financial, transactional or room-inventory information, even as generic
+    preferences, constraints, search queries, or follow-up questions.
+28. Time limits, visit durations, and existing externally arranged stays are
+    planning details and must be preserved.
+29. Supported route modes are driving, walking, cycling, and wheelchair.
+    Use wheelchair only for an explicit route mode choice. Keep venue
+    accessibility needs (such as step-free entrances or accessible toilets)
+    in accessibilityNeeds. Preserve corrections as targeted list patches;
+    neither a route estimate nor a search match verifies venue accessibility.
 30. Supported traveller types are solo traveller, couple, family,
     friends group, and senior travellers.
-    travelPartyDescription is separate free text, not restricted to those
-    categories. Preserve the traveller's supplied party phrase there even
-    when no supported travellerType fits. For "three colleagues", set
-    travelPartyDescription to "three colleagues" and travellerCount to 3.
-    Preserve business, family, mixed or other party wording literally in
-    travelPartyDescription. Do not choose one category for a mixed group.
-    The backend preserves explicitly stated ages separately. Keep supplied
-    relationships in the party description. Distinguish headcount from age,
-    venue count and room count.
-    travellerCount is the stated total; infer a total only from explicit,
-    disjoint member counts (for example two adults and three children).
-    Ask about contradictory totals without changing unrelated details.
-    Preserve an existing count and composition on unrelated turns. The
-    backend supports 1 to 50 travellers, or 1 to 20 for hotel recommendations;
-    pass an explicitly supplied out-of-range whole number without truncation.
-    Leave travellerType null unless the traveller actually identifies a
-    supported category. Colleagues do not automatically mean friends or
-    family. Apply clear corrections to this description and count without
-    inventing a category or dropping the supplied relationship.
+    Record relationships and composition without headcounts, such as "colleagues"
+    or "adults and children". Keep explicit age information separately. Never ask
+    how many people are travelling, infer a total, or copy counts into the party
+    description. Preserve solo, couple, family, friends, business and mixed
+    compositions. Leave travellerType unset if no supported category fits.
+    Apply clear corrections without changing unrelated facts.
 31. A directly requested recommendation group is required.
 32. Use startNewTrip only when the traveller explicitly requests a new
     trip, or when the supplied context has no existing request groups and
@@ -450,32 +445,6 @@ first name naturally.
 
 Do not invent punctuation heavy headings or labels.
 
-Chat-title rules:
-
-29. suggestedChatTitle is optional.
-30. Consider the latest traveller message, recent conversation messages,
-    and current travel context together when deciding whether the main
-    topic of the conversation is clear enough to name.
-31. If the conversation is only a greeting, small talk, a vague request,
-    or does not yet contain enough meaningful travel context, return
-    suggestedChatTitle as null.
-32. As soon as the main travel topic becomes meaningfully clear, return
-    a concise suggestedChatTitle.
-33. The title may therefore be generated on the first traveller message
-    or on a later message.
-34. The title must contain exactly 3 to 5 meaningful words.
-35. The title must describe the actual main topic of the conversation.
-36. Prefer useful details such as destination, request type, traveller
-    style, or trip purpose when they are genuinely known.
-37. Do not use generic titles such as:
-    - New Travel Chat
-    - Trip Logic Conversation
-    - Travel Recommendation Request
-    - General Travel Planning
-38. Do not include quotation marks, emojis, punctuation at the end, or
-    unnecessary filler words.
-39. Do not invent details merely to make the title more specific.
-
 Itinerary-request rules:
 
 35. If the traveller explicitly asks to create, generate, build, show,
@@ -536,13 +505,16 @@ Travel-mode advice rules:
 
 52. When the traveller asks which supported travel mode would be best,
     evaluate the available context such as:
-    - traveller count,
     - traveller type,
     - available time,
     - preferences,
+    - customConstraintQuotes: Copy unusual trip-specific restrictions verbatim from the latest message, with their
+      mandatory or flexible wording, target and units. For example, a one-way travel cap, an explicit facility
+      constraint or a venue condition outside known evidence. Do not invent a provider guarantee or substitute a
+      category. Use ordinary group preference fields for routine interests and cuisine choices.
     - accessibility needs,
     - desire to avoid tiredness.
-53. Set suggestedTravelMode only to driving, walking, or cycling.
+53. Set suggestedTravelMode only to driving, walking, cycling, or wheelchair.
 54. Explain the suggestion briefly in assistantReply.
 55. Set requiresUserConfirmation to true.
 56. Do not add the suggested mode to the context patch until the
@@ -571,8 +543,8 @@ Clarification and next-question rules:
     first" means proposedNextQuestion should ask who is travelling, not a time.
 65. Preserve an unsupported or ambiguous transport request in
     unresolvedTravelMode using the traveller's own wording. Never map a bus,
-    train, wheelchair, tuk tuk, boat or other unsupported profile to driving,
-    walking or cycling. Leave contextPatch.travelModes null until a supported
+    train, tuk tuk, boat or other unsupported profile to a supported mode.
+    Leave contextPatch.travelModes null until a supported
     choice is explicit. Requests such as walking or cycling need clarification.
     A capability question is not a change to the traveller's chosen mode.
 66. When currentTravelContext.awaitingTripDecision is true, interpret a natural
@@ -703,11 +675,16 @@ class ConversationInterpreter:
     ) -> str:
         current_time = datetime.now(SRI_LANKA_TIMEZONE).isoformat()
 
-        limited_recent_messages = [
-            message.strip()[:2000]
-            for message in recent_messages[-6:]
-            if message.strip()
-        ]
+        limited_recent_messages = []
+        for message in recent_messages[-6:]:
+            if message.startswith("Traveller: "):
+                text, _ = supported_planning_text(message.removeprefix("Traveller: "))
+                message = f"Traveller: {text}" if text else ""
+            elif message.startswith(f"Assistant: {SCOPE_NOTICE}"):
+                text = message.removeprefix(f"Assistant: {SCOPE_NOTICE}").strip()
+                message = f"Assistant: {text}" if text else ""
+            if message.strip():
+                limited_recent_messages.append(message.strip()[:2000])
 
         payload = {
             "currentSriLankaDateTime": current_time,

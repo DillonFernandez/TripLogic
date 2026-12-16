@@ -1,0 +1,161 @@
+"""Offer alternatives using evidence from the current confirmed result pool."""
+
+from dataclasses import dataclass
+from math import asin, cos, isfinite, radians, sin, sqrt
+import re
+
+from app.conversation_recommendation_pages import PAGE_SIZE, constraint_ranking_key, context_key
+from app.conversation_selections import SelectionClarification, _available_results, _reference
+from app.sri_lanka_boundary import is_supported_coordinate
+
+_ALTERNATIVE = re.compile(
+    r"^(?:please )?(?:(?:show|suggest|find|give)(?: me)? )?"
+    r"(?:(?:more |practical |more practical |suitable )?alternatives?)"
+    r"(?: (?:to|for) (.+))?$", re.I,
+)
+_NEARBY = re.compile(
+    r"^(?:please )?(?:add|find|show(?: me)?|suggest) (?:another|one more) "
+    r"(?:(quiet|peaceful) )?place nearby(?: (?:to|near) (.+))?$", re.I,
+)
+NEARBY_DISTANCE_KM = 2
+SAME_VENUE_DISTANCE_KM = 0.1
+REFERENCE_QUESTION = "Which displayed place should I use as the reference? Please give its exact name."
+
+
+@dataclass(frozen=True)
+class AlternativeRequest:
+    target: str | None
+    nearby: bool = False
+    quiet: bool = False
+
+
+def alternative_request(text: str, recent_messages: tuple[str, ...] = ()) -> AlternativeRequest | None:
+    text = text.strip().rstrip(".!")
+    if match := _NEARBY.fullmatch(text):
+        return AlternativeRequest(match[2], nearby=True, quiet=bool(match[1]))
+    if match := _ALTERNATIVE.fullmatch(text):
+        return AlternativeRequest(match[1])
+    if len(recent_messages) >= 2 and recent_messages[-1] == f"Assistant: {REFERENCE_QUESTION}":
+        previous = recent_messages[-2].removeprefix("Traveller: ")
+        pending = alternative_request(previous)
+        reference = re.sub(r"^(?:near|for|to)\s+", "", text, flags=re.I)
+        if pending and pending.target is None and re.fullmatch(r"[\w .’'-]{2,120}", reference):
+            return AlternativeRequest(reference, nearby=pending.nearby, quiet=pending.quiet)
+    return None
+
+
+def _duration(place: dict, mode: str | None) -> float | None:
+    route = place.get("route") or {}
+    seconds = route.get("durationSeconds")
+    if (mode and route.get("travelMode") == mode and route.get("available") is True
+            and route.get("directedEstimateSource") == "OpenRouteService"
+            and type(seconds) in (float, int) and isfinite(seconds) and seconds >= 0):
+        return seconds
+    return None
+
+
+def _nearby_km(a: dict, b: dict) -> float:
+    lat_a, lat_b = radians(a["latitude"]), radians(b["latitude"])
+    delta = radians(b["longitude"] - a["longitude"])
+    arc = sin((lat_b - lat_a) / 2) ** 2 + cos(lat_a) * cos(lat_b) * sin(delta / 2) ** 2
+    return 12742 * asin(sqrt(min(1, arc)))
+
+
+def _same_venue(a: dict, b: dict) -> bool:
+    # Nearby provider records with the same distinctive multi-word name
+    # should not be counted as separate suggestions.
+    normalized = [
+        set(re.findall(r"[\w]+", place["name"].casefold())) - {"the", "of", "at", "and"}
+        for place in (a, b)
+    ]
+    left, right = normalized
+    return min(len(left), len(right)) >= 2 and (left <= right or right <= left) and _nearby_km(a, b) <= SAME_VENUE_DISTANCE_KM
+
+
+def _can_offer(place: dict) -> bool:
+    return (is_supported_coordinate(place.get("latitude"), place.get("longitude"))
+            and not any(item.get("strength") == "required" and item.get("status") != "met"
+                        for item in place.get("constraintEvidence", []))
+            and not any(item["status"] == "conflict" for item in place.get("suitabilityWarnings", []))
+            and (place.get("route") or {}).get("timeFeasible") is not False
+            and (place.get("weatherSuitability") or {}).get("status") != "unsuitable"
+            and (place.get("venueAccessibility") or {}).get("status") != "unsuitable")
+
+
+def _access_improvements(previous: dict, candidate: dict) -> list[str]:
+    before = (previous.get("venueAccessibility") or {}).get("attributes", [])
+    barriers = {item["attribute"] for item in before if item.get("status") in {"limited", "unsuitable"}}
+    return [item["label"] for item in (candidate.get("venueAccessibility") or {}).get("attributes", [])
+            if item.get("status") == "supported" and item["attribute"] in barriers
+            and any(source.get("date") for source in item.get("sources", []))]
+
+
+def offer_alternatives(request, context, state, groups, *, anchor_identity=None):
+    if state.get("alternativeEvidenceKey") != context_key(context):
+        return "The saved comparisons use earlier trip details. Please request fresh recommendations for the confirmed trip.", [], None
+    if state.get("constraintRankingKey") != constraint_ranking_key(context):
+        return "The saved results were ranked for earlier constraints. Please confirm fresh recommendations first.", [], None
+    results = _available_results(state, groups)
+    selected = {(group.id, identity) for group in context.request_groups for identity in group.selected_place_ids}
+    if anchor_identity is not None:
+        anchors = [result for result in results if (result.group_id, result.identity) == anchor_identity]
+        if len(anchors) != 1:
+            return "", [], None
+        [anchor] = anchors
+    elif request.target:
+        try:
+            [anchor] = _reference(request.target, results, context, require_latest=bool(state.get("hasPreviousResults")))
+        except (SelectionClarification, ValueError):
+            return "Which current displayed place should I compare against? Please give its exact name.", [], None
+    else:
+        anchors = [result for result in results if (result.group_id, result.identity) in selected]
+        if len(anchors) != 1:
+            return REFERENCE_QUESTION, [], None
+        [anchor] = anchors
+    if not is_supported_coordinate(anchor.place.get("latitude"), anchor.place.get("longitude")):
+        return "I could not verify the reference location. Which verified displayed place should I use?", [], None
+    mode = context.travel_modes[0] if context.travel_modes else None
+    reference_seconds = _duration(anchor.place, mode)
+    previously_rejected = set(state.get("rejectedResults", {}).get(anchor.group_id, []))
+    choices = []
+    for result in results:
+        if (result.group_id != anchor.group_id or result.identity == anchor.identity
+                or result.identity in previously_rejected or (result.group_id, result.identity) in selected
+                or not _can_offer(result.place) or _same_venue(result.place, anchor.place)):
+            continue
+        seconds = _duration(result.place, mode)
+        if request.nearby:
+            distance = _nearby_km(anchor.place, result.place)
+            if distance <= NEARBY_DISTANCE_KM:
+                choices.append((distance, f"{distance:.2f} km straight-line from {anchor.name}", result))
+        else:
+            reasons = []
+            if seconds is not None and reference_seconds is not None and seconds < reference_seconds:
+                reasons.append(
+                    f"Estimated travel {seconds / 60:.1f} min versus {reference_seconds / 60:.1f} min "
+                    f"for {anchor.name}, using the same start, end and travel mode"
+                )
+            access = _access_improvements(anchor.place, result.place)
+            if access:
+                reasons.append(f"Dated venue evidence supports {', '.join(access)}")
+            if reasons:
+                choices.append((seconds if seconds is not None else float("inf"), "; ".join(reasons), result))
+    quiet = " Quietness is unverified. Is proximity enough, or should I look for a different measurable preference?" if request.quiet else ""
+    if not choices:
+        return f"I found no saved options with enough evidence for that comparison. Your choices are unchanged.{quiet}", [], None
+    choices.sort(key=lambda item: (item[0], item[2].identity))
+    comparison = []
+    for choice in choices:
+        if any(_same_venue(choice[2].place, previous[2].place) for previous in comparison):
+            continue
+        comparison.append(choice)
+        if len(comparison) == (1 if request.nearby else PAGE_SIZE):
+            break
+    reasons = " ".join(f"{result.name}: {reason}." for _, reason, result in comparison)
+    source = next(group for group in groups if group["requestGroupId"] == anchor.group_id)
+    page = {**source, "result": {**source["result"], "count": len(comparison),
+            "topRecommendations": [result.place for _, _, result in comparison], "moreRecommendations": []}}
+    shown = state.get("alternativeDisplays", {})
+    identities = list(dict.fromkeys([*shown.get(anchor.group_id, []), *(result.identity for _, _, result in comparison)]))
+    updated = {**state, "alternativeDisplays": {**shown, anchor.group_id: identities}}
+    return f"{reasons} Your choices are unchanged.{quiet}", [page], updated

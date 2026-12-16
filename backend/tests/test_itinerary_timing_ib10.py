@@ -2,19 +2,23 @@
 import unittest
 import json
 from datetime import datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 import httpx
 
 from app import conversation_itinerary_builder as builder, recommendation_engine as engine
+from app import conversation_router as router
 from app import openrouteservice as ors
 from app.conversation_confirmation_builder import build_confirmation_summary
 from app.conversation_context_requirements import refresh_missing_fields
+from app.conversation_extraction_models import ConversationInterpretation
 from app.conversation_itinerary_timing import overall_allowance_seconds, visit_duration
 from app.conversation_models import TravelContext, TravelContextStage
 from app.conversation_recommendation_adapter import build_recommendation_tasks
+from app.conversation_recommendation_pages import new_state, ranked_groups
+from app.conversation_selections import apply_selections
 import test_recommendation_pages_ib08 as fixture
 
 END = {**fixture.KANDY, "displayName": "Peradeniya", "latitude": 7.263, "longitude": 80.597}
@@ -28,7 +32,7 @@ def context(end_time="09:00:00", *, confirmed=True):
     return refresh_missing_fields(TravelContext(
         startingLocation=fixture.KANDY, requestGroups=[group], requiresCompleteItinerary=True,
         tripStartDate=day, tripEndDate=day, dailyStartTime="08:00:00", dailyEndTime=end_time,
-        travelModes=["driving"], travellerCount=1, travelPartyDescription="solo traveller",
+        travelModes=["driving"], travelPartyDescription="solo traveller",
         fixedPlaces=[{"id": "finish", "name": "Peradeniya", "role": "endPoint", "location": END, "confirmed": True}],
     )).model_copy(update={"is_confirmed": confirmed})
 
@@ -42,6 +46,21 @@ def groups():
 
 MATRIX = {"durationsSeconds": [[0, 300, 500], [13000, 0, 600], [0, 900, 0]],
           "distancesMeters": [[0, 1000, 3000], [2000, 0, 2300], [3000, 2500, 0]]}
+
+
+async def build_selected(ctx, discovery):
+    cards = ranked_groups(discovery)
+    ctx, _, page = apply_selections("Select the first temple.", ctx, new_state(ctx, "cards", cards), cards)
+    return await builder.build_conversation_itinerary(
+        context=ctx, recommendation_groups=discovery, selected_results=page["selectedResults"],
+    )
+
+
+def enable_itinerary_turns():
+    router.get_conversation_interpreter.side_effect = None
+    router.get_conversation_interpreter.return_value = Mock(
+        interpret=AsyncMock(return_value=ConversationInterpretation(action="requestItinerary")),
+    )
 
 
 class TimingTests(unittest.IsolatedAsyncioTestCase):
@@ -77,30 +96,31 @@ class TimingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exact_fit_asymmetric_endpoint_buffers_and_elapsed_time(self):
         with patch.object(builder, "get_route_matrix", new=AsyncMock(return_value=MATRIX)) as matrix:
-            text, data = await builder.build_conversation_itinerary(context=context(), recommendation_groups=groups())
+            text, data = await build_selected(context(), groups())
         self.assertEqual(matrix.call_args.kwargs["locations"], [(7.2906, 80.6337), VISIT, (7.263, 80.597)])
         self.assertEqual((data["travelSeconds"], data["visitSeconds"], data["reservedBufferSeconds"]), (900, 1800, 900))
         self.assertEqual((data["totalDurationSeconds"], data["unusedTimeSeconds"]), (3600, 0))
         self.assertEqual(data["arrivalTime"][-8:], "09:00:00")
         self.assertEqual(data["stops"][0]["visitStart"][-8:], "08:15:00")
         self.assertIn("09:00 Finish at Peradeniya", text)
-        self.assertIn("60 min (15 min travel, 30 min visits, 15 min reserved buffers)", text)
+        self.assertIn("60 min (15 min travel, 30 min visits, 15 min extra time for delays)", text)
 
     async def test_over_limit_and_missing_endpoint_leg_are_different(self):
         with patch.object(builder, "get_route_matrix", new=AsyncMock(return_value=MATRIX)):
-            with self.assertRaisesRegex(builder.ConversationItineraryBuilderError, "No visit fits"):
-                await builder.build_conversation_itinerary(context=context("08:59:59"), recommendation_groups=groups())
+            with self.assertRaises(builder.SelectedRouteOverrun) as error:
+                await build_selected(context("08:59:59"), groups())
+            self.assertEqual(error.exception.additional_seconds, 1)
         broken = {**MATRIX, "durationsSeconds": [[0, 300, 500], [120, 0, None], [300, 100, 0]]}
         with patch.object(builder, "get_route_matrix", new=AsyncMock(return_value=broken)):
             with self.assertRaisesRegex(builder.ConversationItineraryBuilderError, "unavailable"):
-                await builder.build_conversation_itinerary(context=context(), recommendation_groups=groups())
+                await build_selected(context(), groups())
 
     async def test_estimate_adjusts_to_time_after_long_leg_allowance(self):
         ctx = context("09:42:00")
         ctx.request_groups[0].preferences = ["temples"]
         long_leg = {**MATRIX, "durationsSeconds": [[0, 1800, 500], [13000, 0, 600], [0, 900, 0]]}
         with patch.object(builder, "get_route_matrix", new=AsyncMock(return_value=long_leg)):
-            _, data = await builder.build_conversation_itinerary(context=ctx, recommendation_groups=groups())
+            _, data = await build_selected(ctx, groups())
         self.assertEqual(data["reservedBufferSeconds"], 1200)
         self.assertEqual(data["stops"][0]["visitSeconds"], 42 * 60)
 
@@ -137,9 +157,9 @@ class TimingTests(unittest.IsolatedAsyncioTestCase):
             {"latitude": lat, "longitude": lon} for lat, lon in [(7.2906, 80.6337), VISIT, (7.263, 80.597)]
         ]}
         with patch.object(builder, "get_route_matrix", new=AsyncMock()) as matrix:
-            _, data = await builder.build_conversation_itinerary(context=context(), recommendation_groups=saved)
+            _, data = await build_selected(context(), saved)
         matrix.assert_not_awaited()
-        self.assertEqual(data["finalLeg"], {"travelSeconds": 600, "bufferSeconds": 300})
+        self.assertEqual(data["finalLeg"], {"travelSeconds": 600, "bufferSeconds": 300, "distanceMeters": 2300})
 
 
 class WorkflowTest(unittest.IsolatedAsyncioTestCase):
@@ -148,19 +168,25 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
     save = fixture.WorkflowTests.save
     turn = fixture.WorkflowTests.turn
 
-    async def test_confirmed_route_returns_inline_itinerary_and_cards(self):
+    async def test_confirmed_discovery_cards_then_selection_and_inline_itinerary(self):
         self.context = context(confirmed=False)
         self.context = self.context.model_copy(update={
             "stage": TravelContextStage.AWAITING_CONFIRMATION,
             "confirmation_summary": build_confirmation_summary(self.context),
         })
+        self.history.append(f"Assistant: {self.context.confirmation_summary}")
         self.dispatch.return_value = groups()
-        with patch.object(builder, "get_route_matrix", new=AsyncMock(return_value=MATRIX)):
-            reply = await self.turn("yes")
+        enable_itinerary_turns()
+        with patch.object(builder, "get_route_matrix", new=AsyncMock(return_value=MATRIX)) as provider:
+            discovery = await self.turn("yes")
+            self.assertIsNone(discovery["data"]["itinerary"])
+            provider.assert_not_awaited()
+            await self.turn("Select the first temple.")
+            reply = await self.turn("Build the itinerary.")
         self.assertEqual(reply["type"], "itinerary")
         self.assertIn("Finish at Peradeniya", reply["text"])
         self.assertEqual(reply["data"]["itinerary"]["totalDurationSeconds"], 3600)
-        self.assertEqual(len(reply["data"]["recommendationGroups"]), 1)
+        self.assertEqual(len(discovery["data"]["recommendationGroups"]), 1)
 
     async def test_over_limit_keeps_cards_with_explicit_notice(self):
         self.context = context("08:59:59", confirmed=False)
@@ -168,10 +194,14 @@ class WorkflowTest(unittest.IsolatedAsyncioTestCase):
             "stage": TravelContextStage.AWAITING_CONFIRMATION,
             "confirmation_summary": build_confirmation_summary(self.context),
         })
+        self.history.append(f"Assistant: {self.context.confirmation_summary}")
         self.dispatch.return_value = groups()
+        enable_itinerary_turns()
         with patch.object(builder, "get_route_matrix", new=AsyncMock(return_value=MATRIX)):
-            reply = await self.turn("yes")
-        self.assertEqual(reply["type"], "text")
-        self.assertIn("No visit fits", reply["text"])
-        self.assertTrue(reply["data"]["showRecommendationNotice"])
-        self.assertEqual(len(reply["data"]["recommendationGroups"]), 1)
+            discovery = await self.turn("yes")
+            await self.turn("Select the first temple.")
+            reply = await self.turn("Build the itinerary.")
+        self.assertEqual(reply["type"], "warning")
+        self.assertIn("1 sec more", reply["text"])
+        self.assertIsNone(reply["data"]["itinerary"])
+        self.assertEqual(len(discovery["data"]["recommendationGroups"]), 1)

@@ -23,7 +23,6 @@ from app import foursquare, recommendation_engine  # noqa: E402
 from app.conversation_context_requirements import (  # noqa: E402
     MISSING_FINAL_ENDING_LOCATION,
     MISSING_STARTING_LOCATION,
-    MISSING_TRAVELLER_COUNT,
     MISSING_TRIP_END_DATE,
     MISSING_TRIP_START_DATE,
     compute_missing_fields,
@@ -81,7 +80,6 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
         origin: TravelLocation | None = None,
         trip_start_date: object = None,
         trip_end_date: object = None,
-        traveller_count: int | None = None,
         fixed_places: list[FixedTravelPlace] | None = None,
         confirmed: bool = True,
         complete_itinerary: bool = False,
@@ -97,7 +95,6 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
             tripStartDate=trip_start_date,
             tripEndDate=trip_end_date,
             travellerType=TravellerType.COUPLE,
-            travellerCount=traveller_count,
             travelModes=["driving"],
             requestGroups=[
                 TravelRequestGroup(
@@ -164,12 +161,10 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(MISSING_STARTING_LOCATION, missing_fields)
         self.assertNotIn(MISSING_TRIP_START_DATE, missing_fields)
         self.assertNotIn(MISSING_TRIP_END_DATE, missing_fields)
-        self.assertNotIn(MISSING_TRAVELLER_COUNT, missing_fields)
         self.assertTrue(context.is_ready_for_confirmation)
         self.assertEqual(task.request.location.display_name, "Kandy")
         self.assertIsNone(task.request.check_in_date)
         self.assertIsNone(task.request.check_out_date)
-        self.assertIsNone(task.request.travellers)
 
     def test_simple_hotel_phrasings_build_one_canonical_provider_filter(self) -> None:
         cases = (
@@ -205,23 +200,20 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(task.request.provider_filters[0].query, "hotel")
 
-    def test_request_accepts_missing_dates_and_travellers(self) -> None:
+    def test_request_accepts_missing_stay_dates(self) -> None:
         request = self._direct_request()
 
         self.assertIsNone(request.check_in_date)
         self.assertIsNone(request.check_out_date)
-        self.assertIsNone(request.travellers)
         self.assertIsNone(request.stay_duration_days)
 
     def test_partial_optional_stay_metadata_does_not_block_discovery(self) -> None:
         tomorrow = datetime.now(SRI_LANKA_TIMEZONE).date() + timedelta(days=1)
 
         check_in_only = self._direct_request(checkInDate=tomorrow)
-        travellers_only = self._direct_request(travellers=2)
 
         self.assertEqual(check_in_only.check_in_date, tomorrow)
         self.assertIsNone(check_in_only.check_out_date)
-        self.assertEqual(travellers_only.travellers, 2)
 
     def test_same_day_metadata_is_valid_for_place_discovery(self) -> None:
         tomorrow = datetime.now(SRI_LANKA_TIMEZONE).date() + timedelta(days=1)
@@ -334,14 +326,12 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
                 search_location=self._location("Ella", 6.8756, 81.0463),
                 trip_start_date=tomorrow,
                 trip_end_date=checkout,
-                traveller_count=2,
             )
         )[0]
 
         self.assertEqual(task.request.check_in_date, tomorrow)
         self.assertEqual(task.request.check_out_date, checkout)
         self.assertEqual(task.request.stay_duration_days, 2)
-        self.assertEqual(task.request.travellers, 2)
         self.assertEqual(
             task.request.provider_filters[0].category_ids,
             (HOTEL_CATEGORY_ID,),
@@ -440,7 +430,7 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
             (6.93548, 79.84868),
         )
 
-    def test_complete_itinerary_still_requires_route_dates_and_guest_count(
+    def test_complete_itinerary_still_requires_route_dates(
         self,
     ) -> None:
         context = self._context(
@@ -455,7 +445,6 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(MISSING_FINAL_ENDING_LOCATION, missing_fields)
         self.assertIn(MISSING_TRIP_START_DATE, missing_fields)
         self.assertIn(MISSING_TRIP_END_DATE, missing_fields)
-        self.assertIn(MISSING_TRAVELLER_COUNT, missing_fields)
         self.assertFalse(context.is_ready_for_confirmation)
 
     def test_step_nine_through_eleven_contracts_remain_unchanged(self) -> None:

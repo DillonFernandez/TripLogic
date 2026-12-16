@@ -62,7 +62,7 @@ LOCALITIES: tuple[tuple[str, float, float], ...] = (
     ("Ella", 6.8667, 81.0466),
     ("Sigiriya", 7.9570, 80.7603),
     ("Nuwara Eliya", 6.9497, 80.7891),
-    ("Negombo", 7.2083, 79.8358),
+    ("Negombo", 7.2083, 79.8500),  # Inland of the coastline uncertainty band.
     ("Haputale", 6.7667, 80.9597),
     ("Dehiwala", 6.8519, 79.8653),
     ("Jaffna", 9.6615, 80.0255),
@@ -237,7 +237,6 @@ class FoursquareChatStateMachineAcceptanceTests(
                         dailyStartTime="07:00:00",
                         dailyEndTime="21:00:00",
                         travellerType=TravellerType.COUPLE,
-                        travellerCount=2,
                         travelModes=["driving"],
                         requestGroups=groups,
                         fixedPlaces=(
@@ -331,10 +330,10 @@ class FoursquareChatStateMachineAcceptanceTests(
                                 ],
                             }
                         )
-                        message = (
-                            f"{correction_prefix} make {target_key[1]} "
-                            f"count {replacement_count}"
-                        )
+                        target_name = (f"{QUERY_BY_KIND[target.kind]} in {target_key[1]}"
+                                       if sum(locality == target_key[1] for _, locality in before) > 1
+                                       else target_key[1])
+                        message = f"{correction_prefix} make {target_name} count {replacement_count}"
                         changed_key = target_key
                         expected_operation = "count"
                     elif operation == 3:

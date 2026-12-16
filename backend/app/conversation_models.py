@@ -9,14 +9,18 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     StringConstraints,
     field_validator,
     model_validator,
     model_serializer,
 )
 from pydantic.alias_generators import to_camel
+from app.conversation_scope import obsolete_scope_key, supported_planning_text, supported_preferences
 from app.sri_lanka_boundary import is_supported_coordinate
-from app.traveller_limits import MAXIMUM_TRIP_TRAVELLERS
+from app.conversation_party import MAXIMUM_RECORDED_AGES
+from app.conversation_legacy_fields import normalize_legacy_party, strip_retired_card_data
+from app.trip_constraints import TripConstraint
 
 Identifier = Annotated[
     str,
@@ -128,7 +132,9 @@ class ConversationMessageType(str, Enum):
 class ConversationNextAction(str, Enum):
     ASK_QUESTION = "askQuestion"
     REQUEST_CONFIRMATION = "requestConfirmation"
+    REQUEST_PREFERENCE_REUSE = "requestPreferenceReuse"
     REQUEST_PLACE_SELECTION = "requestPlaceSelection"
+    REQUEST_ITINERARY = "requestItinerary"
     RESOLVE_ROUTE_WARNING = "resolveRouteWarning"
     ASK_MODIFY_OR_NEW_TRIP = "askModifyOrNewTrip"
     NONE = "none"
@@ -147,6 +153,7 @@ class ConversationDeviceLocation(CamelModel):
 
 
 class ConversationTurnRequest(CamelModel):
+    _execution_token: str | None = PrivateAttr(default=None)
     request_id: Identifier
     operation: ConversationTurnOperation
     chat_id: Identifier
@@ -196,6 +203,8 @@ class TravelLocation(CamelModel):
     )
 
     provider_place_id: Identifier | None = None
+    provider_venue_name: ShortText | None = None
+    provider_venue_categories: list[ShortText] = Field(default_factory=list, max_length=30)
     country_code: (
         Annotated[
             str,
@@ -239,8 +248,9 @@ class TravelLocation(CamelModel):
         result = handler(self)
         # Historical recommendation digests include serialized location facts.
         # A location without a GPS capture must keep its previous shape.
-        for key in ("gps_accuracy_metres", "gps_captured_at", "gps_approximate"):
-            if getattr(self, key) is None:
+        for key in ("gps_accuracy_metres", "gps_captured_at", "gps_approximate",
+                    "provider_venue_name", "provider_venue_categories"):
+            if getattr(self, key) is None or (key == "provider_venue_categories" and not self.provider_venue_categories):
                 result.pop(key, None)
                 result.pop(to_camel(key), None)
         return result
@@ -275,6 +285,27 @@ class TravelLocation(CamelModel):
 
 
 class TravelRequestGroup(CamelModel):
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_planning_constraints(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        cleaned = {key: value for key, value in data.items() if not obsolete_scope_key(key)}
+        query = cleaned.get("query")
+        if isinstance(query, str):
+            supported, excluded = supported_planning_text(query)
+            if excluded:
+                # Keep the group and its selections even if the old query
+                # only expressed a removed constraint.
+                defaults = {"attraction": "attractions", "restaurant": "restaurants", "hotel": "hotels"}
+                cleaned["query"] = supported or defaults.get(cleaned.get("kind"), query)
+        for field in ("preferences", "cuisine_preferences", "dietary_requirements", "food_avoidances", "meal_intents"):
+            for key in {field, to_camel(field)}:
+                values = cleaned.get(key)
+                if isinstance(values, list) and all(isinstance(value, str) for value in values):
+                    cleaned[key] = supported_preferences(values)
+        return cleaned
+
     id: Identifier
     kind: TravelRequestKind
 
@@ -374,41 +405,42 @@ class FixedTravelPlace(CamelModel):
 
 
 class TravelContext(CamelModel):
+    @model_serializer(mode="wrap")
+    def serialize_context(self, handler):
+        result = handler(self)
+        if not self.custom_constraints:
+            result.pop("custom_constraints", None)
+            result.pop("customConstraints", None)
+        if self.use_usual_preferences is None:
+            result.pop("use_usual_preferences", None)
+            result.pop("useUsualPreferences", None)
+        return result
+
     @model_validator(mode="before")
     @classmethod
-    def ignore_obsolete_room_count(
-        cls,
-        data: Any,
-    ) -> Any:
-        """Ignore the removed room-count field in historical stored contexts."""
-
+    def normalize_planning_scope(cls, data: Any) -> Any:
+        """Ignore obsolete constraints without rewriting historical documents."""
         if not isinstance(data, dict):
             return data
 
-        cleaned_data = dict(data)
-        cleaned_data.pop("roomCount", None)
-        cleaned_data.pop("room_count", None)
-
-        for missing_fields_key in ("missingFields", "missing_fields"):
-            raw_missing_fields = cleaned_data.get(missing_fields_key)
-
-            if not isinstance(raw_missing_fields, list):
-                continue
-
-            cleaned_data[missing_fields_key] = [
-                value
-                for value in raw_missing_fields
-                if not (
-                    isinstance(value, str)
-                    and value.casefold()
-                    .replace("_", "")
-                    .replace("-", "")
-                    .replace(" ", "")
-                    == "roomcount"
-                )
-            ]
-
-        return cleaned_data
+        cleaned = {key: value for key, value in data.items() if not obsolete_scope_key(key)}
+        for field in ("preferences", "accessibility_needs", "avoidances", "uncertainties", "missing_fields"):
+            for key in {field, to_camel(field)}:
+                values = cleaned.get(key)
+                if isinstance(values, list) and all(isinstance(value, str) for value in values):
+                    cleaned[key] = supported_preferences([value for value in values if not obsolete_scope_key(value)])
+        for key in ("requestGroups", "request_groups"):
+            if isinstance(cleaned.get(key), list):
+                cleaned[key] = [TravelRequestGroup.normalize_planning_constraints(group) for group in cleaned[key]]
+        summary = cleaned.get("confirmationSummary", cleaned.get("confirmation_summary"))
+        # An approval of an obsolete summary cannot authorize a new plan.
+        if cleaned != data or (isinstance(summary, str) and supported_planning_text(summary)[1]):
+            for field in ("is_confirmed", "confirmation_summary"):
+                cleaned.pop(to_camel(field), None)
+                cleaned.pop(field, None)
+            if cleaned.get("stage") in {TravelContextStage.AWAITING_CONFIRMATION, TravelContextStage.CONFIRMED}:
+                cleaned["stage"] = TravelContextStage.COLLECTING
+        return normalize_legacy_party(cleaned)
 
     schema_version: int = Field(
         default=1,
@@ -456,14 +488,8 @@ class TravelContext(CamelModel):
         | None
     ) = None
 
-    traveller_count: int | None = Field(
-        default=None,
-        ge=1,
-        le=MAXIMUM_TRIP_TRAVELLERS,
-    )
-
     traveller_ages: list[Annotated[int, Field(strict=True, ge=0)]] = Field(
-        default_factory=list, max_length=MAXIMUM_TRIP_TRAVELLERS,
+        default_factory=list, max_length=MAXIMUM_RECORDED_AGES,
     )
 
     travel_modes: list[ShortText] = Field(
@@ -473,6 +499,7 @@ class TravelContext(CamelModel):
 
     unresolved_travel_mode: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
     awaiting_trip_decision: bool = False
+    use_usual_preferences: bool | None = None
 
     request_groups: list[TravelRequestGroup] = Field(
         default_factory=list,
@@ -493,6 +520,7 @@ class TravelContext(CamelModel):
         default_factory=list,
         max_length=50,
     )
+    custom_constraints: list[TripConstraint] = Field(default_factory=list, max_length=20)
 
     fixed_places: list[FixedTravelPlace] = Field(
         default_factory=list,
@@ -630,6 +658,22 @@ class TravelContext(CamelModel):
         )
 
     @property
+    def is_multi_day(self) -> bool:
+        return (self.trip_start_date is not None and self.trip_end_date is not None
+                and self.trip_start_date < self.trip_end_date)
+
+    @property
+    def can_plan_overnight_base(self) -> bool:
+        return self.is_multi_day and bool(
+            self.verified_booked_base
+            or any(place.confirmed and place.location.is_route_ready
+                   and place.role in {FixedTravelPlaceRole.DAILY_BASE, FixedTravelPlaceRole.OVERNIGHT_STOP}
+                   for place in self.fixed_places)
+            or any(group.kind is TravelRequestKind.HOTEL for group in self.request_groups)
+                and self.has_route_ready_search_locations
+        )
+
+    @property
     def requires_trip_period(self) -> bool:
         """Whether the current request needs dated visit or itinerary planning."""
 
@@ -647,10 +691,10 @@ class TravelContext(CamelModel):
         if self.requires_complete_itinerary:
             location_roles_ready = (
                 (self.starting_location.is_route_ready if self.starting_location is not None
-                 else self.verified_booked_base is not None)
+                 else self.verified_booked_base is not None or self.can_plan_overnight_base)
                 and (self.has_route_ready_final_ending_location if any(
                     place.role is FixedTravelPlaceRole.END_POINT for place in self.fixed_places
-                ) else self.verified_booked_base is not None)
+                ) else self.verified_booked_base is not None or self.can_plan_overnight_base)
             )
         else:
             location_roles_ready = self.has_route_ready_search_locations
@@ -683,17 +727,24 @@ class AssistantConversationMessage(CamelModel):
     id: Identifier
     sequence: int = Field(ge=0)
     type: ConversationMessageType
-    text: NonEmptyText
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16000)]
     created_at: AwareDatetime | None = None
 
     data: dict[str, Any] = Field(
         default_factory=dict,
     )
 
+    @field_validator("data", mode="before")
+    @classmethod
+    def ignore_retired_card_data(cls, value: Any) -> Any:
+        return strip_retired_card_data(value)
+
     @model_validator(mode="after")
     def reject_client_only_message_types(
         self,
     ) -> AssistantConversationMessage:
+        if self.type is not ConversationMessageType.ITINERARY and len(self.text) > 4000:
+            raise ValueError("non-itinerary assistant messages cannot exceed 4000 characters")
         if self.type is ConversationMessageType.LOADING:
             raise ValueError("the backend cannot return a loading message")
 

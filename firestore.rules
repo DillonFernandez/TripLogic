@@ -2,23 +2,122 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
+    function ownsUserData(uid) {
+      return request.auth != null && request.auth.uid == uid;
     }
 
-    function ownsUserData(uid) {
-      return isSignedIn() && request.auth.uid == uid;
+    function activeChat(data) {
+      return !('deletedAt' in data);
+    }
+
+    function validTitle(title) {
+      return title is string && title.size() > 0 && title.size() <= 200;
+    }
+
+    function chatPath(uid, chatId) {
+      return /databases/$(database)/documents/users/$(uid)/chats/$(chatId);
+    }
+
+    function messagePath(uid, chatId, messageId) {
+      return /databases/$(database)/documents/users/$(uid)/chats/$(chatId)/messages/$(messageId);
+    }
+
+    function validTurn(uid, chatId, oldSequence) {
+      let chat = request.resource.data;
+      let id = chat.lastTurnId[5:];
+      let traveller = messagePath(uid, chatId, id);
+      let loading = messagePath(uid, chatId, 'loading_' + id);
+      return chat.lastTurnId.matches('turn_[A-Za-z0-9]{20}')
+        && chat.lastSequence is int && chat.lastSequence == oldSequence + 2
+        && chat.lastMessageAt is timestamp && chat.updatedAt == chat.lastMessageAt
+        && !exists(traveller) && !exists(loading)
+        && getAfter(traveller).data.text == chat.lastMessageText
+        && getAfter(loading).data.requestId == getAfter(traveller).data.requestId;
+    }
+
+    function validMessage(uid, chatId, id) {
+      let message = request.resource.data;
+      let chat = getAfter(chatPath(uid, chatId)).data;
+      return activeChat(chat) && chat.uid == uid
+        && message.origin == 'client' && message.deliveryStatus == 'pending'
+        && message.requestId is string && message.requestId.matches('[A-Za-z0-9]{20}')
+        && message.contextRevision is int
+        && message.contextRevision == chat.get('contextRevision', 0)
+        && message.createdAt is timestamp && message.createdAt == chat.lastMessageAt
+        && message.turnId == chat.lastTurnId
+        && message.sequence is int
+        && ((id.matches('[A-Za-z0-9]{20}')
+            && message.turnId == 'turn_' + id
+            && message.sequence == chat.lastSequence - 1
+            && message.author == 'traveller' && message.type == 'text'
+            && message.text is string && message.text.size() > 0 && message.text.size() <= 4000
+            && message.text == chat.lastMessageText
+            && message.editedAt == null && message.data is map && message.data.size() == 0
+            && message.keys().hasOnly(['author', 'type', 'origin', 'text', 'sequence',
+              'turnId', 'createdAt', 'editedAt', 'deliveryStatus', 'data', 'contextRevision', 'requestId']))
+          || (id == 'loading_' + chat.lastTurnId[5:]
+            && message.sequence == chat.lastSequence
+            && message.author == 'assistant' && message.type == 'loading'
+            && message.text == 'Thinking...'
+            && message.keys().hasOnly(['author', 'type', 'origin', 'text', 'sequence',
+              'turnId', 'createdAt', 'deliveryStatus', 'contextRevision', 'requestId'])));
     }
 
     match /users/{uid} {
       allow read, create, update: if ownsUserData(uid);
       allow delete: if false;
 
-      match /chats/{chatId} {
-        allow read, create, update, delete: if ownsUserData(uid);
+      // The authenticated API owns this independent account document, including
+      // event identities. Returning the public view never exposes those IDs.
+      match /travelPreferences/{document} {
+        allow read, write: if false;
+      }
 
-        match /{document=**} {
-          allow read, create, update, delete: if ownsUserData(uid);
+      match /chats/{chatId} {
+        allow read: if ownsUserData(uid);
+        allow create: if ownsUserData(uid)
+          && request.resource.data.uid == uid
+          && validTitle(request.resource.data.title)
+          && request.resource.data.pinned == false
+          && request.resource.data.contextRevision == 0
+          && request.resource.data.contextRevision is int
+          && request.resource.data.travelContext == null
+          && request.resource.data.nextAction == 'none'
+          && request.resource.data.titleManuallyRenamed == false
+          && request.resource.data.titleAutomaticallyAssigned == false
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt == request.resource.data.createdAt
+          && request.resource.data.keys().hasOnly(['uid', 'title', 'pinned',
+            'contextRevision', 'travelContext', 'nextAction', 'createdAt', 'updatedAt',
+            'lastSequence', 'lastMessageText', 'lastMessageAt', 'lastTurnId',
+            'titleManuallyRenamed', 'titleAutomaticallyAssigned'])
+          && ((request.resource.data.lastSequence is int
+              && request.resource.data.lastSequence == -1
+              && request.resource.data.lastMessageText == ''
+              && !request.resource.data.keys().hasAny(['lastMessageAt', 'lastTurnId']))
+            || validTurn(uid, chatId, -1));
+        allow update: if ownsUserData(uid) && activeChat(resource.data)
+          && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+                ['uid', 'lastMessageText', 'lastMessageAt', 'lastSequence', 'lastTurnId', 'updatedAt'])
+              && !('pendingEdit' in resource.data)
+              && request.resource.data.uid == uid
+              && resource.data.get('uid', uid) == uid
+              && validTurn(uid, chatId, resource.data.get('lastSequence', -1)))
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+                ['title', 'titleManuallyRenamed', 'updatedAt'])
+              && request.resource.data.titleManuallyRenamed == true
+              && validTitle(request.resource.data.title) && request.resource.data.updatedAt is timestamp)
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+              && request.resource.data.pinned is bool && request.resource.data.updatedAt is timestamp));
+
+        match /messages/{messageId} {
+          allow read: if ownsUserData(uid)
+            && activeChat(get(chatPath(uid, chatId)).data)
+            && !('pendingEdit' in get(chatPath(uid, chatId)).data);
+          allow create: if ownsUserData(uid) && validMessage(uid, chatId, messageId)
+            && (!exists(chatPath(uid, chatId))
+              || get(chatPath(uid, chatId)).data.get('lastSequence', -1)
+                < request.resource.data.sequence);
         }
       }
     }

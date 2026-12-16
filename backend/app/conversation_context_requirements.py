@@ -17,7 +17,6 @@ MISSING_AVAILABLE_TIME = "availableTime"
 MISSING_DAILY_START_TIME = "dailyStartTime"
 MISSING_DAILY_END_TIME = "dailyEndTime"
 MISSING_TRAVELLER_TYPE = "travellerType"
-MISSING_TRAVELLER_COUNT = "travellerCount"
 MISSING_TRAVEL_MODE = "travelMode"
 
 
@@ -53,7 +52,8 @@ def compute_missing_fields(
     only_hotels = bool(context.request_groups) and all(group.kind is TravelRequestKind.HOTEL for group in context.request_groups)
     clock_duration = bool(re.search(r"\b(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b|\d\s*[hms]\b", context.available_time_description or "", re.I))
     has_clock_window = has_end_time or clock_duration or (has_start_time and not only_hotels)
-    if context.requires_complete_itinerary or has_clock_window:
+    default_multi_day_hours = context.requires_complete_itinerary and context.is_multi_day and not clock_duration
+    if (context.requires_complete_itinerary or has_clock_window) and not default_multi_day_hours:
         if not has_start_time:
             missing_fields.append(MISSING_DAILY_START_TIME)
 
@@ -70,14 +70,6 @@ def compute_missing_fields(
         and not simple_route_independent_discovery
     ):
         missing_fields.append(MISSING_TRAVELLER_TYPE)
-
-    requests_hotel = any(
-        group.kind is TravelRequestKind.HOTEL for group in context.request_groups
-    )
-
-    if requests_hotel and context.requires_complete_itinerary:
-        if context.traveller_count is None:
-            missing_fields.append(MISSING_TRAVELLER_COUNT)
 
     if not context.travel_modes and not simple_route_independent_discovery:
         missing_fields.append(MISSING_TRAVEL_MODE)
@@ -118,6 +110,8 @@ def _has_supplied_route_anchor(
 ) -> bool:
     if context.starting_location is not None:
         return True
+    if context.can_plan_overnight_base:
+        return True
 
     return any(
         place.role is FixedTravelPlaceRole.DAILY_BASE and place.confirmed
@@ -143,4 +137,5 @@ def _has_supplied_final_ending_location(
     context: TravelContext,
 ) -> bool:
     endpoints = [place for place in context.fixed_places if place.role is FixedTravelPlaceRole.END_POINT]
-    return any(place.confirmed for place in endpoints) if endpoints else context.booked_planning_base is not None
+    return (any(place.confirmed for place in endpoints) if endpoints
+            else context.booked_planning_base is not None or context.can_plan_overnight_base)

@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import (
     Field,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 
@@ -16,6 +17,7 @@ from app.conversation_models import (
     TravelRequestKind,
     TravellerType,
 )
+from app.conversation_scope import supported_preferences
 
 PatchText = Annotated[
     str,
@@ -23,15 +25,6 @@ PatchText = Annotated[
         strip_whitespace=True,
         min_length=1,
         max_length=500,
-    ),
-]
-
-ChatTitleText = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True,
-        min_length=3,
-        max_length=80,
     ),
 ]
 
@@ -107,6 +100,7 @@ class ExtractedTravelMode(str, Enum):
     DRIVING = "driving"
     WALKING = "walking"
     CYCLING = "cycling"
+    WHEELCHAIR = "wheelchair"
 
 
 class ExtractedLocationSource(str, Enum):
@@ -138,33 +132,6 @@ class TextFieldPatch(CamelModel):
 
         if self.operation not in allowed_operations:
             raise ValueError("text fields support only set, replace, or clear")
-
-        if self.operation is PatchOperation.CLEAR:
-            if self.value is not None:
-                raise ValueError("clear operations cannot include a value")
-        elif self.value is None:
-            raise ValueError("set and replace operations require a value")
-
-        return self
-
-
-class IntegerFieldPatch(CamelModel):
-    operation: ScalarPatchOperation
-    value: int | None = Field(
-        default=None,
-        strict=True,
-    )
-
-    @model_validator(mode="after")
-    def validate_patch(self) -> IntegerFieldPatch:
-        allowed_operations = {
-            PatchOperation.SET,
-            PatchOperation.REPLACE,
-            PatchOperation.CLEAR,
-        }
-
-        if self.operation not in allowed_operations:
-            raise ValueError("integer fields support only set, replace, or clear")
 
         if self.operation is PatchOperation.CLEAR:
             if self.value is not None:
@@ -395,6 +362,13 @@ class ExtractedRequestGroup(CamelModel):
 
     required: Literal[True] = True
 
+    @field_validator("preferences", "cuisine_preferences", "dietary_requirements", "food_avoidances", "meal_intents")
+    @classmethod
+    def preserve_omitted_supported_preferences(cls, values: list[str] | None) -> list[str] | None:
+        # An explicit empty list clears this field. A list containing only
+        # excluded values means there is no supported change to apply.
+        return (supported_preferences(values) or None) if values else values
+
 
 class RequestGroupReference(CamelModel):
     kind: TravelRequestKind | None = None
@@ -565,7 +539,6 @@ class TravelContextPatch(CamelModel):
             "means the latest message does not change this description."
         ),
     )
-    traveller_count: IntegerFieldPatch | None = None
 
     travel_modes: TravelModeListPatch | None = None
     request_groups: RequestGroupsPatch | None = None
@@ -573,6 +546,10 @@ class TravelContextPatch(CamelModel):
     preferences: TextListPatch | None = None
     accessibility_needs: TextListPatch | None = None
     avoidances: TextListPatch | None = None
+    custom_constraint_quotes: list[PatchText] | None = Field(
+        default=None, max_length=10,
+        description="Verbatim clauses of unusual trip-specific constraints from the latest message, including severity and units.",
+    )
 
 
 class ConversationInterpretation(CamelModel):
@@ -600,7 +577,6 @@ class ConversationInterpretation(CamelModel):
 
     unresolved_travel_mode: PatchText | None = None
 
-    suggested_chat_title: ChatTitleText | None = None
 
     assistant_reply: AssistantReplyText | None = None
 
@@ -612,12 +588,6 @@ class ConversationInterpretation(CamelModel):
     def validate_conversational_output(
         self,
     ) -> ConversationInterpretation:
-        if self.suggested_chat_title is not None:
-            title_word_count = len(self.suggested_chat_title.split())
-
-            if not 3 <= title_word_count <= 5:
-                raise ValueError("suggested chat title must contain 3 to 5 words")
-
         if self.suggested_travel_mode is not None and not self.assistant_reply:
             raise ValueError("a suggested travel mode requires an assistant reply")
 

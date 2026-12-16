@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from app.conversation_models import TravelContext
+from app.conversation_legacy_fields import REMOVED_COUNT_KEYS, strip_retired_card_data
 
 PAGE_SIZE = 3
 GROUP_QUESTION = "Which recommendation group would you like to see more of?"
@@ -24,6 +25,12 @@ _KIND = {
     "temple": "attraction", "nature": "attraction",
 }
 _IGNORED = {"the", "please", "option", "options", "recommendation", "recommendations", "result", "results", "place", "places", "group", "in", "for"}
+_REJECTION_GROUP_QUESTION = f"{GROUP_QUESTION} I have not recorded a rejection yet."
+_REJECTION = re.compile(
+    r"(?:i (?:do not|don t|dont) like (?:these|those)(?: (.+))?"
+    r"|none of (?:these|those)(?: (.+?))? (?:suits?|works? for) me"
+    r"|reject (?:these|those)(?: (.+))?)"
+)
 
 
 def _normalize(value: str) -> str:
@@ -53,11 +60,28 @@ def pagination_target(text: str, recent_messages: tuple[str, ...]) -> str | None
     return None
 
 
+def rejection_target(text: str, recent_messages: tuple[str, ...]) -> str | None:
+    if "?" in text:
+        return None
+    normalized = _normalize(text).removeprefix("please ").removesuffix(" please")
+    if match := _REJECTION.fullmatch(normalized):
+        target = next((value for value in match.groups() if value), "")
+        if not re.search(r"\b(?:and|but|unless|if|because|instead|except)\b", target):
+            return target
+    target = pagination_target(text, recent_messages)
+    if target is not None and (
+        re.search(r"\bdifferent\b", normalized)
+        or (recent_messages and recent_messages[-1].startswith(f"Assistant: {_REJECTION_GROUP_QUESTION}"))
+    ):
+        return target
+    return None
+
+
 def _digest(value: Any) -> str:
     return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
 
 
-def context_key(context: TravelContext) -> str:
+def _context_facts(context: TravelContext) -> dict:
     facts = context.model_dump(mode="json", exclude={
         "selected_place_ids",
         "revision", "awaiting_trip_decision", "stage", "missing_fields", "uncertainties",
@@ -67,7 +91,30 @@ def context_key(context: TravelContext) -> str:
         # Empty legacy selection fields are part of existing IB08 digests.
         group["selected_place_ids"] = []
     facts["selected_place_ids"] = []
-    return _digest(facts)
+    return facts
+
+
+def context_key(context: TravelContext) -> str:
+    return _digest(_context_facts(context))
+
+
+def restore_page_context(paging: dict, context: TravelContext, saved_context: dict | None) -> dict | None:
+    """Rekey a verified legacy page without rebuilding its ranked results."""
+    current_key = context_key(context)
+    old_key = paging.get("contextKey")
+    if old_key == current_key:
+        return paging
+    if not isinstance(saved_context, dict) or not REMOVED_COUNT_KEYS.intersection(saved_context):
+        return None
+    facts = _context_facts(context)
+    facts["traveller_count"] = saved_context.get("travellerCount", saved_context.get("traveller_count"))
+    facts["travel_party_description"] = saved_context.get("travelPartyDescription", saved_context.get("travel_party_description"))
+    if _digest(facts) != old_key:
+        return None
+    migrated = {**paging, "contextKey": current_key}
+    if migrated.get("alternativeEvidenceKey") == old_key:
+        migrated["alternativeEvidenceKey"] = current_key
+    return strip_retired_card_data(migrated)
 
 
 def ranked_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -90,11 +137,19 @@ def ranked_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def new_state(context: TravelContext, assistant_id: str, groups: list[dict[str, Any]]) -> dict[str, Any]:
+    facts_key = context_key(context)
     return {
-        "contextKey": context_key(context), "assistantMessageId": assistant_id,
+        "contextKey": facts_key, "alternativeEvidenceKey": facts_key, "assistantMessageId": assistant_id,
         "poolDigest": _digest(groups),
         "cursors": {group["requestGroupId"]: len(group["result"]["topRecommendations"]) for group in groups},
+        **({"constraintRankingKey": key} if (key := constraint_ranking_key(context)) else {}),
     }
+
+
+def constraint_ranking_key(context: TravelContext) -> str | None:
+    if context.custom_constraints or context.accessibility_needs:
+        return _digest([context.accessibility_needs, [item.model_dump(mode="json") for item in context.custom_constraints]])
+    return None
 
 
 def matches_pool(state: dict, groups: Any) -> bool:
@@ -103,7 +158,11 @@ def matches_pool(state: dict, groups: Any) -> bool:
 
 def next_page(
     target: str, context: TravelContext, state: dict, groups: list[dict[str, Any]],
+    *, rejection: bool = False,
 ) -> tuple[str, list[dict[str, Any]], dict | None]:
+    if "constraintRankingKey" in state and state["constraintRankingKey"] != constraint_ranking_key(context):
+        return ("The saved recommendations were ranked for earlier constraints. "
+                "Ask for fresh recommendations before choosing more places.", [], None)
     terms = _terms(target)
     generic = _normalize(target) in _GENERIC or not terms
     candidates = []
@@ -127,17 +186,36 @@ def next_page(
             candidates.append((group, request_group))
 
     if len(candidates) != 1:
-        return GROUP_QUESTION, [], None
+        return (_REJECTION_GROUP_QUESTION if rejection else GROUP_QUESTION), [], None
     group, request_group = candidates[0]
     key = request_group.id
     result = group["result"]
     places = [*result["topRecommendations"], *result["moreRecommendations"]]
     cursor = state["cursors"][key]
+    if rejection:
+        window_start = state.get("pageStarts", {}).get(key, max(0, cursor - PAGE_SIZE))
+        displayed = [place.get("fsqId") or place.get("id") for place in places[window_start:cursor]]
+        previous_rejections = state.get("rejectedResults", {})
+        known = previous_rejections.get(key, [])
+        rejected = list(dict.fromkeys([*known, *(identity for identity in displayed if identity)]))
+    else:
+        rejected = known = []
     page = places[cursor:cursor + PAGE_SIZE]
+    updated = state
+    if rejection and rejected != known:
+        updated = {**state, "rejectedResults": {**previous_rejections, key: rejected}}
     if not page:
+        if rejection:
+            message = "I recorded that rejection. " if updated is not state else ""
+            return (message + f"There are no other saved recommendations for {request_group.query}. "
+                    "What should change about the search for this group?", [], updated if updated is not state else None)
         return f"There are no more saved recommendations for {request_group.query}.", [], None
 
-    updated = {**state, "cursors": {**state["cursors"], key: cursor + len(page)}}
+    updated = {
+        **updated,
+        "cursors": {**state["cursors"], key: cursor + len(page)},
+        "pageStarts": {**state.get("pageStarts", {}), key: cursor},
+    }
     page_group = {**group, "result": {
         **result, "topRecommendations": page, "moreRecommendations": [], "count": len(page),
     }}
@@ -145,4 +223,6 @@ def next_page(
         text = "These are the last saved recommendations for this group."
     else:
         text = "Here are the next ranked recommendations."
+    if rejection and rejected != known:
+        text = "I recorded that rejection for this group. " + text
     return text, [page_group], updated

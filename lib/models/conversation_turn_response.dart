@@ -4,7 +4,9 @@ import 'package:trip_logic/models/travel_context.dart';
 enum ConversationNextAction {
   askQuestion,
   requestConfirmation,
+  requestPreferenceReuse,
   requestPlaceSelection,
+  requestItinerary,
   resolveRouteWarning,
   askModifyOrNewTrip,
   none,

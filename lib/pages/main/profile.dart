@@ -5,6 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:phone_form_field/phone_form_field.dart';
 import 'package:trip_logic/main.dart';
+import 'package:trip_logic/pages/main/travel_preferences.dart';
+import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 
@@ -25,6 +27,35 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
+  Future<void> _openTravelPreferences() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    final api = ApiService();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => StreamBuilder<User?>(
+            stream: FirebaseAuth.instance.authStateChanges(),
+            initialData: FirebaseAuth.instance.currentUser,
+            builder: (_, snapshot) => snapshot.data?.uid == uid
+                ? TravelPreferencesPage(
+                    load: () => api.loadTravelPreferences(uid),
+                    change: (change) =>
+                        api.changeTravelPreferences(uid, change),
+                  )
+                : const Scaffold(
+                    body: Center(
+                      child: Text('Sign in to view travel preferences.'),
+                    ),
+                  ),
+          ),
+        ),
+      );
+    } finally {
+      api.close();
+    }
+  }
+
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
   static final _whitespacePattern = RegExp(r'\s+');
 
@@ -1226,7 +1257,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                       ],
                       const _ProfileSectionLabel(
                         title: 'Personal details',
-                        subtitle: 'Information used for bookings and support.',
+                        subtitle: 'Details linked to your Trip Logic profile.',
                       ),
                       const SizedBox(height: 11),
                       if (_isLoadingProfile)
@@ -1437,6 +1468,18 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               onSelected: _setThemeMode,
                             ),
                           ],
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      _ProfileSectionCard(
+                        padding: EdgeInsets.zero,
+                        child: _ProfileActionRow(
+                          icon: Icons.tune_rounded,
+                          title: 'Travel preferences',
+                          subtitle:
+                              'Manage your choices and preference learning.',
+                          enabled: FirebaseAuth.instance.currentUser != null,
+                          onTap: _openTravelPreferences,
                         ),
                       ),
                       const SizedBox(height: 28),
@@ -1773,7 +1816,7 @@ class _ProfileCompletionBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 7),
                 Text(
-                  'Add the remaining details for smoother bookings.',
+                  'Add the remaining details to complete your profile.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     height: 1.35,

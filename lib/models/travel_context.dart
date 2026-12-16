@@ -36,6 +36,8 @@ class TravelLocation {
     this.latitude,
     this.longitude,
     this.providerPlaceId,
+    this.providerVenueName,
+    this.providerVenueCategories = const <String>[],
     this.localityName,
     this.countryCode,
     this.admin1,
@@ -65,6 +67,10 @@ class TravelLocation {
       latitude: _doubleValue(json['latitude']),
       longitude: _doubleValue(json['longitude']),
       providerPlaceId: _stringValue(json['providerPlaceId']),
+      providerVenueName: _stringValue(json['providerVenueName']),
+      providerVenueCategories: List.unmodifiable(
+        _stringList(json['providerVenueCategories']),
+      ),
       localityName: _stringValue(json['localityName']),
       countryCode: _stringValue(json['countryCode']),
       admin1: _stringValue(json['admin1']),
@@ -97,6 +103,8 @@ class TravelLocation {
   final double? latitude;
   final double? longitude;
   final String? providerPlaceId;
+  final String? providerVenueName;
+  final List<String> providerVenueCategories;
   final String? localityName;
   final String? countryCode;
   final String? admin1;
@@ -155,6 +163,9 @@ class TravelLocation {
       'latitude': latitude,
       'longitude': longitude,
       'providerPlaceId': providerPlaceId,
+      if (providerVenueName != null) 'providerVenueName': providerVenueName,
+      if (providerVenueCategories.isNotEmpty)
+        'providerVenueCategories': providerVenueCategories,
       'localityName': localityName,
       'countryCode': countryCode,
       'admin1': admin1,
@@ -203,6 +214,8 @@ class TravelLocation {
       providerPlaceId: identical(providerPlaceId, _unset)
           ? this.providerPlaceId
           : providerPlaceId as String?,
+      providerVenueName: providerVenueName,
+      providerVenueCategories: providerVenueCategories,
       localityName: identical(localityName, _unset)
           ? this.localityName
           : localityName as String?,
@@ -447,17 +460,19 @@ class TravelContext {
     this.dailyEndTime,
     this.availableTimeDescription,
     this.travelPartyDescription,
-    this.travellerCount,
     this.travellerType,
     List<int> travellerAges = const <int>[],
     this.unresolvedTravelMode,
     this.awaitingTripDecision = false,
+    this.useUsualPreferences,
     this.requiresCompleteItinerary = false,
     List<String> travelModes = const <String>[],
     List<TravelRequestGroup> requestGroups = const <TravelRequestGroup>[],
     List<String> preferences = const <String>[],
     List<String> accessibilityNeeds = const <String>[],
     List<String> avoidances = const <String>[],
+    List<Map<String, dynamic>> customConstraints =
+        const <Map<String, dynamic>>[],
     List<FixedTravelPlace> fixedPlaces = const <FixedTravelPlace>[],
     List<String> selectedPlaceIds = const <String>[],
     List<String> missingFields = const <String>[],
@@ -475,6 +490,9 @@ class TravelContext {
          _normalizedStrings(accessibilityNeeds),
        ),
        avoidances = List<String>.unmodifiable(_normalizedStrings(avoidances)),
+       customConstraints = List.unmodifiable(
+         customConstraints.map(Map<String, dynamic>.unmodifiable),
+       ),
        fixedPlaces = List<FixedTravelPlace>.unmodifiable(
          _uniqueFixedPlaces(fixedPlaces),
        ),
@@ -546,7 +564,6 @@ class TravelContext {
       dailyEndTime: _normalizeTime(_stringValue(json['dailyEndTime'])),
       availableTimeDescription: _stringValue(json['availableTimeDescription']),
       travelPartyDescription: _stringValue(json['travelPartyDescription']),
-      travellerCount: _integerValue(json['travellerCount']),
       travellerType: _enumByName(
         TravellerType.values,
         _stringValue(json['travellerType']),
@@ -559,17 +576,26 @@ class TravelContext {
           : const <int>[],
       unresolvedTravelMode: _stringValue(json['unresolvedTravelMode']),
       awaitingTripDecision: json['awaitingTripDecision'] == true,
+      useUsualPreferences: json['useUsualPreferences'] is bool
+          ? json['useUsualPreferences'] as bool
+          : null,
       requiresCompleteItinerary: json['requiresCompleteItinerary'] == true,
       travelModes: _stringList(json['travelModes']),
       requestGroups: requestGroups,
       preferences: _stringList(json['preferences']),
       accessibilityNeeds: _stringList(json['accessibilityNeeds']),
       avoidances: _stringList(json['avoidances']),
+      customConstraints: json['customConstraints'] is List
+          ? (json['customConstraints'] as List)
+                .map(_mapValue)
+                .whereType<Map<String, dynamic>>()
+                .toList()
+          : const [],
       fixedPlaces: fixedPlaces,
       selectedPlaceIds: _stringList(json['selectedPlaceIds']),
-      missingFields: _stringList(
-        json['missingFields'],
-      ).where((value) => value != 'roomCount').toList(),
+      missingFields: _stringList(json['missingFields'])
+          .where((value) => value != 'roomCount' && value != 'travellerCount')
+          .toList(),
       uncertainties: _stringList(json['uncertainties']),
       confirmationSummary: _stringValue(json['confirmationSummary']),
       isConfirmed: json['isConfirmed'] == true,
@@ -597,11 +623,11 @@ class TravelContext {
   final String? availableTimeDescription;
 
   final String? travelPartyDescription;
-  final int? travellerCount;
   final TravellerType? travellerType;
   final List<int> travellerAges;
   final String? unresolvedTravelMode;
   final bool awaitingTripDecision;
+  final bool? useUsualPreferences;
   final bool requiresCompleteItinerary;
 
   /// Natural transport descriptions are preserved so the backend can map
@@ -615,6 +641,7 @@ class TravelContext {
   final List<String> preferences;
   final List<String> accessibilityNeeds;
   final List<String> avoidances;
+  final List<Map<String, dynamic>> customConstraints;
 
   /// Includes an already-booked hotel or any place the traveller requires.
   final List<FixedTravelPlace> fixedPlaces;
@@ -721,17 +748,19 @@ class TravelContext {
       'dailyEndTime': dailyEndTime,
       'availableTimeDescription': availableTimeDescription,
       'travelPartyDescription': travelPartyDescription,
-      'travellerCount': travellerCount,
       'travellerType': travellerType?.name,
       'travellerAges': travellerAges,
       'unresolvedTravelMode': unresolvedTravelMode,
       'awaitingTripDecision': awaitingTripDecision,
+      if (useUsualPreferences != null)
+        'useUsualPreferences': useUsualPreferences,
       'requiresCompleteItinerary': requiresCompleteItinerary,
       'travelModes': travelModes,
       'requestGroups': requestGroups.map((group) => group.toJson()).toList(),
       'preferences': preferences,
       'accessibilityNeeds': accessibilityNeeds,
       'avoidances': avoidances,
+      if (customConstraints.isNotEmpty) 'customConstraints': customConstraints,
       'fixedPlaces': fixedPlaces.map((place) => place.toJson()).toList(),
       'selectedPlaceIds': selectedPlaceIds,
       'missingFields': missingFields,
@@ -753,17 +782,18 @@ class TravelContext {
     Object? dailyEndTime = _unset,
     Object? availableTimeDescription = _unset,
     Object? travelPartyDescription = _unset,
-    Object? travellerCount = _unset,
     Object? travellerType = _unset,
     List<int>? travellerAges,
     Object? unresolvedTravelMode = _unset,
     bool? awaitingTripDecision,
+    Object? useUsualPreferences = _unset,
     bool? requiresCompleteItinerary,
     List<String>? travelModes,
     List<TravelRequestGroup>? requestGroups,
     List<String>? preferences,
     List<String>? accessibilityNeeds,
     List<String>? avoidances,
+    List<Map<String, dynamic>>? customConstraints,
     List<FixedTravelPlace>? fixedPlaces,
     List<String>? selectedPlaceIds,
     List<String>? missingFields,
@@ -797,9 +827,6 @@ class TravelContext {
       travelPartyDescription: identical(travelPartyDescription, _unset)
           ? this.travelPartyDescription
           : travelPartyDescription as String?,
-      travellerCount: identical(travellerCount, _unset)
-          ? this.travellerCount
-          : travellerCount as int?,
       travellerType: identical(travellerType, _unset)
           ? this.travellerType
           : travellerType as TravellerType?,
@@ -808,6 +835,9 @@ class TravelContext {
           ? this.unresolvedTravelMode
           : unresolvedTravelMode as String?,
       awaitingTripDecision: awaitingTripDecision ?? this.awaitingTripDecision,
+      useUsualPreferences: identical(useUsualPreferences, _unset)
+          ? this.useUsualPreferences
+          : useUsualPreferences as bool?,
       requiresCompleteItinerary:
           requiresCompleteItinerary ?? this.requiresCompleteItinerary,
       travelModes: travelModes ?? this.travelModes,
@@ -815,6 +845,7 @@ class TravelContext {
       preferences: preferences ?? this.preferences,
       accessibilityNeeds: accessibilityNeeds ?? this.accessibilityNeeds,
       avoidances: avoidances ?? this.avoidances,
+      customConstraints: customConstraints ?? this.customConstraints,
       fixedPlaces: fixedPlaces ?? this.fixedPlaces,
       selectedPlaceIds: selectedPlaceIds ?? this.selectedPlaceIds,
       missingFields: missingFields ?? this.missingFields,

@@ -64,7 +64,6 @@ class RoomCountRemovalTests(unittest.TestCase):
         self,
         *,
         complete_itinerary: bool = False,
-        traveller_count: int | None = None,
         fixed_places: list[FixedTravelPlace] | None = None,
     ) -> TravelContext:
         return TravelContext(
@@ -74,7 +73,6 @@ class RoomCountRemovalTests(unittest.TestCase):
                 else TravelContextStage.CONFIRMED
             ),
             travellerType=TravellerType.COUPLE,
-            travellerCount=traveller_count,
             travelModes=["driving"],
             requestGroups=[
                 TravelRequestGroup(
@@ -132,32 +130,24 @@ class RoomCountRemovalTests(unittest.TestCase):
             (HOTEL_CATEGORY_ID,),
         )
 
-    def test_complete_itinerary_retains_guest_requirement_not_room_count(self) -> None:
+    def test_complete_itinerary_does_not_require_room_count(self) -> None:
         context = self._hotel_context(complete_itinerary=True)
 
         missing_fields = conversation_context_requirements.compute_missing_fields(
             context
         )
 
-        self.assertIn(
-            conversation_context_requirements.MISSING_TRAVELLER_COUNT,
-            missing_fields,
-        )
         self.assertFalse(any("room" in value.casefold() for value in missing_fields))
 
-    def test_traveller_count_and_accommodation_preference_remain_supported(
-        self,
-    ) -> None:
-        context = self._hotel_context(traveller_count=4)
+    def test_accommodation_preference_remains_supported(self) -> None:
 
-        self.assertEqual(context.traveller_count, 4)
+        context = self._hotel_context()
         self.assertEqual(
             context.request_groups[0].preferences,
             ["boutique hotel"],
         )
 
         task = build_recommendation_tasks(context)[0]
-        self.assertEqual(task.request.travellers, 4)
         self.assertNotIn("rooms", task.request.model_dump(by_alias=True))
 
     def test_existing_booked_daily_base_remains_supported(self) -> None:
@@ -174,11 +164,10 @@ class RoomCountRemovalTests(unittest.TestCase):
         self.assertTrue(context.has_route_ready_daily_base)
 
     def test_new_context_and_interpreter_payload_emit_no_room_count(self) -> None:
-        context = self._hotel_context(traveller_count=2)
+        context = self._hotel_context()
         serialized = context.model_dump(by_alias=True, mode="json")
 
         self.assertNotIn("roomCount", serialized)
-        self.assertEqual(serialized["travellerCount"], 2)
 
         interpreter_payload = json.loads(
             ConversationInterpreter._build_input_payload(
@@ -197,18 +186,15 @@ class RoomCountRemovalTests(unittest.TestCase):
         context = TravelContext.model_validate(
             {
                 "revision": 3,
-                "travellerCount": 4,
                 "roomCount": 2,
                 "missingFields": ["roomCount", "travelMode"],
             }
         )
 
-        self.assertEqual(context.traveller_count, 4)
         self.assertEqual(context.missing_fields, ["travelMode"])
 
         serialized = context.model_dump(by_alias=True, mode="json")
         self.assertNotIn("roomCount", serialized)
-        self.assertEqual(serialized["travellerCount"], 4)
         self.assertEqual(serialized["missingFields"], ["travelMode"])
 
     def test_unrelated_unknown_context_fields_remain_forbidden(self) -> None:

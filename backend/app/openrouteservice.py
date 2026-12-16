@@ -4,15 +4,21 @@ import httpx
 from fastapi import HTTPException, status
 
 from app.config import get_settings
+from app.sri_lanka_boundary import is_supported_coordinate
 
 OPENROUTESERVICE_BASE_URL = "https://api.heigit.org/openrouteservice"
 
 MAXIMUM_MATRIX_LOCATIONS = 20
+WHEELCHAIR_ROUTE_NOTICE = (
+    "OpenRouteService estimated the journey using its wheelchair profile. "
+    "Actual conditions and venue access are unverified."
+)
 
 TRAVEL_MODE_PROFILES = {
     "driving": "driving-car",
     "walking": "foot-walking",
     "cycling": "cycling-regular",
+    "wheelchair": "wheelchair",
 }
 
 
@@ -69,7 +75,7 @@ def _normalize_profile(
     if profile is None:
         raise HTTPException(
             status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),
-            detail=("Travel mode must be driving, walking, or cycling."),
+            detail="Travel mode must be driving, walking, cycling, or wheelchair.",
         )
 
     return profile
@@ -184,6 +190,11 @@ async def get_route_matrix(
             latitude,
             longitude,
         )
+        if profile == "wheelchair" and not is_supported_coordinate(latitude, longitude):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Wheelchair route locations must be within Sri Lanka.",
+            )
 
         normalized_locations.append(
             {
@@ -283,6 +294,15 @@ async def get_route_matrix(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=("The route service returned an " "unexpected response."),
         )
+
+    if profile == "wheelchair":
+        metadata = payload.get("metadata")
+        query = metadata.get("query") if isinstance(metadata, dict) else None
+        if not isinstance(query, dict) or query.get("profile") != profile:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The route service did not confirm the requested wheelchair profile.",
+            )
 
     location_count = len(normalized_locations)
 

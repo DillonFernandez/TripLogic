@@ -1,0 +1,65 @@
+[
+  {
+    "key": "colombo-national-museum",
+    "names": ["Colombo National Museum", "National Museum of Colombo"],
+    "localities": ["Colombo", "Colombo 7", "කොළඹ"],
+    "kind": "attraction",
+    "category_names": ["Museum", "History Museum"],
+    "latitude": 6.9104168,
+    "longitude": 79.8609194,
+    "radius_metres": 100,
+    "evidence": [
+      {
+        "attribute": "wheelchairAccess",
+        "status": "limited",
+        "source": "© OpenStreetMap contributors (ODbL)",
+        "url": "https://www.openstreetmap.org/way/138991604",
+        "date": "2026-12-10",
+        "date_kind": "map record checked",
+        "limitation": "The limited-access tag dates to 2016. Its physical survey date is unknown. Licence https://www.openstreetmap.org/copyright."
+      }
+    ]
+  },
+  {
+    "key": "hilton-colombo",
+    "names": ["Hilton Colombo"],
+    "localities": ["Colombo", "Colombo 1", "කොළඹ"],
+    "kind": "hotel",
+    "category_names": ["Hotel"],
+    "latitude": 6.9321398,
+    "longitude": 79.844877,
+    "radius_metres": 100,
+    "evidence": [
+      {
+        "attribute": "wheelchairAccess",
+        "status": "supported",
+        "source": "© OpenStreetMap contributors (ODbL)",
+        "url": "https://www.openstreetmap.org/way/196803230",
+        "date": "2026-12-10",
+        "date_kind": "map record checked",
+        "limitation": "The general wheelchair tag dates to 2016. The survey date is unknown. Licence https://www.openstreetmap.org/copyright."
+      }
+    ]
+  },
+  {
+    "key": "cinnamon-grand-colombo",
+    "names": ["Cinnamon Grand Colombo", "Cinnamon Grand"],
+    "localities": ["Colombo", "Colombo 3", "කොළඹ"],
+    "kind": "hotel",
+    "category_names": ["Hotel"],
+    "latitude": 6.9180899,
+    "longitude": 79.8484918,
+    "radius_metres": 100,
+    "evidence": [
+      {
+        "attribute": "wheelchairAccess",
+        "status": "supported",
+        "source": "© OpenStreetMap contributors (ODbL)",
+        "url": "https://www.openstreetmap.org/way/300950810",
+        "date": "2022-11-29",
+        "date_kind": "map record checked",
+        "limitation": "The map's check_date was recorded with the wheelchair tag. It describes general access, not individual facilities. Licence https://www.openstreetmap.org/copyright."
+      }
+    ]
+  }
+]

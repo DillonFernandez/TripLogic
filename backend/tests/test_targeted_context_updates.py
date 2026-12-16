@@ -71,7 +71,7 @@ def context() -> TravelContext:
         revision=7, startingLocation=location("Colombo"),
         tripStartDate="2030-08-08", tripEndDate="2030-08-10",
         dailyStartTime="08:00:00", dailyEndTime="18:00:00",
-        travellerType="friendsGroup", travellerCount=3,
+        travellerType="friendsGroup",
         travelPartyDescription="Three colleagues", travelModes=["driving"],
         preferences=["nature"], accessibilityNeeds=["step-free"], avoidances=["stairs"],
         requestGroups=groups, selectedPlaceIds=["saved-selection"],
@@ -231,12 +231,11 @@ class TargetedContextUpdateTests(unittest.TestCase):
         self.assertFalse(after.request_groups[0].search_location.verified)
         self.assertEqual(after.request_groups[1:], before.request_groups[1:])
 
-    def test_repeated_location_and_count_updates_preserve_confirmation(self):
+    def test_repeated_location_updates_preserve_confirmation(self):
         before = context()
         for data in (
             group_patch([{"ordinal": 1}], [{"kind": "restaurant", "query": "restaurants", "searchLocationText": "Kandy"}]),
             {"startingLocation": {"operation": "replace", "source": "searched", "searchText": "Colombo"}},
-            {"travellerCount": {"operation": "set", "value": 3}},
         ):
             with self.subTest(data=data):
                 after = apply(before, data)
@@ -254,10 +253,8 @@ class TargetedContextUpdateTests(unittest.TestCase):
 
     def test_clear_party_corrections_outside_keyword_guard_are_applied(self):
         for data, text, expected in (
-            ({"travellerCount": {"operation": "set", "value": 4}}, "Actually make that four", {"traveller_count": 4}),
             ({"travellerType": {"operation": "replace", "value": "soloTraveller"}}, "It is just me now", {"traveller_type": "soloTraveller"}),
             ({"travelPartyDescription": {"operation": "replace", "value": "My colleagues"}}, "My colleagues instead", {"travel_party_description": "My colleagues"}),
-            ({"travellerCount": {"operation": "clear"}}, "Forget the earlier headcount", {"traveller_count": None}),
         ):
             with self.subTest(text=text):
                 before = context()
@@ -268,21 +265,19 @@ class TargetedContextUpdateTests(unittest.TestCase):
 
     def test_unsubstantiated_party_change_requires_clarification_not_silent_discard(self):
         with self.assertRaisesRegex(ContextPatchClarificationRequired, "travel party"):
-            apply(context(), {"travellerCount": {"operation": "set", "value": 4}},
+            apply(context(), {"travelPartyDescription": {"operation": "set", "value": "Colleagues"}},
                   text="More waterfalls please", action="continueCurrentRequest")
 
     def test_modify_action_also_accepts_a_clear_party_correction(self):
         before = context()
         after = apply(before, {
-            "travellerCount": {"operation": "set", "value": 1},
             "travellerType": {"operation": "set", "value": "soloTraveller"},
             "travelPartyDescription": {"operation": "replace", "value": "Just me"},
         }, action="modifyCurrentTrip", text="It is just me now")
-        self.assertEqual(after.traveller_count, 1)
         self.assertEqual(after.traveller_type.value, "soloTraveller")
         self.assertEqual(after.travel_party_description, "Just me")
         self.assert_other_facts_equal(before, after, {
-            "traveller_count", "traveller_type", "travel_party_description",
+            "traveller_type", "travel_party_description",
         })
 
     def test_independent_start_end_changes_and_clears_preserve_other_facts(self):
@@ -379,20 +374,18 @@ class TargetedContextUpdateTests(unittest.TestCase):
             "stage": TravelContextStage.CONFIRMED, "is_confirmed": True,
             "allow_overlong_route": True,
         })
-        self.assertEqual(apply(before, {
-            "travellerCount": {"operation": "set", "value": 3},
-        }), before)
+        self.assertEqual(apply(before, {}), before)
 
     def test_extractor_ambiguity_is_not_used_to_apply_a_speculative_correction(self):
         before = context()
-        extracted = interpretation({"travellerCount": {"operation": "set", "value": 4}})
+        extracted = interpretation({"travelPartyDescription": {"operation": "set", "value": "family"}})
         extracted.requires_clarification = True
-        extracted.proposed_next_question = "Do you mean four travellers or four restaurants?"
-        with self.assertRaisesRegex(ContextPatchClarificationRequired, "four travellers"):
+        extracted.proposed_next_question = "Do you mean your family or colleagues?"
+        with self.assertRaisesRegex(ContextPatchClarificationRequired, "family or colleagues"):
             apply_conversation_interpretation(
                 current_context=before, interpretation=extracted, traveller_message="Make that four",
             )
-        self.assertEqual(before.traveller_count, 3)
+        self.assertEqual(before.travel_party_description, "colleagues")
 
 
 class TargetedContextApiTests(unittest.IsolatedAsyncioTestCase):
@@ -498,26 +491,23 @@ class TargetedContextApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_literal_colleague_description_survives_correction_and_storage(self):
         before = context().model_copy(update={
             "traveller_type": None, "travel_party_description": None,
-            "traveller_count": None, "requires_complete_itinerary": False,
+            "requires_complete_itinerary": False,
         })
         self.saved_context = json.loads(before.model_dump_json(by_alias=True))
-        for phrase, count in (("three colleagues", 3), ("four colleagues", 4)):
+        for phrase, expected in (("three colleagues", "colleagues"), ("two friends", "friends")):
             response = await self.turn("We are " + phrase, {
                 "travelPartyDescription": {"operation": "set", "value": phrase},
-                "travellerCount": {"operation": "set", "value": count},
             })
-            self.assertEqual(response["context"]["travelPartyDescription"], phrase)
-            self.assertEqual(response["context"]["travellerCount"], count)
+            self.assertEqual(response["context"]["travelPartyDescription"], expected)
             self.assertIsNone(response["context"]["travellerType"])
             self.assertEqual(response["context"]["requestGroups"], before.model_dump(
                 by_alias=True, mode="json",
             )["requestGroups"])
-            self.assertIn(phrase, response["context"]["confirmationSummary"].lower())
+            self.assertIn(expected, response["context"]["confirmationSummary"].lower())
         response = await self.turn("Start on August 9", {
             "tripStartDate": {"operation": "set", "value": "2030-08-09"},
         })
-        self.assertEqual(response["context"]["travelPartyDescription"], "four colleagues")
-        self.assertEqual(response["context"]["travellerCount"], 4)
+        self.assertEqual(response["context"]["travelPartyDescription"], "friends")
 
     async def test_interpreter_timeout_returns_504_without_applying_or_saving_patch(self):
         before = json.dumps(self.saved_context, sort_keys=True)
@@ -569,8 +559,8 @@ class TargetedContextApiTests(unittest.IsolatedAsyncioTestCase):
         response = await self.turn("I mean the third group in Galle", second)
         self.assertFalse(response["context"]["uncertainties"])
         self.assertEqual([g["requestedCount"] for g in response["context"]["requestGroups"]], [4, 2, 5])
-        response = await self.turn("Actually make that four colleagues", {"travellerCount": {"operation": "set", "value": 4}})
-        self.assertEqual(response["context"]["travellerCount"], 4)
+        response = await self.turn("My family instead", {"travelPartyDescription": {"operation": "set", "value": "Family"}})
+        self.assertEqual(response["context"]["travelPartyDescription"], "Family")
         response = await self.turn("Start on August 9 instead", {"tripStartDate": {"operation": "set", "value": "2030-08-09"}})
         self.assertEqual(response["context"]["tripEndDate"], "2030-08-10")
         summary = response["context"]["confirmationSummary"]
@@ -581,18 +571,19 @@ class TargetedContextApiTests(unittest.IsolatedAsyncioTestCase):
         self.location_resolver.assert_not_awaited()
         response = await self.turn("yes", {}, action="confirmSummary")
         self.assertTrue(response["context"]["isConfirmed"])
-        # The fixture has an explicit selection. IB11 routes saved selections
-        # directly after acceptance without fetching replacement recommendations.
-        self.runner.assert_not_awaited()
-        self.builder.assert_awaited_once()
-        self.assertEqual(response["assistantMessages"][0]["type"], "itinerary")
+        # The legacy ID has no saved recommendation pool. IB19 requires a
+        # current displayed selection before routing the corrected trip.
+        self.runner.assert_awaited_once()
+        self.builder.assert_not_awaited()
+        self.assertIsNone(response["assistantMessages"][0]["data"]["itinerary"])
+        self.assertEqual(response["context"]["selectedPlaceIds"], [])
         self.assertEqual(self.saved_messages[0], self.original_message)
 
     async def test_unsafe_patches_ask_for_clarification_without_changing_any_facts(self):
         for data, action in (
             (group_patch([{"ordinal": 20}], [{"kind": "restaurant", "query": "restaurants"}]), "correctInformation"),
             ({"tripStartDate": {"operation": "set", "value": "2030-08-15"}}, "correctInformation"),
-            ({"travellerCount": {"operation": "set", "value": 5}}, "continueCurrentRequest"),
+            ({"travelPartyDescription": {"operation": "set", "value": "Family"}}, "continueCurrentRequest"),
             ({"requestGroups": {"operation": "add", "groups": [{"kind": "restaurant", "query": "restaurants", "requestedCount": 4}]}}, "correctInformation"),
         ):
             with self.subTest(data=data):
@@ -676,7 +667,6 @@ class InterpretationTransportTests(unittest.IsolatedAsyncioTestCase):
     async def test_sdk_structured_description_is_preserved_through_patching(self):
         extracted = interpretation({
             "travelPartyDescription": {"operation": "set", "value": "three colleagues"},
-            "travellerCount": {"operation": "set", "value": 3},
         }, action="startNewTrip")
 
         def handler(request):
@@ -701,8 +691,7 @@ class InterpretationTransportTests(unittest.IsolatedAsyncioTestCase):
             traveller_message="Plan a trip for three colleagues",
         )
         restored = TravelContext.model_validate_json(updated.model_dump_json(by_alias=True))
-        self.assertEqual(restored.travel_party_description, "three colleagues")
-        self.assertEqual(restored.traveller_count, 3)
+        self.assertEqual(restored.travel_party_description, "colleagues")
         self.assertIsNone(restored.traveller_type)
 
 

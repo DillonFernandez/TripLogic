@@ -65,7 +65,6 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
             dailyStartTime="09:00:00",
             dailyEndTime="12:00:00",
             travellerType=TravellerType.COUPLE,
-            travellerCount=2,
             travelModes=["driving"],
             requestGroups=[
                 TravelRequestGroup(

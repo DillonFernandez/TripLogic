@@ -134,6 +134,7 @@ class ConversationConfirmationDispatchTests(
                 "result": {
                     "topRecommendations": [
                         {
+                            "id": "verified-kandy-restaurant",
                             "name": "Verified Kandy Restaurant",
                             "category": "Restaurant",
                             "distanceKm": 0.4,
@@ -357,11 +358,14 @@ class ConversationConfirmationDispatchTests(
                 self.assertTrue(
                     response.assistant_messages[0].data["externalApisCalled"]
                 )
+                expected = self._recommendation_groups()
+                expected[0]["paged"] = True
+                expected[0]["result"]["count"] = 1
                 self.assertEqual(
                     response.assistant_messages[0].data[
                         "recommendationGroups"
                     ],
-                    self._recommendation_groups(),
+                    expected,
                 )
                 self.assertNotIn(
                     "i'll proceed",

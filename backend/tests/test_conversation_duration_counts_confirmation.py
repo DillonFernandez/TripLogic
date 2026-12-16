@@ -25,6 +25,7 @@ from app.conversation_confirmation_builder import (  # noqa: E402
     build_confirmation_summary,
 )
 from app.conversation_context_patcher import (  # noqa: E402
+    ContextPatchClarificationRequired,
     apply_conversation_interpretation,
 )
 from app.conversation_context_requirements import (  # noqa: E402
@@ -139,7 +140,6 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
             dailyStartTime="07:00:00",
             dailyEndTime="21:00:00",
             travellerType=TravellerType.COUPLE,
-            travellerCount=2,
             travelModes=["driving"],
             requestGroups=cls._groups(),
             isConfirmed=True,
@@ -178,6 +178,7 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
             *,
             requested_count: int | None,
             include_internal_route_matrix: bool,
+            explicit_place_name: str | None = None,
         ) -> dict[str, object]:
             self.assertFalse(include_internal_route_matrix)
             observed.append(
@@ -427,6 +428,7 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_count_only_correction_does_not_depend_on_reworded_query(self) -> None:
+        before = self._awaiting_multi_context()
         correction = ConversationInterpretation.model_validate(
             {
                 "action": "correctInformation",
@@ -446,7 +448,7 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         updated = apply_conversation_interpretation(
-            current_context=self._awaiting_multi_context(),
+            current_context=before,
             interpretation=correction,
             traveller_message="Actually make it 7 attractions",
         )
@@ -457,6 +459,27 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
             [group.requested_count for group in updated.request_groups],
             [7, 3, 2],
         )
+        self.assertEqual(updated.request_groups[0], before.request_groups[0].model_copy(update={"requested_count": 7}))
+        self.assertEqual(updated.request_groups[1:], before.request_groups[1:])
+
+        locality_correction = correction.model_copy(update={"context_patch": correction.context_patch.model_copy(update={
+            "request_groups": correction.context_patch.request_groups.model_copy(update={"groups": [
+                correction.context_patch.request_groups.groups[0].model_copy(update={
+                    "kind": TravelRequestKind.HOTEL, "query": "resorts", "search_location_text": "Kandy",
+                    "preferences": ["pool"],
+                }),
+            ]}),
+        })})
+        with self.assertRaisesRegex(ContextPatchClarificationRequired, "Which recommendation group"):
+            apply_conversation_interpretation(current_context=before, interpretation=locality_correction,
+                                              traveller_message="Make Kandy 7")
+        with self.assertRaisesRegex(ContextPatchClarificationRequired, "How many results"):
+            apply_conversation_interpretation(current_context=before, interpretation=locality_correction,
+                                              traveller_message="Make hotels in Kandy 8")
+        updated = apply_conversation_interpretation(current_context=before, interpretation=locality_correction,
+                                                    traveller_message="Make hotels in Kandy seven")
+        self.assertEqual(updated.request_groups[:2], before.request_groups[:2])
+        self.assertEqual(updated.request_groups[2], before.request_groups[2].model_copy(update={"requested_count": 7}))
 
     def test_two_count_corrections_preserve_the_third(self) -> None:
         correction = ConversationInterpretation.model_validate(
@@ -596,7 +619,6 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
                 dailyStartTime="07:00:00",
                 dailyEndTime="21:00:00",
                 travellerType=TravellerType.COUPLE,
-                travellerCount=2,
                 travelPartyDescription="two adults",
                 travelModes=["driving"],
                 requestGroups=self._groups(),
@@ -619,7 +641,7 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("• Dates: 5 September 2026 to 7 September 2026", summary)
         self.assertIn("• Daily start time: 7:00 AM", summary)
         self.assertIn("• Final arrival deadline: 9:00 PM", summary)
-        self.assertIn("• Travellers: 2 travellers, Couple, Two adults", summary)
+        self.assertIn("• Travellers: Couple, Adults", summary)
         self.assertIn("• Travel mode: Driving", summary)
 
     async def test_router_preserves_confirmation_punctuation_and_spacing(
@@ -660,6 +682,7 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
             *,
             requested_count: int | None,
             include_internal_route_matrix: bool,
+            explicit_place_name: str | None = None,
         ) -> dict[str, object]:
             observed_requests.append(request)
             return {

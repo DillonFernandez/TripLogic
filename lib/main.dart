@@ -74,7 +74,7 @@ class AuthGate extends StatelessWidget {
         }
 
         if (snapshot.hasData) {
-          return const HomePage();
+          return HomePage(key: ValueKey(snapshot.data!.uid));
         }
 
         return const SplashIntroPage();

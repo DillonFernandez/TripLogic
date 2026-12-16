@@ -98,18 +98,13 @@ class ApiService {
     'driving',
     'walking',
     'cycling',
+    'wheelchair',
   };
 
   static const Set<String> _supportedRecommendationTypes = {
     'attraction',
     'hotel',
     'restaurant',
-  };
-
-  static const Set<String> _supportedRecommendationTravelModes = {
-    'driving',
-    'walking',
-    'cycling',
   };
 
   static const Set<String> _supportedTravelPartners = {
@@ -171,6 +166,20 @@ class ApiService {
 
   Future<Map<String, dynamic>> getAuthenticatedUser() {
     return _getJson('/auth/me');
+  }
+
+  Future<void> deleteConversation(String chatId) async {
+    await _postJson(
+      '/conversation/chats/${Uri.encodeComponent(chatId)}/delete',
+      body: const {},
+    );
+  }
+
+  Future<void> resumeConversationEdit(String chatId) async {
+    await _postJson(
+      '/conversation/chats/${Uri.encodeComponent(chatId)}/resume-edit',
+      body: const {},
+    );
   }
 
   Future<ConversationTurnResponse> processConversationTurn(
@@ -369,7 +378,7 @@ class ApiService {
 
     if (!_supportedTravelModes.contains(normalizedTravelMode)) {
       throw const ApiException(
-        'Travel mode must be car, walking, cycling, or wheelchair.',
+        'Travel mode must be driving, walking, cycling, or wheelchair.',
       );
     }
 
@@ -411,7 +420,6 @@ class ApiService {
     int? visitDurationMinutes,
     DateTime? checkInDate,
     DateTime? checkOutDate,
-    int? travellers,
   }) {
     final normalizedType = recommendationType.trim().toLowerCase();
 
@@ -429,9 +437,9 @@ class ApiService {
       );
     }
 
-    if (!_supportedRecommendationTravelModes.contains(normalizedTravelMode)) {
+    if (!_supportedTravelModes.contains(normalizedTravelMode)) {
       throw const ApiException(
-        'Travel mode must be car, walking, cycling, or wheelchair.',
+        'Travel mode must be driving, walking, cycling, or wheelchair.',
       );
     }
 
@@ -540,7 +548,7 @@ class ApiService {
         );
       }
 
-      if (checkInDate != null || checkOutDate != null || travellers != null) {
+      if (checkInDate != null || checkOutDate != null) {
         throw const ApiException(
           'Hotel fields cannot be used for attraction or restaurant requests.',
         );
@@ -572,10 +580,6 @@ class ApiService {
         throw const ApiException('Check-out date must be after check-in date.');
       }
 
-      if (travellers == null || travellers < 1 || travellers > 20) {
-        throw const ApiException('Travellers must be between 1 and 20.');
-      }
-
       if (visitDate != null ||
           startTime != null ||
           visitDurationMinutes != null) {
@@ -587,7 +591,6 @@ class ApiService {
       body.addAll({
         'checkInDate': _formatIsoDate(normalizedCheckInDate),
         'checkOutDate': _formatIsoDate(normalizedCheckOutDate),
-        'travellers': travellers,
       });
     }
 
@@ -597,17 +600,21 @@ class ApiService {
   Future<Map<String, dynamic>> _getJson(
     String path, {
     Map<String, dynamic>? queryParameters,
+    String? ownerUid,
   }) async {
     final uri = Uri.parse(
       '$_baseUrl$path',
     ).replace(queryParameters: queryParameters);
 
-    var idToken = await _getFirebaseIdToken();
+    var idToken = await _getFirebaseIdToken(ownerUid: ownerUid);
     var response = await _sendGet(uri: uri, idToken: idToken);
 
     // Retry once with a newly refreshed Firebase token.
     if (response.statusCode == 401) {
-      idToken = await _getFirebaseIdToken(forceRefresh: true);
+      idToken = await _getFirebaseIdToken(
+        forceRefresh: true,
+        ownerUid: ownerUid,
+      );
 
       response = await _sendGet(uri: uri, idToken: idToken);
     }
@@ -631,15 +638,19 @@ class ApiService {
   Future<Map<String, dynamic>> _postJson(
     String path, {
     required Map<String, dynamic> body,
+    String? ownerUid,
   }) async {
     final uri = Uri.parse('$_baseUrl$path');
 
-    var idToken = await _getFirebaseIdToken();
+    var idToken = await _getFirebaseIdToken(ownerUid: ownerUid);
 
     var response = await _sendPost(uri: uri, idToken: idToken, body: body);
 
     if (response.statusCode == 401) {
-      idToken = await _getFirebaseIdToken(forceRefresh: true);
+      idToken = await _getFirebaseIdToken(
+        forceRefresh: true,
+        ownerUid: ownerUid,
+      );
 
       response = await _sendPost(uri: uri, idToken: idToken, body: body);
     }
@@ -711,10 +722,21 @@ class ApiService {
     }
   }
 
-  Future<String> _getFirebaseIdToken({bool forceRefresh = false}) async {
+  Future<Map<String, dynamic>> loadTravelPreferences(String uid) =>
+      _getJson('/traveller-preferences', ownerUid: uid);
+
+  Future<Map<String, dynamic>> changeTravelPreferences(
+    String uid,
+    Map<String, dynamic> change,
+  ) => _postJson('/traveller-preferences', body: change, ownerUid: uid);
+
+  Future<String> _getFirebaseIdToken({
+    bool forceRefresh = false,
+    String? ownerUid,
+  }) async {
     final user = _firebaseAuth.currentUser;
 
-    if (user == null) {
+    if (user == null || (ownerUid != null && user.uid != ownerUid)) {
       throw const ApiException(
         'You must be signed in to use this feature.',
         statusCode: 401,

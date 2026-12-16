@@ -123,6 +123,8 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
         label = ", ".join(dict.fromkeys(filter(None, (venue_name, street.rstrip(", ") if street else None, locality))))
         matches[provider_id] = TravelLocation(display_name=label[:150], locality_name=locality,
             source=TravelLocationSource.FIXED_PLACE, provider_place_id=provider_id, country_code="LK",
+            provider_venue_name=venue_name[:200],
+            provider_venue_categories=sorted({value[:200] for value in categories if value})[:30],
             latitude=place["latitude"], longitude=place["longitude"], verified=True)
     if len(matches) == 1:
         return LocationResolution(LocationResolutionStatus.VERIFIED, location=next(iter(matches.values())))

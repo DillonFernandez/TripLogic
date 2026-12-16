@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta, timezone
 from time import perf_counter
 from typing import Annotated, Any
@@ -25,11 +25,13 @@ from app.conversation_context_patcher import (
     apply_conversation_interpretation,
 )
 from app.conversation_preference_rules import (
+    NO_SPECIFIC_PREFERENCE,
     activity_clarification_patch,
     apply_no_specific_preference_reply,
+    build_request_preference_question,
     request_preference_problem,
 )
-from app.conversation_party import COUNT_ISSUES, is_literal_party_correction
+from app.conversation_party import is_literal_age_correction
 from app.conversation_gps import apply_gps_target, gps_location_target
 from app.conversation_booked_base import (
     BOOKED_STATEMENT, NEGATED_STAY, is_booked_base_reference, literal_planning_details, refers_to_booked_base,
@@ -62,23 +64,32 @@ from app.conversation_interpreter import (
     get_conversation_interpreter,
 )
 from app.conversation_itinerary_builder import (
+    MAXIMUM_ITINERARY_STOPS,
     ConversationItineraryBuilderError,
     ItineraryNotFeasible,
     SelectedRouteOverrun,
-    MAXIMUM_CANDIDATES,
-    MAXIMUM_ITINERARY_STOPS,
     build_conversation_itinerary,
-    itinerary_candidate_capacity,
-    itinerary_stop_limit_problem,
 )
 from app.conversation_recommendation_pages import (
+    constraint_ranking_key,
     context_key,
     new_state as new_recommendation_page_state,
     next_page,
     pagination_target,
+    rejection_target,
     ranked_groups,
 )
-from app.conversation_selections import SelectionClarification, apply_selections, selection_command
+from app.conversation_selections import (
+    SelectionClarification, accepted_recommendations, apply_selections, current_route_selections, selection_command,
+)
+from app.conversation_navigation import navigation_plan
+from app.conversation_combined_requests import literal_combined_discovery, literal_duration_and_groups, literal_modified_deadline
+from app.traveller_preferences import (
+    REUSE_QUESTION, collect_events, explicit_card_acceptance, reuse_reply, usual_preferences,
+)
+from app.conversation_route_overrun import (
+    accepted_itinerary, explicitly_accepts_overrun, explicitly_declines_overrun, overrun_offer,
+)
 from app.conversation_weather import coverage_notice, trip_period_forecast
 from app.conversation_location_verifier import (
     LocationResolution,
@@ -88,6 +99,7 @@ from app.conversation_location_verifier import (
     choose_location_candidate,
 )
 from app.conversation_models import (
+    Identifier,
     AssistantConversationMessage,
     ConversationMessageType,
     ConversationNextAction,
@@ -106,18 +118,29 @@ from app.conversation_question_builder import (
     is_relevant_question,
 )
 from app.conversation_trip_window import TIMING_FIELDS, window_problem
+from app.trip_constraints import constraint_problem, literal_constraint_turn
+from app.conversation_alternatives import AlternativeRequest, alternative_request, offer_alternatives
+from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
 from app.conversation_time_parser import QUANTITY_PATTERN, parse_duration_seconds
 from app.conversation_decisions import (
     MODE_QUESTION, TRIP_DECISION_QUESTION, trip_decision, validate_requested_action,
 )
 from app.conversation_store import (
+    ConversationInProgress,
+    delete_conversation,
     persist_conversation_failure,
     get_processed_response,
     load_conversation_state,
     load_recommendation_pages,
     persist_conversation_response,
     validate_traveller_message,
+    reserve_execution,
 )
+from app.conversation_edit_store import (
+    HistoricalEdit, persist_historical_edit, prepare_historical_edit, release_edit,
+    reserve_edit, resume_pending_edit,
+)
+from starlette.concurrency import run_in_threadpool
 
 router = APIRouter(
     prefix="/conversation",
@@ -125,17 +148,42 @@ router = APIRouter(
 )
 
 
+@router.post("/chats/{chat_id}/delete")
+def delete_saved_chat(
+    chat_id: Identifier,
+    current_user: Annotated[dict[str, Any], Depends(get_current_user)],
+) -> dict[str, bool]:
+    delete_conversation(uid=current_user["uid"], chat_id=chat_id)
+    return {"deleted": True}
+
+
+@router.post("/chats/{chat_id}/resume-edit")
+def resume_saved_chat_edit(
+    chat_id: Identifier,
+    current_user: Annotated[dict[str, Any], Depends(get_current_user)],
+) -> dict[str, bool]:
+    resume_pending_edit(uid=current_user["uid"], chat_id=chat_id)
+    return {"completed": True}
+
+
 def _route_pool_facts(context: TravelContext) -> str:
     # A new window or endpoint does not invalidate verified selections from
     # the same trip. Changes to the search scope still require current cards.
     return context_key(context.model_copy(update={
         **dict.fromkeys(TIMING_FIELDS), "requires_complete_itinerary": False, "fixed_places": [],
+        "custom_constraints": [], "accessibility_needs": [],
     }))
 
 
-def _has_explicit_stops(context: TravelContext) -> bool:
-    return bool(context.selected_place_ids or any(group.selected_place_ids for group in context.request_groups)
-                or any(place.role is FixedTravelPlaceRole.REQUIRED_STOP for place in context.fixed_places))
+def _has_selected_cards(context: TravelContext) -> bool:
+    return bool(context.selected_place_ids or any(group.selected_place_ids for group in context.request_groups))
+
+
+_SELECT_FOR_ROUTE = (
+    "Choose the places you want from the displayed cards by name or card number, "
+    "then ask me to build the itinerary. "
+    f"A single-day itinerary can include at most {MAXIMUM_ITINERARY_STOPS} stops, including required stops."
+)
 
 
 _EXTEND_ROUTE_TIME = re.compile(
@@ -181,25 +229,6 @@ def _overrun_time_correction(context: TravelContext, match: re.Match) -> tuple[T
     if window_problem(data) is not None:
         return context, clarification
     return refresh_missing_fields(TravelContext.model_validate(data)), None
-
-
-async def _build_capacity_checked_itinerary(
-    *, context: TravelContext, recommendation_groups: list[dict[str, Any]],
-) -> tuple[str | None, dict[str, Any] | None, str | None]:
-    problem, limited_candidates = itinerary_candidate_capacity(recommendation_groups)
-    if problem is not None:
-        return None, None, problem
-    try:
-        text, data = await build_conversation_itinerary(
-            context=context, recommendation_groups=recommendation_groups,
-        )
-    except ItineraryNotFeasible as error:
-        return None, None, str(error)
-    if limited_candidates:
-        text += f"\n\nTrip Logic checked the first {MAXIMUM_CANDIDATES} itinerary candidates and can schedule up to {MAXIMUM_ITINERARY_STOPS} stops."
-    elif len(data.get("stops", [])) == MAXIMUM_ITINERARY_STOPS:
-        text += f"\n\nThis itinerary uses the maximum of {MAXIMUM_ITINERARY_STOPS} stops."
-    return text, data, None
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,7 +421,7 @@ def _is_explicit_summary_acceptance(text: str) -> bool:
     ):
         return False
     acceptance_patterns = (
-        r"\bi (?:confirm|accept|approve) (?:the|this|that|your) (?:summary|trip details|plan)\b",
+        r"\bi (?:confirm|accept|approve) (?:the|this|that|these|your) (?:summary|(?:trip )?details|plan)\b",
         r"\bi agree (?:with|to) (?:the|this|that|your) (?:summary|trip details|plan)\b",
         r"\b(?:everything|all (?:the )?details|(?:the|this|that|your) summary) "
         r"(?:is|are|looks) (?:correct|right|accurate|good)\b",
@@ -409,7 +438,10 @@ def _has_recorded_summary_acceptance(
     # Reuse it only with a recorded review/acceptance pair; otherwise re-review.
     shown = False
     for message in recent_messages:
-        if message == f"Assistant: {context.confirmation_summary}":
+        if message in (
+            f"Assistant: {context.confirmation_summary}",
+            f"Assistant: {SCOPE_NOTICE}\n\n{context.confirmation_summary}",
+        ):
             shown = True
         elif shown and message.startswith("Traveller: "):
             if _is_explicit_summary_acceptance(message.removeprefix("Traveller: ")):
@@ -537,6 +569,8 @@ async def conversation_turn_endpoint(
 ) -> ConversationTurnResponse:
     try:
         return await process_conversation_turn(request, current_user)
+    except ConversationInProgress:
+        raise
     except Exception as error:
         # Unverified requests cannot write transcript outcomes. The store
         # validates the owner, request identity and existing reserved slot.
@@ -559,6 +593,29 @@ async def process_conversation_turn(
         Depends(get_current_user),
     ],
 ) -> ConversationTurnResponse:
+    if request.operation is not ConversationTurnOperation.EDIT_MESSAGE:
+        return await _process_conversation_turn(request, current_user)
+    uid = current_user["uid"]
+    await run_in_threadpool(
+        resume_pending_edit, uid=uid, chat_id=request.chat_id, matching_request=request,
+    )
+    saved = await run_in_threadpool(get_processed_response, uid=uid, request=request)
+    if saved is not None:
+        return saved
+    prepared = await run_in_threadpool(prepare_historical_edit, uid=uid, request=request)
+    edit = await run_in_threadpool(reserve_edit, prepared)
+    try:
+        return await _process_conversation_turn(request, current_user, edit=edit)
+    finally:
+        await run_in_threadpool(release_edit, edit)
+
+
+async def _process_conversation_turn(
+    request: ConversationTurnRequest,
+    current_user: dict[str, Any],
+    *,
+    edit: HistoricalEdit | None = None,
+) -> ConversationTurnResponse:
     """
     Interpret, validate, update, and persist one conversation turn.
 
@@ -578,67 +635,81 @@ async def process_conversation_turn(
     uid = current_user["uid"]
     traveller_first_name = _first_name_from_user(current_user)
 
-    stored_response = get_processed_response(
-        uid=uid,
-        request=request,
-    )
-
-    if stored_response is not None:
-        return stored_response
-
-    if request.operation is ConversationTurnOperation.EDIT_MESSAGE:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail=(
-                "Message editing is not connected yet. "
-                "No conversation data was changed."
-            ),
-        )
-
     load_state_started_at = perf_counter()
-
-    state = load_conversation_state(
-        uid=uid,
-        request=request,
-    )
+    if edit is None:
+        stored_response = get_processed_response(uid=uid, request=request)
+        if stored_response is not None:
+            return stored_response
+        state = load_conversation_state(uid=uid, request=request)
+        validated = validate_traveller_message(state=state, request=request)
+        if isinstance(validated, dict) and validated.get("requestId") == request.request_id:
+            reservation = await run_in_threadpool(reserve_execution, state, request)
+            if isinstance(reservation, ConversationTurnResponse):
+                return reservation
+            request._execution_token = reservation
+            state = replace(state, execution_token=reservation)
+    else:
+        state = edit.state
 
     load_state_seconds = perf_counter() - load_state_started_at
 
-    validate_traveller_message(
-        state=state,
-        request=request,
+    planning_text, excluded_scope = supported_planning_text(request.text)
+    profile = state.traveller_preferences
+    pending_reuse = bool(state.recent_messages and state.recent_messages[-1] == f"Assistant: {REUSE_QUESTION}")
+    reuse_choice = reuse_reply(planning_text, pending_reuse) if (
+        edit is None and not excluded_scope and not state.context.awaiting_trip_decision
+    ) else None
+    card_acceptance = explicit_card_acceptance(planning_text) if (
+        edit is None and not excluded_scope and state.context.is_confirmed
+        and not _is_explicit_summary_acceptance(planning_text)
+        and not explicitly_accepts_overrun(planning_text)
+    ) else None
+    learning_cards = []
+    accepts_overrun = edit is None and not excluded_scope and explicitly_accepts_overrun(request.text)
+    declined_overrun_page = None
+    if (edit is None and not excluded_scope and state.context.is_confirmed
+            and _has_selected_cards(state.context) and explicitly_declines_overrun(request.text)):
+        saved = load_recommendation_pages(state)
+        if saved is not None and saved[0].get("pendingRouteOverrun"):
+            declined_overrun_page = saved[0]
+    if excluded_scope and _is_explicit_summary_acceptance(planning_text):
+        # Dropping an unsupported clause must not turn the message into approval.
+        planning_text = ""
+    evidence_notice = (
+        SCOPE_NOTICE if excluded_scope and not planning_text
+        else routing_capability_reply(planning_text) or unverified_information_reply(planning_text)
     )
-
-    evidence_notice = unverified_information_reply(request.text) or routing_capability_reply(request.text)
-    planning_details = literal_planning_details(request.text, has_booked_base=state.context.booked_planning_base is not None)
-    gps_target, simple_gps = gps_location_target(request.text)
+    planning_details = literal_planning_details(planning_text, has_booked_base=state.context.booked_planning_base is not None)
+    combined_discovery = literal_combined_discovery(planning_text)
+    compound_correction = literal_duration_and_groups(planning_text) if state.context.request_groups else None
+    modified_deadline = literal_modified_deadline(planning_text) if state.context.request_groups else None
+    constraint_literals = literal_constraint_turn(planning_text)
+    gps_target, simple_gps = gps_location_target(planning_text)
     if request.device_location is not None and gps_target is None:
         # A payload alone is not permission to use coordinates on this turn.
         request = request.model_copy(update={"device_location": None})
     gps_waiting = gps_target is not None and request.device_location is None
-    page_target = pagination_target(request.text, state.recent_messages)
-    selection_text = selection_command(request.text) if page_target is None and evidence_notice is None else None
-    extend_time = _EXTEND_ROUTE_TIME.fullmatch(request.text.strip()) if page_target is None and evidence_notice is None else None
+    rejected_group = rejection_target(planning_text, state.recent_messages) if evidence_notice is None else None
+    page_target = rejected_group if rejected_group is not None else pagination_target(planning_text, state.recent_messages)
+    alternatives = alternative_request(planning_text, state.recent_messages) if evidence_notice is None else None
+    if alternatives is not None:
+        page_target = ""  # Read the same confirmed, versioned result pool as pagination.
+    selection_text = selection_command(planning_text) if page_target is None and evidence_notice is None else None
+    extend_time = _EXTEND_ROUTE_TIME.fullmatch(planning_text.strip()) if page_target is None and evidence_notice is None else None
     route_time_context, route_time_reply = None, None
     if extend_time is not None and state.context.is_confirmed and _has_current_confirmation_summary(state.context):
         saved = load_recommendation_pages(state)
         if saved is not None and saved[0].get("routeOverrun") is True:
             route_time_context, route_time_reply = _overrun_time_correction(state.context, extend_time)
             selection_text = None
-    location_choice_context = _apply_saved_location_choice(state.context, request.text)
+    location_choice_context = _apply_saved_location_choice(state.context, planning_text)
     clarified_activity = activity_clarification_patch(
-        state.context, request.text, state.recent_messages
+        state.context, planning_text, state.recent_messages
     )
-    party_correction = not state.context.awaiting_trip_decision and is_literal_party_correction(
-        request.text,
-        expecting_count=(
-            "travellerCount" in state.context.missing_fields
-            or any(issue.startswith(COUNT_ISSUES) for issue in state.context.uncertainties)
-        ),
-    )
+    party_correction = not state.context.awaiting_trip_decision and is_literal_age_correction(planning_text)
     unresolved_location_reply = (
         any(location.verification_candidates for _, _, _, location in _context_location_roles(state.context))
-        and (request.text.strip().casefold().rstrip(".!?") in {"yes", "no", "maybe", "not sure", "okay", "ok"}
+        and (planning_text.strip().casefold().rstrip(".!?") in {"yes", "no", "maybe", "not sure", "okay", "ok"}
              or _is_explicit_summary_acceptance(request.text))
     )
     confirmation_fast_path = (
@@ -656,7 +727,38 @@ async def process_conversation_turn(
     interpret_started_at = perf_counter()
 
     try:
-        if gps_waiting or (simple_gps and request.device_location is not None):
+        # Edits always re-enter the configured interpreter. Deterministic
+        # confirmation and action checks still govern the actual dispatch.
+        edited_interpretation = (
+            await get_conversation_interpreter().interpret(
+                traveller_message=planning_text, current_context=state.context,
+                recent_messages=state.recent_messages, traveller_name=traveller_first_name,
+            )
+            if edit is not None and planning_text else None
+        )
+        if accepts_overrun or declined_overrun_page is not None:
+            interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
+        elif reuse_choice is not None or card_acceptance is not None:
+            interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
+        elif compound_correction is not None:
+            interpretation = ConversationInterpretation.model_validate({
+                "action": "correctInformation", "contextPatch": {
+                    "availableTimeDescription": {"operation": "set", "value": f"{compound_correction[0]} calendar days"},
+                },
+            })
+        elif modified_deadline is not None:
+            interpretation = ConversationInterpretation.model_validate({
+                "action": "correctInformation", "contextPatch": {
+                    "dailyEndTime": {"operation": "set", "value": modified_deadline},
+                },
+            })
+        elif combined_discovery is not None:
+            interpretation = ConversationInterpretation.model_validate({
+                "action": "continueCurrentRequest", "contextPatch": {
+                    "requestGroups": {"operation": "add", "groups": combined_discovery[0]},
+                },
+            })
+        elif gps_waiting or (simple_gps and request.device_location is not None):
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CORRECT_INFORMATION)
         elif planning_details:
             interpretation = ConversationInterpretation.model_validate({"action": "correctInformation", "contextPatch": planning_details})
@@ -664,6 +766,10 @@ async def process_conversation_turn(
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.SELECT_RECOMMENDATION)
         elif route_time_context is not None:
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CORRECT_INFORMATION)
+        elif constraint_literals:
+            interpretation = ConversationInterpretation.model_validate({
+                "action": "correctInformation", "contextPatch": {"customConstraintQuotes": constraint_literals},
+            })
         elif page_target is not None:
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.SHOW_MORE)
         elif evidence_notice is not None:
@@ -702,8 +808,8 @@ async def process_conversation_turn(
                 ),
             )
         else:
-            interpretation = await get_conversation_interpreter().interpret(
-                traveller_message=request.text,
+            interpretation = edited_interpretation or await get_conversation_interpreter().interpret(
+                traveller_message=planning_text,
                 current_context=state.context,
                 recent_messages=state.recent_messages,
                 traveller_name=traveller_first_name,
@@ -743,7 +849,7 @@ async def process_conversation_turn(
         interpretation = apply_gps_target(interpretation, gps_target)
 
     extracted = interpretation.context_patch
-    supplied = " ".join(request.text.casefold().split())
+    supplied = " ".join(planning_text.casefold().split())
     if not planning_details and (extracted.booked_hotel_name or extracted.booked_hotel_stay):
         hotel_name = extracted.booked_hotel_name
         literal_hotel = (hotel_name and hotel_name.casefold() in supplied
@@ -762,8 +868,8 @@ async def process_conversation_turn(
                 hotel_updates["request_groups"] = group_patch.model_copy(update={"groups": groups}) if groups else None
         interpretation = interpretation.model_copy(update={"context_patch": extracted.model_copy(update=hotel_updates)})
     extracted = interpretation.context_patch
-    if (state.context.booked_planning_base is not None and refers_to_booked_base(request.text)
-            and not requests_hotel_discovery(request.text)):
+    if (state.context.booked_planning_base is not None and refers_to_booked_base(planning_text)
+            and not requests_hotel_discovery(planning_text)):
         group_patch = extracted.request_groups
         if group_patch and group_patch.operation in {PatchOperation.ADD, PatchOperation.REPLACE}:
             groups = [group for group in group_patch.groups if group.kind.value != "hotel"]
@@ -782,7 +888,7 @@ async def process_conversation_turn(
                 ]
                 group_patch = group_patch.model_copy(update={"groups": groups})
         action = interpretation.action
-        if action is ConversationInterpretationAction.START_NEW_TRIP and trip_decision(request.text, interpretation) != "new":
+        if action is ConversationInterpretationAction.START_NEW_TRIP and trip_decision(planning_text, interpretation) != "new":
             action = ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST
         interpretation = interpretation.model_copy(update={
             "action": action,
@@ -792,6 +898,15 @@ async def process_conversation_turn(
     if (extracted.starting_location is not None and extracted.starting_location.source == "venue"
             and not all(part.strip().casefold() in supplied for part in extracted.starting_location.search_text.split(","))):
         interpretation = interpretation.model_copy(update={"context_patch": extracted.model_copy(update={"starting_location": None})})
+
+    booked_base = state.context.verified_booked_base
+    if (interpretation.action is ConversationInterpretationAction.START_NEW_TRIP
+            and booked_base is not None and not state.context.request_groups
+            and interpretation.context_patch.request_groups is not None
+            and booked_base.name.casefold() in supplied
+            and trip_decision(planning_text, interpretation) != "new"):
+        # The traveller is adding the first places around the same verified stay.
+        interpretation = interpretation.model_copy(update={"action": ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST})
 
     if (
         interpretation.action is ConversationInterpretationAction.CONFIRM_SUMMARY
@@ -816,14 +931,15 @@ async def process_conversation_turn(
         and not interpretation.context_patch.model_dump(exclude_none=True)
         and not interpretation.requires_clarification
     ):
-        selection_text = selection_command(request.text, explicit_action=True)
+        selection_text = selection_command(planning_text, explicit_action=True)
     action_validation = validate_requested_action(
-        interpretation, state.context, request.device_location, request.text,
+        interpretation, state.context, request.device_location, planning_text,
         saved_page_request=page_target is not None,
         saved_selection_request=selection_text is not None,
     )
-    if state.context.awaiting_trip_decision and action_validation.explanation is None and evidence_notice is None and page_target is None and selection_text is None:
-        decision = trip_decision(request.text, interpretation)
+    if (state.context.awaiting_trip_decision and action_validation.explanation is None and evidence_notice is None
+            and page_target is None and selection_text is None and card_acceptance is None):
+        decision = trip_decision(planning_text, interpretation)
         if decision is None:
             decision_reply = TRIP_DECISION_QUESTION
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
@@ -849,6 +965,8 @@ async def process_conversation_turn(
             or gps_waiting
             or page_target is not None
             or selection_text is not None
+            or reuse_choice is not None
+            or card_acceptance is not None
             or action_validation.explanation is not None
             or (state.context.awaiting_trip_decision and decision is None)
             or (decision == "modify" and decision_reply is not None)
@@ -856,7 +974,7 @@ async def process_conversation_turn(
         patched_context = route_time_context or (state.context if keep_current_facts else apply_conversation_interpretation(
             current_context=location_choice_context or state.context,
             interpretation=interpretation,
-            traveller_message=request.text,
+            traveller_message=planning_text,
             device_location=request.device_location,
         ))
     except ContextPatchClarificationRequired as error:
@@ -891,8 +1009,21 @@ async def process_conversation_turn(
             # broad short-answer fallback must not change unrelated groups too.
             patched_context = apply_no_specific_preference_reply(
                 patched_context,
-                request.text,
+                planning_text,
             )
+
+    if reuse_choice is not None:
+        patched_context = patched_context.model_copy(update={
+            "use_usual_preferences": reuse_choice,
+            "stage": TravelContextStage.COLLECTING,
+            "is_confirmed": False,
+            "confirmation_summary": None,
+            "request_groups": [
+                group.model_copy(update={"preferences": [NO_SPECIFIC_PREFERENCE]})
+                if reuse_choice and not group.preferences and usual_preferences(profile or {}, patched_context, group)
+                else group for group in patched_context.request_groups
+            ],
+        })
 
     timing_problem = window_problem(patched_context.model_dump(mode="python"))
     if timing_problem is not None:
@@ -953,7 +1084,13 @@ async def process_conversation_turn(
             "confirmation_summary": None,
         })
 
-    preference_problem = request_preference_problem(updated_context.request_groups)
+    preference_problem = request_preference_problem(updated_context.request_groups) or constraint_problem(
+        updated_context.custom_constraints,
+        route_origin=(updated_context.starting_location is not None and updated_context.starting_location.is_route_ready)
+        or updated_context.verified_booked_base is not None,
+        mode=bool(updated_context.travel_modes),
+        request_groups=updated_context.request_groups,
+    )
     if preference_problem is not None:
         updated_context = updated_context.model_copy(update={
             "stage": TravelContextStage.COLLECTING,
@@ -961,50 +1098,35 @@ async def process_conversation_turn(
             "confirmation_summary": None,
         })
 
-    reply = grounded_reply(request.text, interpretation.assistant_reply, interpretation.response_intent.value)
+    reply = grounded_reply(planning_text, interpretation.assistant_reply, interpretation.response_intent.value)
     model_question = interpretation.proposed_next_question or safe_model_question(interpretation.assistant_reply)
     model_question_is_relevant = is_relevant_question(updated_context, model_question)
     next_question = build_next_question(updated_context, model_question)
 
     confirmation_accepted = False
     recommendation_groups: list[dict[str, Any]] = []
+    selection_alternatives = False
+    constraint_notice = None
     external_apis_called = False
 
     itinerary_text: str | None = None
     itinerary_data: dict[str, Any] | None = None
-    explicit_stops = _has_explicit_stops(updated_context)
-    itinerary_notice = None if explicit_stops else itinerary_stop_limit_problem(updated_context)
+    explicit_stops = _has_selected_cards(updated_context)
+    itinerary_notice = None
     route_warning = None
+    accepted_overrun_details = None
     page_reply: str | None = None
     page_update = None
 
-    stored_chat_title = state.chat_data.get("title")
-
-    normalized_stored_title = (
-        stored_chat_title.strip() if isinstance(stored_chat_title, str) else ""
-    )
-
-    temporary_chat_title = (
-        not normalized_stored_title
-        or normalized_stored_title.lower()
-        in {
-            "new chat",
-            "new trip",
-        }
-        or normalized_stored_title.lower().startswith("new chat ")
-    )
-
-    suggested_chat_title = (
-        interpretation.suggested_chat_title if temporary_chat_title else None
-    )
-
     selection_reply = None
     route_pages = None
+    route_groups = []
     recompute_after_removal = False
     route_intent = interpretation.action is ConversationInterpretationAction.REQUEST_ITINERARY
     accepts_summary = (
         itinerary_notice is None
         and interpretation.action is ConversationInterpretationAction.CONFIRM_SUMMARY
+        and not excluded_scope
         and _is_explicit_summary_acceptance(request.text)
         and state.context.stage is TravelContextStage.AWAITING_CONFIRMATION
         and _has_current_confirmation_summary(state.context)
@@ -1017,7 +1139,7 @@ async def process_conversation_turn(
     )
     can_reuse_confirmation = (
         itinerary_notice is None and route_intent
-        and state.context.stage is TravelContextStage.CONFIRMED
+        and state.context.stage in {TravelContextStage.CONFIRMED, TravelContextStage.COMPLETED}
         and state.context.is_confirmed
         and _has_current_confirmation_summary(state.context)
         and _has_recorded_summary_acceptance(state.context, state.recent_messages)
@@ -1027,17 +1149,62 @@ async def process_conversation_turn(
         and not interpretation.requires_clarification
         and not interpretation.requires_user_confirmation
     )
-    if (selection_text is None and page_target is None and explicit_stops
+    if (selection_text is None and page_target is None
+            and (explicit_stops or (route_intent and state.context.is_confirmed))
             and interpretation.action is not ConversationInterpretationAction.START_NEW_TRIP
             and (route_intent or accepts_summary or context_key(state.context) != context_key(updated_context))
             and _route_pool_facts(state.context) == _route_pool_facts(updated_context)):
         saved = load_recommendation_pages(state)
         if saved is not None:
-            route_pages = saved[0]
+            route_pages, route_groups = saved
             if route_pages["contextKey"] != context_key(updated_context):
-                page_update = (route_pages, {**route_pages, "contextKey": context_key(updated_context)})
+                revised = {**route_pages, "contextKey": context_key(updated_context)}
+                revised.setdefault("alternativeEvidenceKey", route_pages["contextKey"])
+                if constraint_ranking_key(state.context) != constraint_ranking_key(updated_context):
+                    revised.setdefault("constraintRankingKey", constraint_ranking_key(state.context))
+                page_update = (route_pages, revised)
 
-    if selection_text is not None:
+    if declined_overrun_page is not None:
+        itinerary_notice = "I did not accept the overrun. Your selections are unchanged. Choose a removal or give a longer time window."
+        page_update = (declined_overrun_page, {
+            key: value for key, value in declined_overrun_page.items() if key != "pendingRouteOverrun"
+        })
+    elif accepts_overrun:
+        saved = None
+        if updated_context.is_confirmed and _has_current_confirmation_summary(updated_context):
+            saved = load_recommendation_pages(state)
+        accepted = None
+        if saved is not None:
+            page_state, saved_groups = saved
+            try:
+                if current_route_selections(updated_context, page_state, saved_groups):
+                    accepted = accepted_itinerary(updated_context, page_state)
+            except SelectionClarification:
+                pass
+        if accepted is None:
+            itinerary_notice = (
+                "There is no current verified overrun to accept. Ask me to build the route again "
+                "to review the time required for your current selections."
+            )
+        else:
+            itinerary_text, itinerary_data, accepted_overrun_details = accepted
+            page_update = (page_state, {
+                key: value for key, value in page_state.items()
+                if key not in {"routeOverrun", "pendingRouteOverrun"}
+            })
+    elif card_acceptance is not None:
+        saved = load_recommendation_pages(state) if _has_current_confirmation_summary(updated_context) else None
+        if saved is None:
+            selection_reply = "I need a current displayed recommendation before I can record your acceptance."
+        else:
+            try:
+                cards = accepted_recommendations(card_acceptance, updated_context, *saved)
+                group_kinds = {group.id: group.kind.value for group in updated_context.request_groups}
+                learning_cards.extend((group_kinds[card.group_id], card.identity, "like", card.place) for card in cards)
+                selection_reply = "Accepted " + ", ".join(card.name for card in cards) + "."
+            except SelectionClarification as error:
+                selection_reply = str(error)
+    elif selection_text is not None:
         saved = None
         if (updated_context.is_confirmed and not updated_context.uncertainties
                 and _has_current_confirmation_summary(updated_context)):
@@ -1057,9 +1224,29 @@ async def process_conversation_turn(
                     page_update = (page_state, selection_state)
                     removed = set(state.context.selected_place_ids) - set(updated_context.selected_place_ids)
                     added = set(updated_context.selected_place_ids) - set(state.context.selected_place_ids)
+                    group_kinds = {group.id: group.kind.value for group in updated_context.request_groups}
+                    for group_id, cards in selection_state["selectedResults"].items():
+                        earlier = page_state.get("selectedResults", {}).get(group_id, {})
+                        learning_cards.extend((group_kinds[group_id], identity, "like", card)
+                                              for identity, card in cards.items() if identity not in earlier)
                     if page_state.get("routeOverrun") is True and removed and not added:
                         route_pages = page_state
+                        route_groups = saved_groups
                         recompute_after_removal = True
+                    elif len(added) == 1:
+                        [identity] = added
+                        anchors = [(group_id, cards[identity]) for group_id, cards in selection_state["selectedResults"].items()
+                                   if identity in cards]
+                        if len(anchors) == 1 and any(item["status"] == "conflict"
+                                                     for item in anchors[0][1].get("suitabilityWarnings", [])):
+                            notice, recommendation_groups, alternative_state = offer_alternatives(
+                                AlternativeRequest(None), updated_context, selection_state, saved_groups,
+                                anchor_identity=(anchors[0][0], identity),
+                            )
+                            page_reply = notice
+                            selection_alternatives = bool(recommendation_groups)
+                            if alternative_state is not None:
+                                page_update = (page_state, alternative_state)
     elif page_target is not None:
         saved = None
         if (updated_context.is_confirmed and not updated_context.uncertainties
@@ -1069,152 +1256,113 @@ async def process_conversation_turn(
             page_reply = "There are no saved recommendations to page through for the current trip. Confirm the current details to get recommendations first."
         else:
             page_state, saved_groups = saved
-            page_reply, recommendation_groups, next_state = next_page(page_target, updated_context, page_state, saved_groups)
+            if alternatives is not None:
+                page_reply, recommendation_groups, next_state = offer_alternatives(
+                    alternatives, updated_context, page_state, saved_groups,
+                )
+            else:
+                page_reply, recommendation_groups, next_state = next_page(
+                    page_target, updated_context, page_state, saved_groups, rejection=rejected_group is not None,
+                )
             if next_state is not None:
                 page_update = (page_state, next_state)
-    elif can_reuse_confirmation and not explicit_stops:
-        # Reuse only a previously accepted, unchanged itinerary context.
-        try:
-            recommendation_started_at = perf_counter()
-
-            itinerary_source_groups = await generate_conversation_recommendations(
-                updated_context,
-                include_internal_route_matrix=(
-                    updated_context.requires_complete_itinerary
-                ),
-            )
-
-            recommendation_seconds += perf_counter() - recommendation_started_at
-
-            itinerary_started_at = perf_counter()
-
-            if updated_context.requires_complete_itinerary:
-                itinerary_text, itinerary_data, itinerary_notice = await _build_capacity_checked_itinerary(
-                    context=updated_context,
-                    recommendation_groups=itinerary_source_groups,
-                )
-
-                itinerary_seconds += perf_counter() - itinerary_started_at
-
-                for group in itinerary_source_groups:
-                    result = group.get("result")
-
-                    if isinstance(result, dict):
-                        result.pop("_internalRouteMatrix", None)
-
-        except ConversationRecommendationAdapterError as error:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=(
-                    "The trip details could not be converted "
-                    "into itinerary recommendations."
-                ),
-            ) from error
-
-        except ConversationItineraryBuilderError as error:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=str(error),
-            ) from error
-
-        external_apis_called = True
-        recommendation_groups = itinerary_source_groups
-
-    elif accepts_summary and not (explicit_stops and updated_context.requires_complete_itinerary):
-        try:
+    elif accepts_summary or can_reuse_confirmation:
+        if accepts_summary:
             updated_context = confirm_travel_context(updated_context)
-        except ValueError as error:
-            raise HTTPException(
-                status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),
-                detail=(
-                    "The trip details cannot be confirmed "
-                    "at the current conversation stage."
-                ),
-            ) from error
-
-        try:
+            confirmation_accepted = True
+        if route_pages is None:
+            if explicit_stops:
+                updated_context = updated_context.model_copy(update={
+                    "selected_place_ids": [],
+                    "request_groups": [
+                        group.model_copy(update={"selected_place_ids": []})
+                        for group in updated_context.request_groups
+                    ],
+                })
+                explicit_stops = False
             recommendation_started_at = perf_counter()
-
-            itinerary_source_groups = await generate_conversation_recommendations(
-                updated_context,
-                include_internal_route_matrix=(
-                    updated_context.requires_complete_itinerary
-                ),
-            )
-
+            try:
+                if updated_context.request_groups:
+                    preference_options = ({"traveller_preferences": profile}
+                                          if profile and updated_context.use_usual_preferences else {})
+                    recommendation_groups = await generate_conversation_recommendations(
+                        updated_context, include_internal_route_matrix=False,
+                        **preference_options,
+                    )
+                    external_apis_called = True
+            except ConversationRecommendationAdapterError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="The confirmed trip details could not be converted into recommendation requests.",
+                ) from error
             recommendation_seconds += perf_counter() - recommendation_started_at
-
-            itinerary_started_at = perf_counter()
-
-            if updated_context.requires_complete_itinerary:
-                itinerary_text, itinerary_data, itinerary_notice = await _build_capacity_checked_itinerary(
-                    context=updated_context,
-                    recommendation_groups=itinerary_source_groups,
-                )
-
-                itinerary_seconds += perf_counter() - itinerary_started_at
-
-                for group in itinerary_source_groups:
-                    result = group.get("result")
-
-                    if isinstance(result, dict):
-                        result.pop("_internalRouteMatrix", None)
-        except ConversationRecommendationAdapterError as error:
-            raise HTTPException(
-                status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),
-                detail=(
-                    "The confirmed trip details could not "
-                    "be converted into recommendation "
-                    "requests."
-                ),
-            ) from error
-        except ConversationItineraryBuilderError as error:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=str(error),
-            ) from error
-
-        external_apis_called = True
-        confirmation_accepted = True
-        recommendation_groups = itinerary_source_groups
+            notices = list(dict.fromkeys(
+                group["result"]["constraintNotice"] for group in recommendation_groups if group["result"].get("constraintNotice")
+            ))
+            if notices:
+                constraint_notice = "\n".join(notices)
+        if updated_context.requires_complete_itinerary and not explicit_stops:
+            itinerary_notice = (
+                ("Choose the places you want from the displayed cards by name or card number, "
+                 "including a hotel for any accommodation you want to use, then ask me to build the itinerary."
+                 if updated_context.is_multi_day else _SELECT_FOR_ROUTE)
+                if route_pages is not None or recommendation_groups
+                else "What kind of place would you like to find and select for the itinerary?"
+            )
 
     if recompute_after_removal or (explicit_stops and updated_context.requires_complete_itinerary
                                   and (can_reuse_confirmation or accepts_summary)):
         itinerary_started_at = perf_counter()
-        if accepts_summary:
-            updated_context = confirm_travel_context(updated_context)
         active_pages = page_update[1] if page_update is not None else (route_pages or {})
         try:
             itinerary_text, itinerary_data = await build_conversation_itinerary(
                 context=updated_context, recommendation_groups=[],
-                selected_results=active_pages.get("selectedResults", {}),
+                selected_results=current_route_selections(updated_context, active_pages, route_groups),
             )
             external_apis_called = True
         except SelectedRouteOverrun as error:
             route_warning = error
             external_apis_called = True
-        except ConversationItineraryBuilderError as error:
+        except (ConversationItineraryBuilderError, SelectionClarification) as error:
             itinerary_notice = str(error)
         itinerary_seconds += perf_counter() - itinerary_started_at
         if route_pages is not None:
             revised_pages = {**active_pages}
             if route_warning is not None:
                 revised_pages["routeOverrun"] = True
+                revised_pages["pendingRouteOverrun"] = overrun_offer(route_warning, updated_context, active_pages)
             else:
                 revised_pages.pop("routeOverrun", None)
+                revised_pages.pop("pendingRouteOverrun", None)
             if revised_pages != route_pages:
                 page_update = (route_pages, revised_pages)
+
+    if (route_warning is None and accepted_overrun_details is None and _has_selected_cards(state.context)
+            and (context_key(state.context) != context_key(updated_context)
+                 or state.context.selected_place_ids != updated_context.selected_place_ids
+                 or any(old.selected_place_ids != new.selected_place_ids
+                        for old, new in zip(state.context.request_groups, updated_context.request_groups)))):
+        if page_update is None and (saved := load_recommendation_pages(state)) is not None:
+            page_update = (saved[0], saved[0])
+        if page_update is not None:
+            previous_page, next_page_state = page_update
+            page_update = (previous_page, {
+                key: value for key, value in next_page_state.items()
+                if key not in {"routeOverrun", "pendingRouteOverrun"}
+            })
 
     if itinerary_text is not None:
         assistant_text = "\n\n".join(filter(None, (selection_reply, itinerary_text, TRIP_DECISION_QUESTION)))
         message_type = ConversationMessageType.ITINERARY
         next_action = ConversationNextAction.ASK_MODIFY_OR_NEW_TRIP
-        updated_context = updated_context.model_copy(update={"awaiting_trip_decision": True})
+        updated_context = updated_context.model_copy(update={
+            "awaiting_trip_decision": True, "stage": TravelContextStage.COMPLETED,
+        })
 
     elif route_warning is not None:
         assistant_text = "\n\n".join(filter(None, (selection_reply, str(route_warning))))
         message_type = ConversationMessageType.WARNING
-        next_action = ConversationNextAction.NONE
+        next_action = ConversationNextAction.RESOLVE_ROUTE_WARNING
 
     elif selection_reply is not None or page_reply is not None or itinerary_notice is not None:
         assistant_text = "\n\n".join(filter(None, (selection_reply, page_reply, itinerary_notice)))
@@ -1308,8 +1456,8 @@ async def process_conversation_turn(
         reply is not None
         and interpretation.response_intent.value in {"requestAdvice", "askTravelQuestion", "socialChat"}
         and (
-            "?" in request.text
-            or re.search(r"^\s*(?:what|which|why|how|can|could|should|would|is|are|do|does|tell me|explain|recommend|hello|hi\b|hey|thanks|thank you)", request.text, re.I)
+            "?" in planning_text
+            or re.search(r"^\s*(?:what|which|why|how|can|could|should|would|is|are|do|does|tell me|explain|recommend|hello|hi\b|hey|thanks|thank you)", planning_text, re.I)
         )
     ):
         # Answer the actual message; resume collection on a later turn rather
@@ -1408,25 +1556,89 @@ async def process_conversation_turn(
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.NONE
 
+    if ((message_type is ConversationMessageType.CONFIRMATION
+         or message_type is ConversationMessageType.TEXT
+         and assistant_text == build_request_preference_question(updated_context)) and profile
+            and updated_context.use_usual_preferences is None and not excluded_scope
+            and any(usual_preferences(profile, updated_context, group) for group in updated_context.request_groups)):
+        assistant_text = REUSE_QUESTION
+        message_type = ConversationMessageType.TEXT
+        next_action = ConversationNextAction.REQUEST_PREFERENCE_REUSE
+        updated_context = updated_context.model_copy(update={
+            "stage": TravelContextStage.COLLECTING, "is_confirmed": False, "confirmation_summary": None,
+        })
+
+    if (recommendation_groups and updated_context.requires_complete_itinerary
+            and not explicit_stops and not updated_context.awaiting_trip_decision):
+        next_action = ConversationNextAction.REQUEST_PLACE_SELECTION
+    elif (selection_text is not None and next_action is ConversationNextAction.NONE
+          and updated_context.is_confirmed and _has_selected_cards(updated_context)):
+        next_action = ConversationNextAction.REQUEST_ITINERARY
+
     location_verification_pending = _has_unverified_context_location(
         updated_context
     )
 
+    if constraint_notice:
+        if recommendation_groups and not any(group["result"]["count"] for group in recommendation_groups):
+            assistant_text = constraint_notice
+        else:
+            assistant_text = f"{assistant_text}\n\n{constraint_notice}"
+
     if message_type is not ConversationMessageType.CONFIRMATION:
         assistant_text = _apply_conversation_punctuation_style(assistant_text)
 
+    scope_notice_shown = excluded_scope and evidence_notice != SCOPE_NOTICE
+    if scope_notice_shown and len(assistant_text) + len(SCOPE_NOTICE) + 2 <= 4000:
+        assistant_text = f"{SCOPE_NOTICE}\n\n{assistant_text}"
+
     forecast = await trip_period_forecast(updated_context, itinerary_data) if external_apis_called else []
-    forecast_text = coverage_notice(forecast, limit=4000 - len(assistant_text) - 2)
+    message_limit = 16000 if itinerary_data and itinerary_data.get("days") else 4000
+    forecast_text = coverage_notice(forecast, limit=message_limit - len(assistant_text) - 2)
     if forecast_text:
         assistant_text += "\n\n" + forecast_text
 
     assistant_id = f"assistant_{uuid4().hex}"
-    if route_warning is not None and route_pages is None:
-        page_update = (None, {**new_recommendation_page_state(updated_context, assistant_id, []), "routeOverrun": True})
-    if recommendation_groups and page_target is None:
+    if recommendation_groups and page_target is None and not selection_alternatives:
         recommendation_groups = ranked_groups(recommendation_groups)
-        page_update = (None, new_recommendation_page_state(updated_context, assistant_id, recommendation_groups))
+        new_pages = new_recommendation_page_state(updated_context, assistant_id, recommendation_groups)
+        for group in recommendation_groups:
+            for place in group["result"]["topRecommendations"]:
+                if not place.get("explicitlyRequested") or not any(
+                    item["status"] == "conflict" for item in place.get("suitabilityWarnings", [])
+                ):
+                    continue
+                notice, _, alternative_state = offer_alternatives(
+                    AlternativeRequest(None), updated_context, new_pages, recommendation_groups,
+                    anchor_identity=(group["requestGroupId"], place.get("fsqId") or place.get("id")),
+                )
+                if notice:
+                    assistant_text += "\n\n" + notice
+                    page_reply = notice
+                if alternative_state is not None:
+                    new_pages = alternative_state
+        page_update = (None, new_pages)
 
+    rejection_feedback = {}
+    if rejected_group is not None and page_update is not None and page_update[0] is not None:
+        prior, updated = page_update
+        for group_id, identities in updated.get("rejectedResults", {}).items():
+            new_identities = [identity for identity in identities
+                              if identity not in prior.get("rejectedResults", {}).get(group_id, [])]
+            if new_identities:
+                rejection_feedback[group_id] = new_identities
+                kind = next(group.kind.value for group in updated_context.request_groups if group.id == group_id)
+                result = next(group["result"] for group in saved_groups if group["requestGroupId"] == group_id)
+                learning_cards.extend(
+                    (kind, identity, "avoid", place)
+                    for place in [*result["topRecommendations"], *result["moreRecommendations"]]
+                    if (identity := place.get("fsqId") or place.get("id")) in new_identities
+                )
+
+    navigation = (
+        navigation_plan(updated_context, itinerary_data, next_context_revision)
+        if itinerary_data is not None and message_type is ConversationMessageType.ITINERARY else None
+    )
     assistant_message = AssistantConversationMessage(
         id=assistant_id,
         sequence=request.traveller_message_sequence + 1,
@@ -1434,6 +1646,7 @@ async def process_conversation_turn(
         text=assistant_text,
         created_at=created_at,
         data={
+            **({"recommendationRejections": rejection_feedback} if rejection_feedback else {}),
             "openAiConnected": page_target is None and selection_text is None and not (simple_gps or gps_waiting),
             "structuredInterpretation": page_target is None and selection_text is None and not (simple_gps or gps_waiting),
             "interpretationAction": interpretation.action.value,
@@ -1470,11 +1683,13 @@ async def process_conversation_turn(
             "locationVerificationPending": location_verification_pending,
             "externalApisCalled": external_apis_called,
             "recommendationGroups": recommendation_groups,
-            "showRecommendationNotice": page_reply is not None or itinerary_notice is not None or bool(forecast_text),
+            "showRecommendationNotice": (page_reply is not None or itinerary_notice is not None
+                                         or bool(forecast_text) or scope_notice_shown or bool(constraint_notice)),
             "itinerary": itinerary_data,
+            **({"navigationPlan": navigation} if navigation is not None else {}),
             **({"tripForecast": forecast} if forecast else {}),
-            **({"routeOverrun": {"requiredSeconds": route_warning.required_seconds,
-                                "availableSeconds": route_warning.available_seconds}} if route_warning else {}),
+            **({"routeOverrun": route_warning.details()} if route_warning else {}),
+            **({"routeOverrun": accepted_overrun_details} if accepted_overrun_details else {}),
             "firestoreMessageValidated": True,
         },
     )
@@ -1488,7 +1703,6 @@ async def process_conversation_turn(
         next_action=next_action,
         context=updated_context,
         assistant_messages=[assistant_message],
-        suggested_chat_title=suggested_chat_title,
         created_at=created_at,
         metadata={
             "operation": request.operation.value,
@@ -1501,13 +1715,21 @@ async def process_conversation_turn(
 
     persistence_started_at = perf_counter()
 
-    persistence_options = {"recommendation_pages": page_update} if page_update is not None else {}
-    persisted_response = persist_conversation_response(
-        state=state,
-        request=request,
-        response=response,
-        **persistence_options,
-    )
+    if edit is not None:
+        persisted_response = await run_in_threadpool(
+            persist_historical_edit, edit, request, response, page_update,
+        )
+    else:
+        persistence_options = {"recommendation_pages": page_update} if page_update is not None else {}
+        if profile is not None and profile.get("learningEnabled", True):
+            if events := collect_events(state.chat_id, learning_cards):
+                persistence_options["learning_events"] = events
+        persisted_response = persist_conversation_response(
+            state=state,
+            request=request,
+            response=response,
+            **persistence_options,
+        )
 
     persistence_seconds = perf_counter() - persistence_started_at
 
