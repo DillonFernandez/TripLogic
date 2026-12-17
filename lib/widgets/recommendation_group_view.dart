@@ -144,7 +144,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
                         Text(
                           'Selected',
                           style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.primary,
+                            color: theme.colorScheme.secondary,
                           ),
                         ),
                       if (recommendation.score != null) ...[

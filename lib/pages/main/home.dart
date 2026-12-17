@@ -1887,8 +1887,8 @@ class _HomePageState extends State<HomePage> {
                             child: Container(
                               height: 34,
                               width: 34,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF1F7A5A),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary,
                                 shape: BoxShape.circle,
                               ),
                               alignment: Alignment.center,
@@ -1896,7 +1896,7 @@ class _HomePageState extends State<HomePage> {
                                 _profileInitials,
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: colorScheme.onPrimary,
                                 ),
                               ),
                             ),

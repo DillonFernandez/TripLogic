@@ -49,13 +49,16 @@ class AppTheme {
       surface: AppColors.lightSurface,
       onSurface: AppColors.lightTextPrimary,
       onSurfaceVariant: AppColors.lightTextSecondary,
-      secondary: AppColors.primary,
+      secondary: AppColors.lightAccent,
       onSecondary: AppColors.white,
       surfaceContainerLow: AppColors.lightPanel,
       outlineVariant: AppColors.lightTextSecondary.withValues(alpha: 0.32),
     );
 
-    final baseTextTheme = Typography.material2021().black;
+    final baseTextTheme = Typography.material2021().black.apply(
+      bodyColor: colorScheme.onSurface,
+      displayColor: colorScheme.onSurface,
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -81,20 +84,23 @@ class AppTheme {
 
   static ThemeData get darkTheme {
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.primary,
+      seedColor: AppColors.darkPrimary,
       brightness: Brightness.dark,
-      primary: AppColors.primary,
-      onPrimary: AppColors.white,
+      primary: AppColors.darkPrimary,
+      onPrimary: AppColors.darkSurface,
       surface: AppColors.darkSurface,
       onSurface: AppColors.darkTextPrimary,
       onSurfaceVariant: AppColors.darkTextSecondary,
-      secondary: AppColors.primary,
-      onSecondary: AppColors.white,
+      secondary: AppColors.darkAccent,
+      onSecondary: AppColors.darkSurface,
       surfaceContainerLow: AppColors.darkPanel,
       outlineVariant: AppColors.darkTextSecondary.withValues(alpha: 0.32),
     );
 
-    final baseTextTheme = Typography.material2021().white;
+    final baseTextTheme = Typography.material2021().white.apply(
+      bodyColor: colorScheme.onSurface,
+      displayColor: colorScheme.onSurface,
+    );
 
     return ThemeData(
       useMaterial3: true,

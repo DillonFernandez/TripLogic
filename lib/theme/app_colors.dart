@@ -12,13 +12,16 @@ class AppColors {
 
   static const Color lightSurface = Color(0xFFFFFFFF);
   static const Color lightPanel = Color(0xFFF5F5F5);
-  static const Color lightTextPrimary = Color(0xFF1E1E1E);
+  static const Color lightTextPrimary = Color(0xFF172B23);
   static const Color lightTextSecondary = Color(0xFF6F6F6F);
+  static const Color lightAccent = Color(0xFF7D4D03);
 
-  static const Color darkSurface = Color(0xFF000000);
-  static const Color darkPanel = Color(0xFF121212);
-  static const Color darkTextPrimary = Color(0xFFF1F1F1);
+  static const Color darkPrimary = Color(0xFF69BD9A);
+  static const Color darkSurface = Color(0xFF121212);
+  static const Color darkPanel = Color(0xFF1E1E1E);
+  static const Color darkTextPrimary = Color(0xFFE7F0EB);
   static const Color darkTextSecondary = Color(0xFFB0B0B0);
+  static const Color darkAccent = Color(0xFFF6AD55);
 
   static const Color white = Color(0xFFFFFFFF);
   static const Color black = Color(0xFF000000);
