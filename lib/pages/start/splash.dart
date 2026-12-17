@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:trip_logic/pages/start/login.dart';
 import 'package:trip_logic/pages/start/terms_privacy.dart';
 import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/theme/app_theme.dart';
 
 PageRoute<T> _fadeRoute<T>(Widget page) => PageRouteBuilder<T>(
   pageBuilder: (_, _, _) => page,
@@ -270,9 +271,6 @@ class _BrandBadge extends StatelessWidget {
     final containerColor = isDark
         ? AppColors.black.withValues(alpha: 0.30)
         : AppColors.white.withValues(alpha: 0.72);
-    final containerBorderColor = isDark
-        ? AppColors.white.withValues(alpha: 0.24)
-        : theme.colorScheme.onSurface.withValues(alpha: 0.12);
     final textColor = isDark ? AppColors.white : theme.colorScheme.onSurface;
 
     return Semantics(
@@ -283,7 +281,6 @@ class _BrandBadge extends StatelessWidget {
         decoration: BoxDecoration(
           color: containerColor,
           borderRadius: const BorderRadius.all(Radius.circular(24)),
-          border: Border.all(color: containerBorderColor),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -367,12 +364,9 @@ class _SplashContentPanel extends StatelessWidget {
                       vertical: 7,
                     ),
                     decoration: BoxDecoration(
-                      color: colorScheme.primary.withValues(alpha: 0.10),
+                      color: colorScheme.surfaceContainerLow,
                       borderRadius: const BorderRadius.all(
                         Radius.circular(999),
-                      ),
-                      border: Border.all(
-                        color: colorScheme.primary.withValues(alpha: 0.16),
                       ),
                     ),
                     child: Row(
@@ -381,13 +375,13 @@ class _SplashContentPanel extends StatelessWidget {
                         Icon(
                           Icons.near_me_rounded,
                           size: 15,
-                          color: colorScheme.primary,
+                          color: colorScheme.onSurfaceVariant,
                         ),
                         const SizedBox(width: 7),
                         Text(
                           'PERSONALIZED TRAVEL',
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: colorScheme.primary,
+                            color: colorScheme.onSurfaceVariant,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.75,
                           ),
@@ -652,11 +646,8 @@ class _SlideToExploreState extends State<_SlideToExplore> {
                 borderRadius: _borderRadius,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerLow,
+                    color: AppTheme.controlSurface(colorScheme),
                     borderRadius: _borderRadius,
-                    border: Border.all(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.62),
-                    ),
                   ),
                   child: TweenAnimationBuilder<double>(
                     tween: Tween<double>(end: _dragPosition),
@@ -676,12 +667,11 @@ class _SlideToExploreState extends State<_SlideToExplore> {
                         height: _thumbSize,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: primary,
-                          border: Border.all(
-                            color: colorScheme.onPrimary.withValues(
-                              alpha: 0.22,
-                            ),
-                          ),
+                          color:
+                              _isDragging &&
+                                  theme.brightness == Brightness.light
+                              ? AppColors.primaryLight
+                              : primary,
                           boxShadow: [
                             BoxShadow(
                               color: primary.withValues(alpha: 0.20),

@@ -58,22 +58,29 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
   Future<void> _confirmReset() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Reset travel preferences?'),
-        content: const Text(
-          'This clears your manual and learned preferences. Your chats and learning setting are kept.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+      builder: (context) {
+        final colors = Theme.of(context).colorScheme;
+        return AlertDialog(
+          title: const Text('Reset travel preferences?'),
+          content: const Text(
+            'This clears your manual and learned preferences. Your chats and learning setting are kept.',
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Reset preferences'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.error,
+                foregroundColor: colors.onError,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Reset preferences'),
+            ),
+          ],
+        );
+      },
     );
     if (mounted && confirmed == true) {
       await _save({'action': 'reset', 'confirmed': true});

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/startup_background.dart';
 
 enum _LegalDocument { terms, privacy }
@@ -355,9 +356,6 @@ class _LegalBrandBadge extends StatelessWidget {
     final containerColor = isDark
         ? AppColors.black.withValues(alpha: 0.22)
         : AppColors.white.withValues(alpha: 0.72);
-    final containerBorderColor = isDark
-        ? AppColors.white.withValues(alpha: 0.22)
-        : colorScheme.onSurface.withValues(alpha: 0.12);
     final innerCircleColor = isDark
         ? AppColors.white.withValues(alpha: 0.14)
         : colorScheme.onSurface.withValues(alpha: 0.10);
@@ -371,7 +369,6 @@ class _LegalBrandBadge extends StatelessWidget {
         decoration: BoxDecoration(
           color: containerColor,
           borderRadius: const BorderRadius.all(Radius.circular(24)),
-          border: Border.all(color: containerBorderColor),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -421,14 +418,11 @@ class _BackButton extends StatelessWidget {
     final materialColor = isDark
         ? AppColors.black.withValues(alpha: 0.24)
         : AppColors.white.withValues(alpha: 0.72);
-    final borderColor = isDark
-        ? AppColors.white.withValues(alpha: 0.22)
-        : colorScheme.onSurface.withValues(alpha: 0.12);
     final iconColor = isDark ? AppColors.white : colorScheme.onSurface;
 
     return Material(
       color: materialColor,
-      shape: CircleBorder(side: BorderSide(color: borderColor)),
+      shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
@@ -457,9 +451,8 @@ class _SectionLabel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: colorScheme.primary.withValues(alpha: 0.10),
+        color: colorScheme.surfaceContainerHighest,
         borderRadius: const BorderRadius.all(Radius.circular(999)),
-        border: Border.all(color: colorScheme.primary.withValues(alpha: 0.16)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -467,7 +460,7 @@ class _SectionLabel extends StatelessWidget {
           Icon(
             Icons.verified_user_outlined,
             size: 15,
-            color: colorScheme.primary,
+            color: colorScheme.onSurfaceVariant,
           ),
           const SizedBox(width: 7),
           Flexible(
@@ -476,7 +469,7 @@ class _SectionLabel extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(
-                color: colorScheme.primary,
+                color: colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.75,
               ),
@@ -504,9 +497,8 @@ class _LegalNotice extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: colorScheme.primary.withValues(alpha: 0.065),
+        color: colorScheme.surfaceContainerLow,
         borderRadius: const BorderRadius.all(Radius.circular(22)),
-        border: Border.all(color: colorScheme.primary.withValues(alpha: 0.15)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -515,12 +507,12 @@ class _LegalNotice extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: colorScheme.primary.withValues(alpha: 0.13),
+              color: AppTheme.iconSurface(colorScheme),
               borderRadius: const BorderRadius.all(Radius.circular(13)),
             ),
             child: Icon(
               Icons.info_outline_rounded,
-              color: colorScheme.primary,
+              color: colorScheme.onSurfaceVariant,
               size: 21,
             ),
           ),
@@ -579,8 +571,8 @@ class _DocumentPill extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final termsSelected = selectedDocument == _LegalDocument.terms;
 
-    final activeTabTextColor = colorScheme.onPrimary;
-    final inactiveTabTextColor = colorScheme.onSurfaceVariant;
+    final activeTabTextColor = colorScheme.onInverseSurface;
+    final inactiveTabTextColor = colorScheme.onSurface;
     final activeTabStyle = theme.textTheme.titleSmall?.copyWith(
       color: activeTabTextColor,
       fontSize: 13,
@@ -598,11 +590,8 @@ class _DocumentPill extends StatelessWidget {
       height: 60,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: AppTheme.controlSurface(colorScheme),
         borderRadius: const BorderRadius.all(Radius.circular(20)),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.58),
-        ),
       ),
       child: LayoutBuilder(
         builder: (_, constraints) {
@@ -618,11 +607,11 @@ class _DocumentPill extends StatelessWidget {
                   width: tabWidth,
                   height: double.infinity,
                   decoration: BoxDecoration(
-                    color: colorScheme.primary,
+                    color: colorScheme.inverseSurface,
                     borderRadius: const BorderRadius.all(Radius.circular(15)),
                     boxShadow: [
                       BoxShadow(
-                        color: colorScheme.primary.withValues(alpha: 0.20),
+                        color: colorScheme.shadow.withValues(alpha: 0.14),
                         blurRadius: 14,
                         spreadRadius: -5,
                         offset: const Offset(0, 6),
@@ -755,8 +744,6 @@ class _LegalDocumentView extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final dividerColor = colorScheme.outlineVariant.withValues(alpha: 0.20);
     final expansionTheme = theme.copyWith(
-      highlightColor: AppColors.transparent,
-      hoverColor: AppColors.transparent,
       splashFactory: NoSplash.splashFactory,
       expansionTileTheme: const ExpansionTileThemeData(
         shape: RoundedRectangleBorder(
@@ -774,11 +761,8 @@ class _LegalDocumentView extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: colorScheme.primary.withValues(alpha: 0.065),
+            color: colorScheme.surfaceContainerLow,
             borderRadius: const BorderRadius.all(Radius.circular(22)),
-            border: Border.all(
-              color: colorScheme.primary.withValues(alpha: 0.14),
-            ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -787,7 +771,7 @@ class _LegalDocumentView extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.13),
+                  color: AppTheme.iconSurface(colorScheme),
                   borderRadius: const BorderRadius.all(Radius.circular(14)),
                 ),
                 child: Icon(
@@ -795,7 +779,7 @@ class _LegalDocumentView extends StatelessWidget {
                       ? Icons.shield_outlined
                       : Icons.description_outlined,
                   size: 22,
-                  color: colorScheme.primary,
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(width: 14),
@@ -923,20 +907,20 @@ class _LegalExpansionTile extends StatelessWidget {
           maintainState: true,
           tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-          iconColor: colorScheme.primary,
+          iconColor: colorScheme.onSurface,
           collapsedIconColor: colorScheme.onSurfaceVariant,
           leading: Container(
             width: 36,
             height: 36,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: colorScheme.primary.withValues(alpha: 0.11),
+              color: AppTheme.iconSurface(colorScheme),
               borderRadius: const BorderRadius.all(Radius.circular(12)),
             ),
             child: Text(
               section.number,
               style: theme.textTheme.titleMedium?.copyWith(
-                color: colorScheme.primary,
+                color: colorScheme.onSurfaceVariant,
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
               ),
@@ -1018,13 +1002,13 @@ class _ContactSection extends StatelessWidget {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.11),
+                  color: AppTheme.iconSurface(colorScheme),
                   borderRadius: const BorderRadius.all(Radius.circular(12)),
                 ),
                 child: Icon(
                   Icons.support_agent_rounded,
                   size: 20,
-                  color: colorScheme.primary,
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ),
 
@@ -1092,7 +1076,7 @@ class _ContactRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 19, color: colorScheme.primary),
+        Icon(icon, size: 19, color: colorScheme.onSurfaceVariant),
 
         const SizedBox(width: 11),
 
@@ -1150,10 +1134,7 @@ class _AgreementArea extends StatelessWidget {
       onPressed: onDecline,
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(52),
-        foregroundColor: colorScheme.onSurfaceVariant,
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.82),
-        ),
+        foregroundColor: colorScheme.onSurface,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
@@ -1212,7 +1193,13 @@ class _AgreementArea extends StatelessWidget {
                               dimension: 24,
                               child: Checkbox(
                                 value: value,
-                                activeColor: colorScheme.primary,
+                                side: BorderSide.none,
+                                fillColor: WidgetStateProperty.resolveWith(
+                                  (states) =>
+                                      states.contains(WidgetState.selected)
+                                      ? colorScheme.primary
+                                      : colorScheme.onSurfaceVariant,
+                                ),
                                 checkColor: colorScheme.onPrimary,
                                 materialTapTargetSize:
                                     MaterialTapTargetSize.shrinkWrap,

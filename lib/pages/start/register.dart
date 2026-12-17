@@ -7,6 +7,7 @@ import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/start/login.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/startup_background.dart';
 
 class RegisterPage extends StatefulWidget {
@@ -147,10 +148,12 @@ class _RegisterPageState extends State<RegisterPage> {
 
   void _showSnackBar(
     String message,
-    Color backgroundColor,
+    AppStatus status,
     IconData iconData, [
     Duration duration = const Duration(seconds: 4),
   ]) {
+    final brightness = Theme.of(context).brightness;
+    final foreground = AppStatus.foreground(brightness);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -158,19 +161,19 @@ class _RegisterPageState extends State<RegisterPage> {
           behavior: SnackBarBehavior.floating,
           duration: duration,
           margin: const EdgeInsets.all(18),
-          backgroundColor: backgroundColor,
+          backgroundColor: status.background(brightness),
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(16)),
           ),
           content: Row(
             children: [
-              Icon(iconData, color: AppColors.white),
+              Icon(iconData, color: foreground),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   message,
-                  style: const TextStyle(
-                    color: AppColors.white,
+                  style: TextStyle(
+                    color: foreground,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -182,7 +185,7 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   void _showError(String message) {
-    _showSnackBar(message, AppColors.error, Icons.error_outline_rounded);
+    _showSnackBar(message, AppStatus.error, Icons.error_outline_rounded);
   }
 
   void _showVerificationMessage(bool verificationSent, String email) {
@@ -190,7 +193,7 @@ class _RegisterPageState extends State<RegisterPage> {
       verificationSent
           ? 'Account created! Check $email to verify your email.'
           : 'Account created, but the verification email could not be sent.',
-      verificationSent ? AppColors.success : AppColors.warning,
+      verificationSent ? AppStatus.success : AppStatus.warning,
       verificationSent
           ? Icons.mark_email_read_rounded
           : Icons.warning_amber_rounded,
@@ -462,9 +465,10 @@ class _RegisterPanel extends StatelessWidget {
                           style: FilledButton.styleFrom(
                             backgroundColor: colorScheme.primary,
                             foregroundColor: colorScheme.onPrimary,
-                            disabledBackgroundColor: colorScheme.primary
-                                .withValues(alpha: 0.72),
-                            disabledForegroundColor: colorScheme.onPrimary,
+                            disabledBackgroundColor:
+                                colorScheme.surfaceContainerHighest,
+                            disabledForegroundColor:
+                                colorScheme.onSurfaceVariant,
                             shape: const RoundedRectangleBorder(
                               borderRadius: BorderRadius.all(
                                 Radius.circular(17),
@@ -476,7 +480,7 @@ class _RegisterPanel extends StatelessWidget {
                                   dimension: 24,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2.5,
-                                    color: colorScheme.onPrimary,
+                                    color: colorScheme.onSurfaceVariant,
                                   ),
                                 )
                               : const Text(
@@ -572,27 +576,19 @@ class _UiInputField extends StatelessWidget {
       onSubmitted: onSubmitted,
       decoration: InputDecoration(
         hintText: hintText,
-        prefixIcon: Icon(
-          icon,
-          size: 20,
-          color: colorScheme.primary.withValues(alpha: 0.88),
-        ),
+        prefixIcon: Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
         suffixIcon: suffixIcon,
         filled: true,
-        fillColor: colorScheme.surfaceContainerLow,
+        fillColor: AppTheme.inputFill(colorScheme),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 18,
           vertical: 19,
         ),
         hintStyle: theme.textTheme.bodyMedium?.copyWith(
-          color: colorScheme.onSurfaceVariant,
+          color: colorScheme.onSurface,
           fontSize: 14,
         ),
-        enabledBorder: enabledBorder,
-        focusedBorder: OutlineInputBorder(
-          borderRadius: borderRadius,
-          borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
-        ),
+        border: enabledBorder,
       ),
     );
   }
@@ -708,9 +704,6 @@ class _AuthBrandBadge extends StatelessWidget {
     final containerColor = isDark
         ? AppColors.black.withValues(alpha: 0.22)
         : AppColors.white.withValues(alpha: 0.72);
-    final containerBorderColor = isDark
-        ? AppColors.white.withValues(alpha: 0.22)
-        : colorScheme.onSurface.withValues(alpha: 0.12);
     final innerCircleColor = isDark
         ? AppColors.white.withValues(alpha: 0.14)
         : colorScheme.onSurface.withValues(alpha: 0.10);
@@ -724,7 +717,6 @@ class _AuthBrandBadge extends StatelessWidget {
         decoration: BoxDecoration(
           color: containerColor,
           borderRadius: const BorderRadius.all(Radius.circular(24)),
-          border: Border.all(color: containerBorderColor),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -774,16 +766,13 @@ class _BackButton extends StatelessWidget {
     final materialColor = isDark
         ? AppColors.black.withValues(alpha: 0.24)
         : AppColors.white.withValues(alpha: 0.72);
-    final borderColor = isDark
-        ? AppColors.white.withValues(alpha: 0.22)
-        : colorScheme.onSurface.withValues(alpha: 0.12);
     final iconColor = isDark ? AppColors.white : colorScheme.onSurface;
 
     return Tooltip(
       message: 'Back',
       child: Material(
         color: materialColor,
-        shape: CircleBorder(side: BorderSide(color: borderColor)),
+        shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
@@ -818,11 +807,8 @@ class _LoginRegisterPill extends StatelessWidget {
       height: 60 + extraHeight,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: AppTheme.controlSurface(colorScheme),
         borderRadius: const BorderRadius.all(Radius.circular(20)),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.58),
-        ),
       ),
       child: Row(
         children: [
@@ -837,7 +823,7 @@ class _LoginRegisterPill extends StatelessWidget {
                   child: Text(
                     'Login',
                     style: theme.textTheme.titleSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                      color: colorScheme.onSurface,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
@@ -852,11 +838,11 @@ class _LoginRegisterPill extends StatelessWidget {
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: colorScheme.primary,
+                  color: colorScheme.inverseSurface,
                   borderRadius: const BorderRadius.all(Radius.circular(15)),
                   boxShadow: [
                     BoxShadow(
-                      color: colorScheme.primary.withValues(alpha: 0.20),
+                      color: colorScheme.shadow.withValues(alpha: 0.14),
                       blurRadius: 14,
                       spreadRadius: -5,
                       offset: const Offset(0, 6),
@@ -866,7 +852,7 @@ class _LoginRegisterPill extends StatelessWidget {
                 child: Text(
                   'Register',
                   style: theme.textTheme.titleSmall?.copyWith(
-                    color: colorScheme.onPrimary,
+                    color: colorScheme.onInverseSurface,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -945,9 +931,6 @@ class _SocialButton extends StatelessWidget {
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
         borderRadius: const BorderRadius.all(Radius.circular(17)),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.58),
-        ),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,

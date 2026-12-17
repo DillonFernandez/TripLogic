@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/models/recommendation_group.dart';
 import 'package:trip_logic/models/travel_context.dart';
 
@@ -27,7 +29,7 @@ class RecommendationGroupView extends StatelessWidget {
               Icon(
                 _groupIcon(group.recommendationType),
                 size: 20,
-                color: theme.colorScheme.primary,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -42,7 +44,7 @@ class RecommendationGroupView extends StatelessWidget {
                 Text(
                   '${recommendations.length}',
                   style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.primary,
+                    color: theme.colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -118,13 +120,13 @@ class _PlaceRecommendationCard extends StatelessWidget {
                     height: 30,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                      color: AppTheme.iconSurface(theme.colorScheme),
                       shape: BoxShape.circle,
                     ),
                     child: Text(
                       '${recommendation.rank}',
                       style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.primary,
+                        color: theme.colorScheme.onSurface,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -153,7 +155,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
                           'Match score: '
                           '${recommendation.score!.toStringAsFixed(1)}',
                           style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.primary,
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -229,6 +231,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
               const SizedBox(height: 8),
               _InformationRow(
                 icon: _weatherIcon(weather?.status),
+                status: _weatherStatus(weather?.status),
                 text: 'Visit forecast: $forecast',
               ),
             ],
@@ -236,6 +239,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
               const SizedBox(height: 8),
               _InformationRow(
                 icon: _weatherIcon(weather!.status),
+                status: _weatherStatus(weather.status),
                 text: weather.message!,
               ),
             ],
@@ -256,6 +260,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
                   icon: warning.status == 'unknown'
                       ? Icons.info_outline
                       : Icons.warning_amber_rounded,
+                  status: AppStatus.warning,
                   text: warning.evidence.isEmpty
                       ? warning.message
                       : '${warning.message}\nEvidence: ${warning.evidence}',
@@ -342,10 +347,11 @@ String? _cardDescription(PlaceRecommendation place, TravelRequestKind kind) {
 }
 
 class _InformationRow extends StatelessWidget {
-  const _InformationRow({required this.icon, required this.text});
+  const _InformationRow({required this.icon, required this.text, this.status});
 
   final IconData icon;
   final String text;
+  final AppStatus? status;
 
   @override
   Widget build(BuildContext context) {
@@ -354,7 +360,13 @@ class _InformationRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 17, color: theme.colorScheme.onSurfaceVariant),
+        Icon(
+          icon,
+          size: 17,
+          color:
+              status?.background(theme.brightness) ??
+              theme.colorScheme.onSurfaceVariant,
+        ),
         const SizedBox(width: 7),
         Expanded(
           child: Text(
@@ -513,3 +525,10 @@ IconData _weatherIcon(String? status) {
       return Icons.cloud_outlined;
   }
 }
+
+AppStatus? _weatherStatus(String? status) => switch (status) {
+  'suitable' => AppStatus.success,
+  'warning' => AppStatus.warning,
+  'unsuitable' => AppStatus.error,
+  _ => null,
+};

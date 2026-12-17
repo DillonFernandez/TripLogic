@@ -9,6 +9,7 @@ import 'package:trip_logic/pages/main/travel_preferences.dart';
 import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/widgets/profile_avatar_background.dart';
 
 const _profileDialogShape = RoundedRectangleBorder(
   borderRadius: BorderRadius.all(Radius.circular(24)),
@@ -485,6 +486,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
               surfaceTintColor: AppColors.transparent,
               headerBackgroundColor: pickerColorScheme.surfaceContainerLow,
               headerForegroundColor: pickerColorScheme.onSurface,
+              todayBorder: BorderSide.none,
               shape: _profileDialogShape,
             ),
           ),
@@ -685,10 +687,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
             final theme = Theme.of(dialogContext);
             final colorScheme = theme.colorScheme;
-            final focusedInputBorder = OutlineInputBorder(
-              borderRadius: _profileDialogInputBorder.borderRadius,
-              borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
-            );
 
             return AlertDialog(
               scrollable: true,
@@ -718,7 +716,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                         labelText: 'Current email',
                         prefixIcon: const Icon(Icons.mail_outline_rounded),
                         filled: true,
-                        fillColor: colorScheme.surfaceContainerLow,
+                        fillColor: AppTheme.inputFill(colorScheme),
                         border: _profileDialogInputBorder,
                         disabledBorder: _profileDialogInputBorder,
                       ),
@@ -755,9 +753,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                           Icons.mark_email_unread_outlined,
                         ),
                         filled: true,
-                        fillColor: colorScheme.surfaceContainerLow,
+                        fillColor: AppTheme.inputFill(colorScheme),
                         border: _profileDialogInputBorder,
-                        focusedBorder: focusedInputBorder,
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -800,9 +797,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                           ),
                         ),
                         filled: true,
-                        fillColor: colorScheme.surfaceContainerLow,
+                        fillColor: AppTheme.inputFill(colorScheme),
                         border: _profileDialogInputBorder,
-                        focusedBorder: focusedInputBorder,
                       ),
                     ),
                     if (requestError != null) ...[
@@ -1017,10 +1013,10 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
           contentPadding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
           actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-          title: const _ProfileDialogTitle(
+          title: _ProfileDialogTitle(
             icon: Icons.logout_rounded,
             title: 'Log out?',
-            accentColor: AppColors.error,
+            accentColor: theme.colorScheme.error,
           ),
           content: Text(
             'You will need to log in again to access your account.',
@@ -1033,8 +1029,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
             ),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.error,
-                foregroundColor: AppColors.white,
+                backgroundColor: theme.colorScheme.error,
+                foregroundColor: theme.colorScheme.onError,
               ),
               onPressed: () => Navigator.pop(dialogContext, true),
               child: const Text('Log out'),
@@ -1064,6 +1060,9 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   }
 
   void _showMessage(String message, {bool isError = false}) {
+    final brightness = Theme.of(context).brightness;
+    final status = isError ? AppStatus.error : AppStatus.success;
+    final foreground = AppStatus.foreground(brightness);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -1071,7 +1070,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 4),
           margin: const EdgeInsets.all(18),
-          backgroundColor: isError ? AppColors.error : AppColors.success,
+          backgroundColor: status.background(brightness),
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(16)),
           ),
@@ -1081,14 +1080,14 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                 isError
                     ? Icons.error_outline_rounded
                     : Icons.mark_email_read_rounded,
-                color: AppColors.white,
+                color: foreground,
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   message,
-                  style: const TextStyle(
-                    color: AppColors.white,
+                  style: TextStyle(
+                    color: foreground,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1127,8 +1126,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
             expandedHeight: heroExpandedHeight,
             toolbarHeight: 70,
             automaticallyImplyLeading: false,
-            backgroundColor: colorScheme.primary,
-            foregroundColor: colorScheme.onPrimary,
+            backgroundColor: colorScheme.surfaceContainerLow,
+            foregroundColor: colorScheme.onSurface,
             surfaceTintColor: AppColors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
@@ -1144,7 +1143,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
             title: Text(
               'Profile',
               style: theme.textTheme.titleMedium?.copyWith(
-                color: colorScheme.onPrimary,
+                color: colorScheme.onSurface,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -1173,15 +1172,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               width: 74,
                               height: 74,
                               padding: const EdgeInsets.all(3),
-                              decoration: BoxDecoration(
-                                color: AppColors.white.withValues(alpha: 0.24),
-                                shape: BoxShape.circle,
-                              ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: colorScheme.primary,
-                                  shape: BoxShape.circle,
-                                ),
+                              child: ProfileAvatarBackground(
+                                uid: FirebaseAuth.instance.currentUser?.uid,
                                 child: Center(
                                   child: ExcludeSemantics(
                                     child: Padding(
@@ -1192,7 +1184,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                           _profileInitials,
                                           style: theme.textTheme.headlineSmall
                                               ?.copyWith(
-                                                color: colorScheme.onPrimary,
+                                                color: colorScheme.onSurface,
                                                 fontWeight: FontWeight.w800,
                                               ),
                                         ),
@@ -1209,7 +1201,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
                               style: theme.textTheme.titleLarge?.copyWith(
-                                color: colorScheme.onPrimary,
+                                color: colorScheme.onSurface,
                                 fontWeight: FontWeight.w800,
                                 height: 1.12,
                               ),
@@ -1221,9 +1213,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onPrimary.withValues(
-                                  alpha: 0.84,
-                                ),
+                                color: colorScheme.onSurfaceVariant,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -1303,21 +1293,18 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                                         Radius.circular(12),
                                                       ),
                                                 ),
-                                            decoration: const InputDecoration(
+                                            decoration: InputDecoration(
                                               labelText: 'Phone number',
                                               hintText: 'Add phone number',
-                                              filled: false,
+                                              filled: true,
+                                              fillColor: AppTheme.inputFill(
+                                                colorScheme,
+                                              ),
                                               contentPadding:
-                                                  EdgeInsets.symmetric(
+                                                  const EdgeInsets.symmetric(
                                                     vertical: 17,
                                                   ),
-                                              border: InputBorder.none,
-                                              enabledBorder: InputBorder.none,
-                                              disabledBorder: InputBorder.none,
-                                              focusedBorder: InputBorder.none,
-                                              errorBorder: InputBorder.none,
-                                              focusedErrorBorder:
-                                                  InputBorder.none,
+                                              border: _profileDialogInputBorder,
                                             ),
                                             validator: _validatePhoneNumber,
                                           ),
@@ -1500,7 +1487,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                   !_isSavingProfile &&
                                   !_isSendingReset &&
                                   !_isSigningOut,
-                              iconColor: colorScheme.primary,
                               onTap: _showChangeEmailDialog,
                             ),
                             const _ProfileSectionDivider(),
@@ -1511,7 +1497,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                   'Send a reset link to your account email',
                               enabled: !_isSendingReset && !_isSigningOut,
                               isLoading: _isSendingReset,
-                              iconColor: colorScheme.primary,
                               onTap: _showPasswordResetDialog,
                             ),
                             const _ProfileSectionDivider(),
@@ -1521,7 +1506,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               subtitle: 'Sign out of Trip Logic on this device',
                               enabled: !_isSigningOut && !_isSendingReset,
                               isLoading: _isSigningOut,
-                              iconColor: AppColors.error,
+                              iconColor: colorScheme.error,
                               onTap: _showLogoutDialog,
                             ),
                           ],
@@ -1576,21 +1561,11 @@ class _ProfileBackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
-
-    final materialColor = isDark
-        ? AppColors.black.withValues(alpha: 0.24)
-        : AppColors.white.withValues(alpha: 0.72);
-    final borderColor = isDark
-        ? AppColors.white.withValues(alpha: 0.22)
-        : colorScheme.onSurface.withValues(alpha: 0.12);
-    final iconColor = isDark ? AppColors.white : colorScheme.onSurface;
-
     return Tooltip(
       message: 'Back',
       child: Material(
-        color: materialColor,
-        shape: CircleBorder(side: BorderSide(color: borderColor)),
+        color: colorScheme.surface,
+        shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
@@ -1600,7 +1575,7 @@ class _ProfileBackButton extends StatelessWidget {
             child: Icon(
               Icons.arrow_back_ios_new_rounded,
               size: 17,
-              color: iconColor,
+              color: colorScheme.onSurface,
             ),
           ),
         ),
@@ -1624,7 +1599,7 @@ class _ProfileDialogTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final resolvedAccentColor = accentColor ?? colorScheme.primary;
+    final resolvedAccentColor = accentColor ?? colorScheme.onSurfaceVariant;
 
     return Row(
       children: [
@@ -1632,7 +1607,9 @@ class _ProfileDialogTitle extends StatelessWidget {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: resolvedAccentColor.withValues(alpha: 0.11),
+            color:
+                accentColor?.withValues(alpha: 0.11) ??
+                AppTheme.iconSurface(colorScheme),
             borderRadius: const BorderRadius.all(Radius.circular(14)),
           ),
           child: Icon(icon, color: resolvedAccentColor),
@@ -1702,10 +1679,10 @@ class _ProfileLeadingIcon extends StatelessWidget {
       width: 40,
       height: 40,
       decoration: BoxDecoration(
-        color: colorScheme.primary.withValues(alpha: 0.09),
+        color: AppTheme.iconSurface(colorScheme),
         shape: BoxShape.circle,
       ),
-      child: Icon(icon, size: 20, color: colorScheme.primary),
+      child: Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
     );
   }
 }
@@ -1768,13 +1745,13 @@ class _ProfileCompletionBanner extends StatelessWidget {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: colorScheme.primary,
+              color: AppTheme.iconSurface(colorScheme),
               shape: BoxShape.circle,
             ),
             child: Icon(
               Icons.fact_check_outlined,
               size: 21,
-              color: colorScheme.onPrimary,
+              color: colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(width: 12),
@@ -1796,7 +1773,7 @@ class _ProfileCompletionBanner extends StatelessWidget {
                     Text(
                       '$completionPercent%',
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.primary,
+                        color: colorScheme.onSurface,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1903,9 +1880,9 @@ class _ProfileActionRow extends StatelessWidget {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: (iconColor ?? colorScheme.primary).withValues(
-                        alpha: 0.1,
-                      ),
+                      color:
+                          iconColor?.withValues(alpha: 0.1) ??
+                          AppTheme.iconSurface(colorScheme),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
@@ -1996,7 +1973,7 @@ class _ThemeModePillSelector extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 56),
       child: Material(
-        color: colorScheme.surfaceContainerHighest,
+        color: AppTheme.controlSurface(colorScheme),
         borderRadius: const BorderRadius.all(Radius.circular(17)),
         clipBehavior: Clip.antiAlias,
         child: Padding(
@@ -2013,7 +1990,7 @@ class _ThemeModePillSelector extends StatelessWidget {
                     heightFactor: 1,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: colorScheme.primary,
+                        color: colorScheme.inverseSurface,
                         borderRadius: const BorderRadius.all(
                           Radius.circular(13),
                         ),
@@ -2053,8 +2030,8 @@ class _ThemeModePillSelector extends StatelessWidget {
                                   maxLines: 1,
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                     color: isSelected
-                                        ? colorScheme.onPrimary
-                                        : colorScheme.onSurfaceVariant,
+                                        ? colorScheme.onInverseSurface
+                                        : colorScheme.onSurface,
                                     fontWeight: isSelected
                                         ? FontWeight.w700
                                         : FontWeight.w600,
@@ -2176,7 +2153,7 @@ class _ProfileHeroLoadingContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final baseColor = AppColors.white.withValues(alpha: 0.22);
+    final baseColor = Theme.of(context).colorScheme.surfaceContainerHighest;
 
     return Semantics(
       liveRegion: true,

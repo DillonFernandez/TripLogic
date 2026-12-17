@@ -15,7 +15,9 @@ import 'package:trip_logic/services/gps_chat_intent.dart';
 import 'package:trip_logic/services/itinerary_navigation.dart';
 import 'package:trip_logic/services/open_conversation_transcript.dart';
 import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/recommendation_group_view.dart';
+import 'package:trip_logic/widgets/profile_avatar_background.dart';
 import 'package:trip_logic/widgets/edit_conversation_message_dialog.dart';
 
 bool shouldRenderConversationMessageText(ConversationMessage message) {
@@ -77,7 +79,7 @@ class _HomePageState extends State<HomePage> {
   bool _hasScrolled = false;
   Timer? _drawerFeedbackTimer;
   String? _drawerFeedbackMessage;
-  Color? _drawerFeedbackColor;
+  AppStatus? _drawerFeedbackStatus;
   IconData? _drawerFeedbackIcon;
 
   @override
@@ -1158,12 +1160,12 @@ class _HomePageState extends State<HomePage> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: colorScheme.primary.withValues(alpha: 0.11),
+                          color: AppTheme.iconSurface(colorScheme),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Icon(
                           Icons.chat_bubble_outline_rounded,
-                          color: colorScheme.primary,
+                          color: colorScheme.onSurfaceVariant,
                         ),
                       ),
                       const SizedBox(width: 14),
@@ -1192,12 +1194,12 @@ class _HomePageState extends State<HomePage> {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: colorScheme.surfaceContainerHighest,
+                        color: AppTheme.iconSurface(colorScheme),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
                         Icons.edit_outlined,
-                        color: colorScheme.primary,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                     title: const Text('Rename'),
@@ -1216,14 +1218,14 @@ class _HomePageState extends State<HomePage> {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: colorScheme.surfaceContainerHighest,
+                        color: AppTheme.iconSurface(colorScheme),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
                         chatEntry.pinned
                             ? Icons.push_pin_rounded
                             : Icons.push_pin_outlined,
-                        color: colorScheme.primary,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                     title: Text(chatEntry.pinned ? 'Unpin' : 'Pin'),
@@ -1411,12 +1413,12 @@ class _HomePageState extends State<HomePage> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: colorScheme.primary.withValues(alpha: 0.11),
+                          color: AppTheme.iconSurface(colorScheme),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Icon(
                           Icons.edit_outlined,
-                          color: colorScheme.primary,
+                          color: colorScheme.onSurfaceVariant,
                         ),
                       ),
                       const SizedBox(width: 14),
@@ -1441,8 +1443,9 @@ class _HomePageState extends State<HomePage> {
                     autofocus: true,
                     decoration: InputDecoration(
                       hintText: 'Chat name',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                      border: const OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(16)),
+                        borderSide: BorderSide.none,
                       ),
                       prefixIcon: const Icon(Icons.chat_bubble_outline_rounded),
                     ),
@@ -1551,8 +1554,8 @@ class _HomePageState extends State<HomePage> {
 
   void _showSnackBar(
     String message,
-    Color backgroundColor,
-    Icon icon, [
+    AppStatus status,
+    IconData icon, [
     Duration duration = const Duration(seconds: 4),
   ]) {
     _drawerFeedbackTimer?.cancel();
@@ -1563,8 +1566,8 @@ class _HomePageState extends State<HomePage> {
 
     setState(() {
       _drawerFeedbackMessage = message;
-      _drawerFeedbackColor = backgroundColor;
-      _drawerFeedbackIcon = icon.icon;
+      _drawerFeedbackStatus = status;
+      _drawerFeedbackIcon = icon;
     });
 
     _drawerFeedbackTimer = Timer(duration, () {
@@ -1579,11 +1582,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _showMessage(String message) {
-    _showSnackBar(
-      message,
-      AppColors.error,
-      const Icon(Icons.error_outline_rounded, color: AppColors.white),
-    );
+    _showSnackBar(message, AppStatus.error, Icons.error_outline_rounded);
   }
 
   void _showSuccessMessage(
@@ -1592,8 +1591,8 @@ class _HomePageState extends State<HomePage> {
   ]) {
     _showSnackBar(
       message,
-      AppColors.success,
-      const Icon(Icons.check_circle_outline_rounded, color: AppColors.white),
+      AppStatus.success,
+      Icons.check_circle_outline_rounded,
       duration,
     );
   }
@@ -1604,8 +1603,8 @@ class _HomePageState extends State<HomePage> {
   ]) {
     _showSnackBar(
       message,
-      AppColors.warning,
-      const Icon(Icons.warning_amber_rounded, color: AppColors.white),
+      AppStatus.warning,
+      Icons.warning_amber_rounded,
       duration,
     );
   }
@@ -1633,16 +1632,11 @@ class _HomePageState extends State<HomePage> {
     required Widget icon,
     required VoidCallback onTap,
     required Color backgroundColor,
-    required Color borderColor,
   }) {
     return Container(
       height: 48,
       width: 48,
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        shape: BoxShape.circle,
-        border: Border.all(color: borderColor, width: 1),
-      ),
+      decoration: BoxDecoration(color: backgroundColor, shape: BoxShape.circle),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
         onTap: onTap,
@@ -1655,17 +1649,10 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final iconColor = theme.brightness == Brightness.dark
-        ? AppColors.white
-        : colorScheme.onSurface;
+    final iconColor = colorScheme.onSurface;
     final statusBarTop = MediaQuery.paddingOf(context).top;
     final messagesTopPadding = statusBarTop + 76.0;
-    final buttonBackgroundColor = colorScheme.surfaceContainerHighest
-        .withValues(alpha: 0.42);
-    final pillBorderColor = colorScheme.surfaceContainerHighest.withValues(
-      alpha: 0.2,
-    );
-    final drawerDividerColor = colorScheme.onSurface.withValues(alpha: 0.18);
+    final buttonBackgroundColor = AppTheme.iconSurface(colorScheme);
 
     final visibleDrawerChats = _chatHistory
         .where(_hasMeaningfulChatTitle)
@@ -1687,8 +1674,8 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         child: Material(
           color: selected
-              ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.42)
-              : Colors.transparent,
+              ? AppTheme.controlSurface(colorScheme)
+              : AppColors.transparent,
           borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: GestureDetector(
@@ -1697,6 +1684,8 @@ class _HomePageState extends State<HomePage> {
               _showChatActionsPopup(details.globalPosition, actualIndex);
             },
             child: ListTile(
+              selected: selected,
+              selectedColor: colorScheme.onSurface,
               title: Text(
                 chatEntry.title,
                 maxLines: 1,
@@ -1724,12 +1713,8 @@ class _HomePageState extends State<HomePage> {
       drawer: Drawer(
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
         backgroundColor: colorScheme.surface,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(
-              right: BorderSide(color: drawerDividerColor, width: 1),
-            ),
-          ),
+        child: ColoredBox(
+          color: colorScheme.surface,
           child: SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1755,7 +1740,6 @@ class _HomePageState extends State<HomePage> {
                         decoration: BoxDecoration(
                           color: buttonBackgroundColor,
                           shape: BoxShape.circle,
-                          border: Border.all(color: pillBorderColor, width: 1),
                         ),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(999),
@@ -1824,22 +1808,24 @@ class _HomePageState extends State<HomePage> {
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: _drawerFeedbackColor,
+                        color: _drawerFeedbackStatus?.background(
+                          theme.brightness,
+                        ),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Row(
                         children: [
                           Icon(
                             _drawerFeedbackIcon,
-                            color: AppColors.white,
+                            color: AppStatus.foreground(theme.brightness),
                             size: 20,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               _drawerFeedbackMessage!,
-                              style: const TextStyle(
-                                color: AppColors.white,
+                              style: TextStyle(
+                                color: AppStatus.foreground(theme.brightness),
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -1878,25 +1864,24 @@ class _HomePageState extends State<HomePage> {
                         decoration: BoxDecoration(
                           color: buttonBackgroundColor,
                           shape: BoxShape.circle,
-                          border: Border.all(color: pillBorderColor, width: 1),
                         ),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(999),
                           onTap: _openProfile,
                           child: Center(
-                            child: Container(
+                            child: SizedBox(
                               height: 34,
                               width: 34,
-                              decoration: BoxDecoration(
-                                color: colorScheme.primary,
-                                shape: BoxShape.circle,
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                _profileInitials,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: colorScheme.onPrimary,
+                              child: ProfileAvatarBackground(
+                                uid: FirebaseAuth.instance.currentUser?.uid,
+                                child: Center(
+                                  child: Text(
+                                    _profileInitials,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: colorScheme.onSurface,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -1952,8 +1937,8 @@ class _HomePageState extends State<HomePage> {
                               ),
                               decoration: BoxDecoration(
                                 color: message.isFromTraveller
-                                    ? colorScheme.primary
-                                    : colorScheme.surfaceContainerHighest,
+                                    ? AppTheme.controlSurface(colorScheme)
+                                    : colorScheme.surfaceContainerLow,
                                 borderRadius: BorderRadius.circular(18),
                               ),
                               child: Column(
@@ -1964,7 +1949,7 @@ class _HomePageState extends State<HomePage> {
                                     Text(
                                       'Edited',
                                       style: TextStyle(
-                                        color: colorScheme.onPrimary,
+                                        color: colorScheme.onSurfaceVariant,
                                       ),
                                     ),
                                   if (message.type ==
@@ -2003,9 +1988,7 @@ class _HomePageState extends State<HomePage> {
                                           : message.displayText,
                                       style: theme.textTheme.bodyMedium
                                           ?.copyWith(
-                                            color: message.isFromTraveller
-                                                ? colorScheme.onPrimary
-                                                : colorScheme.onSurface,
+                                            color: colorScheme.onSurface,
                                           ),
                                     ),
                                   if (message.hasRecommendationGroups)
@@ -2067,9 +2050,11 @@ class _HomePageState extends State<HomePage> {
                                           : 'Response unconfirmed',
                                       style: theme.textTheme.labelSmall
                                           ?.copyWith(
-                                            color: message.isFromTraveller
-                                                ? colorScheme.onPrimary
-                                                : colorScheme.error,
+                                            color: message.hasFailed
+                                                ? colorScheme.error
+                                                : AppStatus.warning.background(
+                                                    theme.brightness,
+                                                  ),
                                           ),
                                     ),
                                   ],
@@ -2136,13 +2121,8 @@ class _HomePageState extends State<HomePage> {
                           height: 60,
                           padding: const EdgeInsets.only(left: 12, right: 10),
                           decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.42),
+                            color: AppTheme.controlSurface(colorScheme),
                             borderRadius: BorderRadius.circular(28),
-                            border: Border.all(
-                              color: pillBorderColor,
-                              width: 1,
-                            ),
                           ),
                           child: Row(
                             children: [
@@ -2156,7 +2136,11 @@ class _HomePageState extends State<HomePage> {
                                   onSubmitted: (_) => _handleSendPressed(),
                                   decoration: InputDecoration(
                                     hintText: 'Type a message...',
-                                    hintStyle: theme.textTheme.bodyMedium,
+                                    filled: false,
+                                    hintStyle: theme.textTheme.bodyMedium
+                                        ?.copyWith(
+                                          color: colorScheme.onSurface,
+                                        ),
                                     border: InputBorder.none,
                                     isDense: true,
                                     contentPadding: const EdgeInsets.symmetric(
@@ -2208,7 +2192,6 @@ class _HomePageState extends State<HomePage> {
               icon: Icon(Icons.menu_rounded, size: 24, color: iconColor),
               onTap: _openMenu,
               backgroundColor: buttonBackgroundColor,
-              borderColor: pillBorderColor,
             ),
           ),
         ],
@@ -2344,16 +2327,8 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
               height: 60,
               padding: const EdgeInsets.only(left: 12, right: 10),
               decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.42,
-                ),
+                color: AppTheme.controlSurface(theme.colorScheme),
                 borderRadius: BorderRadius.circular(28),
-                border: Border.all(
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.2,
-                  ),
-                  width: 1,
-                ),
               ),
               child: Row(
                 children: [
@@ -2368,7 +2343,10 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
                       cursorColor: theme.colorScheme.onSurface,
                       decoration: InputDecoration(
                         hintText: 'Search chats',
-                        hintStyle: theme.textTheme.bodyMedium,
+                        filled: false,
+                        hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurface,
+                        ),
                         border: InputBorder.none,
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(

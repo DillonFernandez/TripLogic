@@ -1,0 +1,30 @@
+import 'dart:math';
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:trip_logic/theme/app_colors.dart';
+
+final _pending = <String, Future<ProfileSwatch?>>{};
+
+Future<ProfileSwatch?> loadProfileSwatch(String uid) => _pending.putIfAbsent(
+  uid,
+  () => _load(uid).whenComplete(() {
+    _pending.remove(uid);
+  }),
+);
+
+Future<ProfileSwatch?> _load(String uid) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'profile_colour_index:$uid';
+    final saved = prefs.get(key);
+    if (saved is int && saved >= 0 && saved < ProfileSwatch.values.length) {
+      return ProfileSwatch.values[saved];
+    }
+
+    final index = Random().nextInt(ProfileSwatch.values.length);
+    return await prefs.setInt(key, index) ? ProfileSwatch.values[index] : null;
+  } catch (_) {
+    // Rendering can use the neutral surface if local storage is unavailable.
+    return null;
+  }
+}
