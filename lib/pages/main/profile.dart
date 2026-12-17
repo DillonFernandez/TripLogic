@@ -1178,8 +1178,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                 shape: BoxShape.circle,
                               ),
                               child: DecoratedBox(
-                                decoration: const BoxDecoration(
-                                  color: AppColors.white,
+                                decoration: BoxDecoration(
+                                  color: colorScheme.primary,
                                   shape: BoxShape.circle,
                                 ),
                                 child: Center(
@@ -1192,7 +1192,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                           _profileInitials,
                                           style: theme.textTheme.headlineSmall
                                               ?.copyWith(
-                                                color: AppColors.primaryVariant,
+                                                color: colorScheme.onPrimary,
                                                 fontWeight: FontWeight.w800,
                                               ),
                                         ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/widgets/startup_background.dart';
 
 enum _LegalDocument { terms, privacy }
 
@@ -262,13 +263,7 @@ class _LegalHero extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image.asset(
-          'lib/assets/images/startup/bg.webp',
-          fit: BoxFit.cover,
-          alignment: Alignment.topCenter,
-          filterQuality: FilterQuality.high,
-          excludeFromSemantics: true,
-        ),
+        const StartupBackground(),
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(

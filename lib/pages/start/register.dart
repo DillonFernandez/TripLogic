@@ -7,6 +7,7 @@ import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/start/login.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/widgets/startup_background.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -600,13 +601,6 @@ class _UiInputField extends StatelessWidget {
 class _RegisterHero extends StatelessWidget {
   const _RegisterHero({required this.compact, required this.onBack});
 
-  static final _background = Image.asset(
-    'lib/assets/images/startup/bg.webp',
-    fit: BoxFit.cover,
-    alignment: Alignment.topCenter,
-    filterQuality: FilterQuality.high,
-    excludeFromSemantics: true,
-  );
   static final _overlay = DecoratedBox(
     decoration: BoxDecoration(
       gradient: LinearGradient(
@@ -630,7 +624,7 @@ class _RegisterHero extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        _background,
+        const StartupBackground(),
         _overlay,
         SafeArea(
           bottom: false,

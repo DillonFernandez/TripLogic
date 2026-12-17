@@ -51,7 +51,8 @@ flutter:
   uses-material-design: true
 
   assets:
-    - lib/assets/images/startup/bg.webp
+    - lib/assets/images/startup/bg_light.webp
+    - lib/assets/images/startup/bg_dark.webp
     - lib/assets/images/startup/icons8-facebook.svg
     - lib/assets/images/startup/icons8-google.svg
     - lib/assets/images/startup/splash_screen_bg.webp

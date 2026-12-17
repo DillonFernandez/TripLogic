@@ -6,6 +6,7 @@ import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/start/register.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/widgets/startup_background.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -708,13 +709,6 @@ class _LoginPanel extends StatelessWidget {
 class _LoginHero extends StatelessWidget {
   const _LoginHero({required this.compact, required this.onBack});
 
-  static final _background = Image.asset(
-    'lib/assets/images/startup/bg.webp',
-    fit: BoxFit.cover,
-    alignment: Alignment.topCenter,
-    filterQuality: FilterQuality.high,
-    excludeFromSemantics: true,
-  );
   static final _overlay = DecoratedBox(
     decoration: BoxDecoration(
       gradient: LinearGradient(
@@ -738,7 +732,7 @@ class _LoginHero extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        _background,
+        const StartupBackground(),
         _overlay,
         SafeArea(
           bottom: false,

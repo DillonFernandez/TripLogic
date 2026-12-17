@@ -291,9 +291,9 @@ class _BrandBadge extends StatelessWidget {
             Container(
               width: 34,
               height: 34,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppColors.primary,
+                color: theme.colorScheme.primary,
               ),
               child: Image.asset(
                 'lib/assets/images/startup/app_icon.png',
