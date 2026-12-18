@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:trip_logic/models/conversation_message.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 class TravellerMessageActions extends StatelessWidget {
   const TravellerMessageActions({super.key, required this.child, this.onEdit});
@@ -16,9 +17,14 @@ class TravellerMessageActions extends StatelessWidget {
         final edit = await showModalBottomSheet<bool>(
           context: context,
           builder: (context) => SafeArea(
-            child: ListTile(
-              title: const Text('Edit message'),
-              onTap: () => Navigator.pop(context, true),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: ListTile(
+                leading: const TripIconTile(icon: Icons.edit_outlined),
+                title: const Text('Edit message'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.pop(context, true),
+              ),
             ),
           ),
         );
@@ -65,7 +71,13 @@ class _EditConversationMessageDialogState
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Edit message'),
+    title: const TripDialogHeader(
+      icon: Icons.edit_note_rounded,
+      title: 'Edit message',
+    ),
+    titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+    contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+    actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
     scrollable: true,
     content: Form(
       key: _form,
@@ -73,13 +85,28 @@ class _EditConversationMessageDialogState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Saving replaces this message and removes all later messages.',
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(Icons.info_outline_rounded, size: 17),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Saving replaces this message and removes all later messages.',
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           TextFormField(
             controller: _controller,
-            decoration: const InputDecoration(labelText: 'Message'),
+            decoration: const InputDecoration(
+              labelText: 'Message',
+              alignLabelWithHint: true,
+            ),
             minLines: 2,
             maxLines: 5,
             validator: (value) {

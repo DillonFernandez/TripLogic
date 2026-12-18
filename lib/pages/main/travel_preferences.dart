@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:trip_logic/services/api_service.dart';
+import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 class TravelPreferencesPage extends StatefulWidget {
   const TravelPreferencesPage({
@@ -61,7 +63,11 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
       builder: (context) {
         final colors = Theme.of(context).colorScheme;
         return AlertDialog(
-          title: const Text('Reset travel preferences?'),
+          title: TripDialogHeader(
+            icon: Icons.restart_alt_rounded,
+            title: 'Reset travel preferences?',
+            accentColor: colors.error,
+          ),
           content: const Text(
             'This clears your manual and learned preferences. Your chats and learning setting are kept.',
           ),
@@ -106,7 +112,10 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add preference' : 'Edit preference'),
+          title: TripDialogHeader(
+            icon: existing == null ? Icons.add_rounded : Icons.tune_rounded,
+            title: existing == null ? 'Add preference' : 'Edit preference',
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -125,6 +134,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
                     ? (next) => setDialogState(() => facet = next!)
                     : null,
               ),
+              const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 initialValue: value,
                 decoration: const InputDecoration(labelText: 'Preference'),
@@ -158,6 +168,8 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final profile = _profile;
     final choices = (profile?['choices'] as List? ?? const [])
         .cast<Map<String, dynamic>>();
@@ -167,56 +179,133 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
       for (final choice in choices) choice['id']: choice['label'],
     };
     String actionLabel(dynamic value) => value == 'avoid' ? 'Avoid' : 'Prefer';
+    Widget preferenceIcon(dynamic value) => TripIconTile(
+      icon: value == 'avoid'
+          ? Icons.do_not_disturb_on_outlined
+          : Icons.favorite_border_rounded,
+      size: 40,
+      color: value == 'avoid' ? colors.error : AppTheme.onAccentSoft(colors),
+      background: value == 'avoid'
+          ? colors.error.withValues(alpha: .12)
+          : AppTheme.accentSoft(colors),
+    );
+    Widget emptyLine(String text) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      child: Text(text, style: theme.textTheme.bodySmall),
+    );
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Travel preferences')),
+      appBar: AppBar(
+        title: const Text('Travel preferences'),
+        leadingWidth: 72,
+        leading: Navigator.of(context).canPop()
+            ? Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Center(
+                  child: TripCircleButton(
+                    icon: Icons.arrow_back_ios_new_rounded,
+                    iconSize: 17,
+                    size: 44,
+                    tooltip: 'Back',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+              )
+            : null,
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
-          if (_busy) const LinearProgressIndicator(),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: ClipRRect(
+                borderRadius: AppRadii.pillAll,
+                child: LinearProgressIndicator(minHeight: 5),
+              ),
+            ),
           if (_error case final error?) ...[
-            Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            TripCard(
+              color: Color.alphaBlend(
+                colors.error.withValues(alpha: .08),
+                AppTheme.card(colors),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.error_outline_rounded, color: colors.error),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          error,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.error,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        TextButton(
+                          onPressed: _busy ? null : _load,
+                          child: const Text('Reload preferences'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-            TextButton(
-              onPressed: _busy ? null : _load,
-              child: const Text('Reload preferences'),
-            ),
+            const SizedBox(height: 20),
           ],
           if (profile != null) ...[
-            Text(
-              'Manual preferences',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            if (manual.isEmpty) const Text('No manual preferences yet.'),
-            for (final choice in manual.entries)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('${labels[choice.key] ?? choice.key}'),
-                subtitle: Text(actionLabel(choice.value)),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Edit ${labels[choice.key]}',
-                      onPressed: _busy
-                          ? null
-                          : () => _edit(choices, manual, existing: choice.key),
-                      icon: const Icon(Icons.edit_outlined),
+            const TripSectionTitle(title: 'Manual preferences'),
+            const SizedBox(height: 12),
+            TripCard(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (manual.isEmpty) emptyLine('No manual preferences yet.'),
+                  for (final choice in manual.entries)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                      ),
+                      leading: preferenceIcon(choice.value),
+                      title: Text('${labels[choice.key] ?? choice.key}'),
+                      subtitle: Text(actionLabel(choice.value)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Edit ${labels[choice.key]}',
+                            onPressed: _busy
+                                ? null
+                                : () => _edit(
+                                    choices,
+                                    manual,
+                                    existing: choice.key,
+                                  ),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove ${labels[choice.key]}',
+                            onPressed: _busy
+                                ? null
+                                : () => _save({
+                                    'action': 'removeManual',
+                                    'facet': choice.key,
+                                  }),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
                     ),
-                    IconButton(
-                      tooltip: 'Remove ${labels[choice.key]}',
-                      onPressed: _busy
-                          ? null
-                          : () => _save({
-                              'action': 'removeManual',
-                              'facet': choice.key,
-                            }),
-                      icon: const Icon(Icons.delete_outline),
-                    ),
-                  ],
-                ),
+                ],
               ),
+            ),
+            const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: _busy || choices.length == manual.length
                   ? null
@@ -224,36 +313,57 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
               icon: const Icon(Icons.add),
               label: const Text('Add preference'),
             ),
-            const Divider(height: 32),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Learn from my choices'),
-              subtitle: const Text(
-                'Use repeated selections, acceptances and rejections.',
-              ),
-              value: profile['learningEnabled'] == true,
-              onChanged: _busy
-                  ? null
-                  : (enabled) =>
-                        _save({'action': 'setLearning', 'enabled': enabled}),
-            ),
-            Text(
-              'Learned preferences',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            if (learned.isEmpty) const Text('No learned preferences yet.'),
-            for (final choice in learned.entries)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('${labels[choice.key] ?? choice.key}'),
-                subtitle: Text(
-                  '${actionLabel(choice.value)}${profile['learningEnabled'] != true ? ' · Paused' : ''}',
+            const SizedBox(height: 28),
+            TripCard(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                secondary: const TripIconTile(
+                  icon: Icons.auto_awesome_rounded,
+                  size: 40,
                 ),
+                title: const Text('Learn from my choices'),
+                subtitle: const Text(
+                  'Use repeated selections, acceptances and rejections.',
+                ),
+                value: profile['learningEnabled'] == true,
+                onChanged: _busy
+                    ? null
+                    : (enabled) =>
+                          _save({'action': 'setLearning', 'enabled': enabled}),
               ),
+            ),
+            const SizedBox(height: 28),
+            const TripSectionTitle(title: 'Learned preferences'),
+            const SizedBox(height: 12),
+            TripCard(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (learned.isEmpty) emptyLine('No learned preferences yet.'),
+                  for (final choice in learned.entries)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                      ),
+                      leading: preferenceIcon(choice.value),
+                      title: Text('${labels[choice.key] ?? choice.key}'),
+                      subtitle: Text(
+                        '${actionLabel(choice.value)}${profile['learningEnabled'] != true ? ' · Paused' : ''}',
+                      ),
+                    ),
+                ],
+              ),
+            ),
             const SizedBox(height: 24),
-            TextButton(
-              onPressed: _busy ? null : _confirmReset,
-              child: const Text('Reset travel preferences'),
+            Center(
+              child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: colors.error),
+                onPressed: _busy ? null : _confirmReset,
+                icon: const Icon(Icons.restart_alt_rounded),
+                label: const Text('Reset travel preferences'),
+              ),
             ),
           ],
         ],

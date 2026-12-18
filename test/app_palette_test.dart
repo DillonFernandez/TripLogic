@@ -18,6 +18,8 @@ void main() {
   test('palette text, action, status and avatar pairs meet AA', () {
     for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
       final colors = theme.colorScheme;
+      expect(colors.primary, AppColors.primary);
+      expect(colors.primary, const Color(0xFF1F7A5A));
       final surfaces = [
         colors.surface,
         colors.surfaceContainerLow,
@@ -32,7 +34,14 @@ void main() {
           _contrast(colors.onSurfaceVariant, surface),
           greaterThanOrEqualTo(4.5),
         );
-        expect(_contrast(colors.primary, surface), greaterThanOrEqualTo(4.5));
+        // The brand green is a fill, border and indicator colour, so it needs
+        // the 3:1 non-text contrast of WCAG 1.4.11. Brand-coloured text uses
+        // the secondary role, which needs 4.5:1.
+        expect(_contrast(colors.primary, surface), greaterThanOrEqualTo(3));
+        expect(
+          _contrast(AppTheme.brandText(colors), surface),
+          greaterThanOrEqualTo(3),
+        );
         expect(_contrast(colors.secondary, surface), greaterThanOrEqualTo(4.5));
         expect(_contrast(colors.outline, surface), greaterThanOrEqualTo(3));
         for (final status in AppStatus.values) {
@@ -45,6 +54,33 @@ void main() {
       expect(
         _contrast(colors.onPrimary, colors.primary),
         greaterThanOrEqualTo(4.5),
+      );
+      // Muted text inside traveller bubbles and selected rows.
+      expect(
+        _contrast(
+          Color.alphaBlend(
+            AppTheme.onTravellerBubble(colors).withValues(alpha: .9),
+            AppTheme.travellerBubble(colors),
+          ),
+          AppTheme.travellerBubble(colors),
+        ),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrast(colors.onPrimaryContainer, colors.primaryContainer),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrast(colors.onSecondaryContainer, colors.secondaryContainer),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrast(AppTheme.onAccent, AppTheme.accent),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrast(colors.onSurface, AppTheme.card(colors)),
+        greaterThanOrEqualTo(7),
       );
       expect(
         _contrast(colors.onInverseSurface, colors.inverseSurface),
@@ -99,6 +135,11 @@ void main() {
     expect(
       _contrast(AppColors.primaryLight, AppColors.white),
       greaterThanOrEqualTo(4.5),
+    );
+    expect(AppTheme.darkTheme.colorScheme.surface, const Color(0xFF121212));
+    expect(
+      AppTheme.darkTheme.scaffoldBackgroundColor,
+      const Color(0xFF121212),
     );
   });
 

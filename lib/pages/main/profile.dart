@@ -10,15 +10,42 @@ import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/profile_avatar_background.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 const _profileDialogShape = RoundedRectangleBorder(
-  borderRadius: BorderRadius.all(Radius.circular(24)),
+  borderRadius: AppRadii.extraLargeAll,
 );
 
 const _profileDialogInputBorder = OutlineInputBorder(
-  borderRadius: BorderRadius.all(Radius.circular(16)),
+  borderRadius: AppRadii.mediumAll,
   borderSide: BorderSide.none,
 );
+
+const _profileFieldBorder = OutlineInputBorder(
+  borderRadius: AppRadii.mediumAll,
+  borderSide: BorderSide.none,
+);
+
+/// Theme for the phone field and the country search page it opens. The search
+/// box there only takes its look from the theme, so it gets a compact, pill
+/// shaped field with body sized text.
+ThemeData _phoneFieldTheme(ThemeData theme) {
+  const searchBorder = OutlineInputBorder(
+    borderRadius: AppRadii.pillAll,
+    borderSide: BorderSide.none,
+  );
+  return theme.copyWith(
+    textTheme: theme.textTheme.copyWith(titleLarge: theme.textTheme.bodyLarge),
+    inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      border: searchBorder,
+      enabledBorder: searchBorder,
+      focusedBorder: searchBorder,
+      disabledBorder: searchBorder,
+    ),
+  );
+}
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -482,10 +509,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         return Theme(
           data: pickerTheme.copyWith(
             datePickerTheme: pickerTheme.datePickerTheme.copyWith(
-              backgroundColor: pickerColorScheme.surface,
+              backgroundColor: AppTheme.card(pickerColorScheme),
               surfaceTintColor: AppColors.transparent,
-              headerBackgroundColor: pickerColorScheme.surfaceContainerLow,
-              headerForegroundColor: pickerColorScheme.onSurface,
               todayBorder: BorderSide.none,
               shape: _profileDialogShape,
             ),
@@ -568,10 +593,12 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         );
       }
 
+      // Merge so the save also works for an account whose profile document
+      // was never created; existing fields are kept.
       await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
-          .update(updates);
+          .set(updates, SetOptions(merge: true));
 
       if (!mounted) return;
 
@@ -840,7 +867,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                           dimension: 19,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.3,
-                            color: colorScheme.onPrimary,
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         )
                       : const Text('Send verification'),
@@ -920,7 +947,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                     Icon(
                       Icons.mail_outline_rounded,
                       size: 20,
-                      color: colorScheme.primary,
+                      color: AppTheme.brandText(colorScheme),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -1060,40 +1087,16 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   }
 
   void _showMessage(String message, {bool isError = false}) {
-    final brightness = Theme.of(context).brightness;
-    final status = isError ? AppStatus.error : AppStatus.success;
-    final foreground = AppStatus.foreground(brightness);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-          margin: const EdgeInsets.all(18),
-          backgroundColor: status.background(brightness),
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(16)),
-          ),
-          content: Row(
-            children: [
-              Icon(
-                isError
-                    ? Icons.error_outline_rounded
-                    : Icons.mark_email_read_rounded,
-                color: foreground,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  message,
-                  style: TextStyle(
-                    color: foreground,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
+        tripStatusSnackBar(
+          context,
+          message: message,
+          status: isError ? AppStatus.error : AppStatus.success,
+          icon: isError
+              ? Icons.error_outline_rounded
+              : Icons.mark_email_read_rounded,
         ),
       );
   }
@@ -1108,12 +1111,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     final profileCompletionPercent = _profileCompletionPercent;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPadding = screenWidth < 360 ? 16.0 : 20.0;
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final formattedDateOfBirth = _formattedDateOfBirth(context);
-    final heroTextScaleAdjustment = ((textScale - 1).clamp(0.0, 1.5) * 72)
-        .toDouble();
-    final heroExpandedHeight =
-        (screenWidth < 360 ? 238.0 : 250.0) + heroTextScaleAdjustment;
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -1123,105 +1121,23 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         slivers: [
           SliverAppBar(
             pinned: true,
-            expandedHeight: heroExpandedHeight,
-            toolbarHeight: 70,
+            toolbarHeight: 64,
             automaticallyImplyLeading: false,
-            backgroundColor: colorScheme.surfaceContainerLow,
+            backgroundColor: colorScheme.surface,
             foregroundColor: colorScheme.onSurface,
             surfaceTintColor: AppColors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
             centerTitle: true,
-            leadingWidth: 88,
+            leadingWidth: 72,
             leading: Padding(
-              padding: const EdgeInsets.only(left: 22),
+              padding: const EdgeInsets.only(left: 16),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: _ProfileBackButton(onPressed: _goBack),
               ),
             ),
-            title: Text(
-              'Profile',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
-            ),
-            clipBehavior: Clip.antiAlias,
-            flexibleSpace: FlexibleSpaceBar(
-              collapseMode: CollapseMode.parallax,
-              background: _ProfileSafePadding(
-                padding: EdgeInsets.fromLTRB(
-                  horizontalPadding,
-                  72,
-                  horizontalPadding,
-                  22,
-                ),
-                includeTop: true,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: _isLoadingProfile
-                      ? const _ProfileHeroLoadingContent()
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 74,
-                              height: 74,
-                              padding: const EdgeInsets.all(3),
-                              child: ProfileAvatarBackground(
-                                uid: FirebaseAuth.instance.currentUser?.uid,
-                                child: Center(
-                                  child: ExcludeSemantics(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(14),
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          _profileInitials,
-                                          style: theme.textTheme.headlineSmall
-                                              ?.copyWith(
-                                                color: colorScheme.onSurface,
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              _fullName.isNotEmpty ? _fullName : 'Your profile',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                color: colorScheme.onSurface,
-                                fontWeight: FontWeight.w800,
-                                height: 1.12,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              accountEmail,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              ),
-            ),
+            title: Text('Profile', style: theme.textTheme.titleLarge),
           ),
           SliverToBoxAdapter(
             child: Center(
@@ -1230,7 +1146,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                 child: _ProfileSafePadding(
                   padding: EdgeInsets.fromLTRB(
                     horizontalPadding,
-                    20,
+                    8,
                     horizontalPadding,
                     32,
                   ),
@@ -1238,18 +1154,33 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (!_isLoadingProfile &&
-                          profileCompletionPercent < 100) ...[
-                        _ProfileCompletionBanner(
-                          completionPercent: profileCompletionPercent,
-                        ),
-                        const SizedBox(height: 28),
-                      ],
-                      const _ProfileSectionLabel(
-                        title: 'Personal details',
-                        subtitle: 'Details linked to your Trip Logic profile.',
+                      _ProfileIdentity(
+                        loading: _isLoadingProfile,
+                        uid: FirebaseAuth.instance.currentUser?.uid,
+                        initials: _profileInitials,
+                        name: _fullName.isNotEmpty ? _fullName : 'Your profile',
+                        email: accountEmail,
                       ),
-                      const SizedBox(height: 11),
+                      const SizedBox(height: 22),
+                      Text(
+                        'Manage your\nprofile',
+                        style: theme.textTheme.headlineLarge,
+                      ),
+                      const SizedBox(height: 20),
+                      _ProfileOverviewCard(
+                        loading: _isLoadingProfile,
+                        completionPercent: profileCompletionPercent,
+                        hasPhone: _phoneController.value.nsn.trim().isNotEmpty,
+                        hasDateOfBirth: _dateOfBirth != null,
+                        themeLabel: switch (_selectedThemeMode) {
+                          ThemeMode.light => 'Light',
+                          ThemeMode.dark => 'Dark',
+                          ThemeMode.system => 'Device',
+                        },
+                      ),
+                      const SizedBox(height: 30),
+                      const _ProfileSectionLabel('Personal details'),
+                      const SizedBox(height: 12),
                       if (_isLoadingProfile)
                         _ProfileSectionCard(
                           child: _ProfileDetailsSkeleton(
@@ -1264,53 +1195,127 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               _ProfileSectionCard(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
+                                  vertical: 6,
                                 ),
                                 child: Column(
                                   children: [
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Padding(
-                                          padding: EdgeInsets.only(top: 14),
-                                          child: _ProfileLeadingIcon(
-                                            icon: Icons.phone_outlined,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: PhoneFormField(
-                                            controller: _phoneController,
-                                            enabled: !_isSavingProfile,
-                                            autofillHints: const [
-                                              AutofillHints.telephoneNumber,
-                                            ],
-                                            shouldLimitLengthByCountry: true,
-                                            countryButtonStyle:
-                                                const CountryButtonStyle(
-                                                  borderRadius:
-                                                      BorderRadius.all(
-                                                        Radius.circular(12),
-                                                      ),
-                                                ),
-                                            decoration: InputDecoration(
-                                              labelText: 'Phone number',
-                                              hintText: 'Add phone number',
-                                              filled: true,
-                                              fillColor: AppTheme.inputFill(
-                                                colorScheme,
-                                              ),
-                                              contentPadding:
-                                                  const EdgeInsets.symmetric(
-                                                    vertical: 17,
-                                                  ),
-                                              border: _profileDialogInputBorder,
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 10),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Padding(
+                                            padding: EdgeInsets.only(top: 29),
+                                            child: _ProfileLeadingIcon(
+                                              icon: Icons.phone_outlined,
                                             ),
-                                            validator: _validatePhoneNumber,
                                           ),
-                                        ),
-                                      ],
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  'Phone number',
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodySmall,
+                                                ),
+                                                const SizedBox(height: 6),
+                                                Theme(
+                                                  // The country search page opens
+                                                  // with this theme, so its search
+                                                  // box gets a compact field style.
+                                                  data: _phoneFieldTheme(theme),
+                                                  child: PhoneFormField(
+                                                    controller: _phoneController,
+                                                    enabled: !_isSavingProfile,
+                                                    autofillHints: const [
+                                                      AutofillHints
+                                                          .telephoneNumber,
+                                                    ],
+                                                    shouldLimitLengthByCountry:
+                                                        true,
+                                                    countryButtonStyle:
+                                                        CountryButtonStyle(
+                                                          padding:
+                                                              const EdgeInsets.only(
+                                                                left: 12,
+                                                                right: 4,
+                                                              ),
+                                                          borderRadius:
+                                                              AppRadii.smallAll,
+                                                          textStyle: theme
+                                                              .textTheme
+                                                              .bodyLarge,
+                                                        ),
+                                                    style: theme
+                                                        .textTheme
+                                                        .bodyLarge,
+                                                    decoration: InputDecoration(
+                                                      hintText:
+                                                          'Add phone number',
+                                                      contentPadding:
+                                                          const EdgeInsets.fromLTRB(
+                                                            4,
+                                                            16,
+                                                            16,
+                                                            16,
+                                                          ),
+                                                      border: _profileFieldBorder,
+                                                      enabledBorder:
+                                                          _profileFieldBorder,
+                                                      disabledBorder:
+                                                          _profileFieldBorder,
+                                                      focusedBorder:
+                                                          OutlineInputBorder(
+                                                            borderRadius:
+                                                                AppRadii
+                                                                    .mediumAll,
+                                                            borderSide: BorderSide(
+                                                              color:
+                                                                  AppTheme.brandText(
+                                                                    colorScheme,
+                                                                  ),
+                                                              width: 1.4,
+                                                            ),
+                                                          ),
+                                                      errorBorder:
+                                                          OutlineInputBorder(
+                                                            borderRadius:
+                                                                AppRadii
+                                                                    .mediumAll,
+                                                            borderSide: BorderSide(
+                                                              color: colorScheme
+                                                                  .error,
+                                                              width: 1.2,
+                                                            ),
+                                                          ),
+                                                      focusedErrorBorder:
+                                                          OutlineInputBorder(
+                                                            borderRadius:
+                                                                AppRadii
+                                                                    .mediumAll,
+                                                            borderSide: BorderSide(
+                                                              color: colorScheme
+                                                                  .error,
+                                                              width: 1.6,
+                                                            ),
+                                                          ),
+                                                    ),
+                                                    validator:
+                                                        _validatePhoneNumber,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
+                                    const SizedBox(height: 10),
                                     const _ProfileSectionDivider(
                                       indent: 52,
                                       endIndent: 0,
@@ -1325,9 +1330,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                         onTap: _isSavingProfile
                                             ? null
                                             : _pickDateOfBirth,
-                                        borderRadius: const BorderRadius.all(
-                                          Radius.circular(16),
-                                        ),
+                                        borderRadius: AppRadii.mediumAll,
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(
                                             vertical: 14,
@@ -1348,11 +1351,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                                       'Date of birth',
                                                       style: theme
                                                           .textTheme
-                                                          .bodySmall
-                                                          ?.copyWith(
-                                                            color: colorScheme
-                                                                .onSurfaceVariant,
-                                                          ),
+                                                          .bodySmall,
                                                     ),
                                                     const SizedBox(height: 3),
                                                     Text(
@@ -1369,18 +1368,13 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                                                 : colorScheme
                                                                       .onSurface,
                                                             fontWeight:
-                                                                FontWeight.w600,
+                                                                FontWeight.w700,
                                                           ),
                                                     ),
                                                   ],
                                                 ),
                                               ),
-                                              Icon(
-                                                Icons.chevron_right_rounded,
-                                                size: 22,
-                                                color: colorScheme
-                                                    .onSurfaceVariant,
-                                              ),
+                                              const _ProfileChevron(),
                                             ],
                                           ),
                                         ),
@@ -1399,37 +1393,39 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                         dimension: 20,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2.3,
-                                          color: colorScheme.primary,
+                                          color: colorScheme.onSurfaceVariant,
                                         ),
                                       )
-                                    : const Icon(Icons.save_outlined),
+                                    : const Icon(Icons.check_rounded),
                                 label: Text(
                                   _isSavingProfile
                                       ? 'Saving profile...'
                                       : 'Save changes',
                                 ),
                                 style: FilledButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(54),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 15,
-                                  ),
-                                  shape: const RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.all(
-                                      Radius.circular(17),
-                                    ),
-                                  ),
+                                  minimumSize: const Size.fromHeight(52),
                                 ),
                               ),
                             ],
                           ),
                         ),
                       const SizedBox(height: 28),
-                      const _ProfileSectionLabel(
-                        title: 'Appearance',
-                        subtitle: 'Choose how Trip Logic looks.',
+                      const _ProfileSectionLabel('Trip planning'),
+                      const SizedBox(height: 12),
+                      _ProfileSectionCard(
+                        padding: EdgeInsets.zero,
+                        child: _ProfileActionRow(
+                          icon: Icons.tune_rounded,
+                          title: 'Travel preferences',
+                          subtitle:
+                              'Manage your choices and preference learning.',
+                          enabled: FirebaseAuth.instance.currentUser != null,
+                          onTap: _openTravelPreferences,
+                        ),
                       ),
-                      const SizedBox(height: 11),
+                      const SizedBox(height: 28),
+                      const _ProfileSectionLabel('Appearance'),
+                      const SizedBox(height: 12),
                       _ProfileSectionCard(
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -1458,25 +1454,10 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(height: 28),
+                      const _ProfileSectionLabel('Account & security'),
+                      const SizedBox(height: 12),
                       _ProfileSectionCard(
-                        padding: EdgeInsets.zero,
-                        child: _ProfileActionRow(
-                          icon: Icons.tune_rounded,
-                          title: 'Travel preferences',
-                          subtitle:
-                              'Manage your choices and preference learning.',
-                          enabled: FirebaseAuth.instance.currentUser != null,
-                          onTap: _openTravelPreferences,
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      const _ProfileSectionLabel(
-                        title: 'Account & security',
-                        subtitle: 'Manage sign-in details and account access.',
-                      ),
-                      const SizedBox(height: 11),
-                      _ProfileSectionCard(
-                        padding: EdgeInsets.zero,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Column(
                           children: [
                             _ProfileActionRow(
@@ -1499,17 +1480,20 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               isLoading: _isSendingReset,
                               onTap: _showPasswordResetDialog,
                             ),
-                            const _ProfileSectionDivider(),
-                            _ProfileActionRow(
-                              icon: Icons.logout_rounded,
-                              title: 'Log out',
-                              subtitle: 'Sign out of Trip Logic on this device',
-                              enabled: !_isSigningOut && !_isSendingReset,
-                              isLoading: _isSigningOut,
-                              iconColor: colorScheme.error,
-                              onTap: _showLogoutDialog,
-                            ),
                           ],
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      _ProfileSectionCard(
+                        padding: EdgeInsets.zero,
+                        child: _ProfileActionRow(
+                          icon: Icons.logout_rounded,
+                          title: 'Log out',
+                          subtitle: 'Sign out of Trip Logic on this device',
+                          enabled: !_isSigningOut && !_isSendingReset,
+                          isLoading: _isSigningOut,
+                          iconColor: colorScheme.error,
+                          onTap: _showLogoutDialog,
                         ),
                       ),
                     ],
@@ -1528,13 +1512,11 @@ class _ProfileSafePadding extends StatelessWidget {
   const _ProfileSafePadding({
     required this.padding,
     required this.child,
-    this.includeTop = false,
     this.includeBottom = false,
   });
 
   final EdgeInsets padding;
   final Widget child;
-  final bool includeTop;
   final bool includeBottom;
 
   @override
@@ -1544,7 +1526,7 @@ class _ProfileSafePadding extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         padding.left,
-        padding.top + (includeTop ? safePadding.top : 0),
+        padding.top,
         padding.right,
         padding.bottom + (includeBottom ? safePadding.bottom : 0),
       ),
@@ -1560,26 +1542,12 @@ class _ProfileBackButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: 'Back',
-      child: Material(
-        color: colorScheme.surface,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          customBorder: const CircleBorder(),
-          child: SizedBox.square(
-            dimension: 44,
-            child: Icon(
-              Icons.arrow_back_ios_new_rounded,
-              size: 17,
-              color: colorScheme.onSurface,
-            ),
-          ),
-        ),
-      ),
+    return TripCircleButton(
+      icon: Icons.arrow_back_ios_new_rounded,
+      iconSize: 17,
+      size: 44,
+      tooltip: 'Back',
+      onPressed: onPressed,
     );
   }
 }
@@ -1597,70 +1565,27 @@ class _ProfileDialogTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final resolvedAccentColor = accentColor ?? colorScheme.onSurfaceVariant;
-
-    return Row(
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color:
-                accentColor?.withValues(alpha: 0.11) ??
-                AppTheme.iconSurface(colorScheme),
-            borderRadius: const BorderRadius.all(Radius.circular(14)),
-          ),
-          child: Icon(icon, color: resolvedAccentColor),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Text(
-            title,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-      ],
-    );
+    return TripDialogHeader(icon: icon, title: title, accentColor: accentColor);
   }
 }
 
+/// Small label above each group of settings.
 class _ProfileSectionLabel extends StatelessWidget {
-  const _ProfileSectionLabel({required this.title, required this.subtitle});
+  const _ProfileSectionLabel(this.title);
 
   final String title;
-  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title.toUpperCase(),
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: colorScheme.onSurface,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              height: 1.35,
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(left: 2),
+      child: Semantics(
+        header: true,
+        child: Text(
+          title,
+          style: theme.textTheme.titleLarge?.copyWith(fontSize: 19),
+        ),
       ),
     );
   }
@@ -1673,16 +1598,26 @@ class _ProfileLeadingIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
+    return TripIconTile(
+      icon: icon,
+      size: 40,
+      iconSize: 20,
+      color: AppTheme.brandText(colors),
+      background: AppTheme.controlSurface(colors),
+    );
+  }
+}
 
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: AppTheme.iconSurface(colorScheme),
-        shape: BoxShape.circle,
-      ),
-      child: Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
+class _ProfileChevron extends StatelessWidget {
+  const _ProfileChevron();
+
+  @override
+  Widget build(BuildContext context) {
+    return Icon(
+      Icons.chevron_right_rounded,
+      size: 22,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
     );
   }
 }
@@ -1696,24 +1631,133 @@ class _ProfileSettingSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: theme.textTheme.bodyLarge?.copyWith(
-            color: colorScheme.onSurface,
-            fontWeight: FontWeight.w700,
+        Text(title, style: theme.textTheme.titleSmall),
+        const SizedBox(height: 3),
+        Text(subtitle, style: theme.textTheme.bodySmall),
+      ],
+    );
+  }
+}
+
+/// Avatar, name and email at the top of the page.
+class _ProfileIdentity extends StatelessWidget {
+  const _ProfileIdentity({
+    required this.loading,
+    required this.uid,
+    required this.initials,
+    required this.name,
+    required this.email,
+  });
+
+  final bool loading;
+  final String? uid;
+  final String initials;
+  final String name;
+  final String email;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final skeleton = AppTheme.controlSurface(colors);
+
+    if (loading) {
+      return Semantics(
+        liveRegion: true,
+        label: 'Loading profile',
+        excludeSemantics: true,
+        child: Row(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: skeleton,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: 16,
+                  width: 140,
+                  decoration: BoxDecoration(
+                    color: skeleton,
+                    borderRadius: AppRadii.pillAll,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  height: 12,
+                  width: 180,
+                  decoration: BoxDecoration(
+                    color: skeleton,
+                    borderRadius: AppRadii.pillAll,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        SizedBox.square(
+          dimension: 56,
+          child: ProfileAvatarBackground(
+            uid: uid,
+            child: Center(
+              child: ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(initials, style: theme.textTheme.titleLarge),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 3),
-        Text(
-          subtitle,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-            height: 1.35,
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  Icon(
+                    Icons.alternate_email_rounded,
+                    size: 14,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ],
@@ -1721,82 +1765,174 @@ class _ProfileSettingSummary extends StatelessWidget {
   }
 }
 
-class _ProfileCompletionBanner extends StatelessWidget {
-  const _ProfileCompletionBanner({required this.completionPercent});
+/// Deep green highlight card: a completion ring and the state of the
+/// details that make up the profile.
+class _ProfileOverviewCard extends StatelessWidget {
+  const _ProfileOverviewCard({
+    required this.loading,
+    required this.completionPercent,
+    required this.hasPhone,
+    required this.hasDateOfBirth,
+    required this.themeLabel,
+  });
 
+  final bool loading;
   final int completionPercent;
+  final bool hasPhone;
+  final bool hasDateOfBirth;
+  final String themeLabel;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final muted = AppColors.white.withValues(alpha: .78);
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        color: dark ? AppColors.darkPrimaryContainer : AppColors.primaryVariant,
+        borderRadius: AppRadii.extraLargeAll,
+        boxShadow: AppTheme.softShadow(colors),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: AppTheme.iconSurface(colorScheme),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.fact_check_outlined,
-              size: 21,
-              color: colorScheme.onSurfaceVariant,
+          Text(
+            'Profile completion',
+            style: theme.textTheme.titleSmall?.copyWith(color: AppColors.white),
+          ),
+          const SizedBox(height: 16),
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                Semantics(
+                  label: loading
+                      ? 'Profile completion loading'
+                      : 'Profile $completionPercent percent complete',
+                  excludeSemantics: true,
+                  child: SizedBox.square(
+                    dimension: 112,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CircularProgressIndicator(
+                          value: loading ? 0 : completionPercent / 100,
+                          strokeWidth: 10,
+                          strokeCap: StrokeCap.round,
+                          color: AppColors.brandTint,
+                          backgroundColor: AppColors.white.withValues(
+                            alpha: .14,
+                          ),
+                        ),
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                loading ? '...' : '$completionPercent%',
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  color: AppColors.white,
+                                ),
+                              ),
+                              Text(
+                                'complete',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: muted,
+                                  letterSpacing: .2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 18),
+                VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: AppColors.white.withValues(alpha: .16),
+                ),
+                const SizedBox(width: 18),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _ProfileStat(
+                        icon: Icons.phone_outlined,
+                        value: loading ? '...' : (hasPhone ? 'Added' : 'Missing'),
+                        label: 'Phone',
+                      ),
+                      _ProfileStat(
+                        icon: Icons.cake_outlined,
+                        value: loading
+                            ? '...'
+                            : (hasDateOfBirth ? 'Added' : 'Missing'),
+                        label: 'Birthday',
+                      ),
+                      _ProfileStat(
+                        icon: Icons.palette_outlined,
+                        value: themeLabel,
+                        label: 'Theme',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 12),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileStat extends StatelessWidget {
+  const _ProfileStat({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MergeSemantics(
+      child: Row(
+        children: [
+          TripIconTile(
+            icon: icon,
+            size: 30,
+            iconSize: 16,
+            color: AppColors.white,
+            background: AppColors.white.withValues(alpha: .12),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Profile completion',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurface,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      '$completionPercent%',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 7),
-                ClipRRect(
-                  borderRadius: const BorderRadius.all(Radius.circular(999)),
-                  child: LinearProgressIndicator(
-                    value: completionPercent / 100,
-                    minHeight: 6,
-                    backgroundColor: colorScheme.onSurface.withValues(
-                      alpha: 0.1,
-                    ),
-                    color: colorScheme.primary,
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: AppColors.white,
                   ),
                 ),
-                const SizedBox(height: 7),
                 Text(
-                  'Add the remaining details to complete your profile.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    height: 1.35,
+                  label,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppColors.white.withValues(alpha: .78),
+                    letterSpacing: .2,
                   ),
                 ),
               ],
@@ -1816,20 +1952,11 @@ class _ProfileSectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
     return SizedBox(
       width: double.infinity,
-      child: Material(
-        color: colorScheme.surfaceContainerLow,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(20)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: padding ?? const EdgeInsets.all(16),
-          child: child,
-        ),
+      child: TripCard(
+        padding: padding ?? const EdgeInsets.all(16),
+        child: child,
       ),
     );
   }
@@ -1871,36 +1998,28 @@ class _ProfileActionRow extends StatelessWidget {
           color: AppColors.transparent,
           child: InkWell(
             onTap: enabled ? onTap : null,
-            borderRadius: const BorderRadius.all(Radius.circular(20)),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               child: Row(
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color:
-                          iconColor?.withValues(alpha: 0.1) ??
-                          AppTheme.iconSurface(colorScheme),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      icon,
-                      size: 20,
-                      color: iconColor ?? colorScheme.onSurfaceVariant,
-                    ),
+                  TripIconTile(
+                    icon: icon,
+                    size: 40,
+                    iconSize: 20,
+                    color: iconColor ?? AppTheme.brandText(colorScheme),
+                    background:
+                        iconColor?.withValues(alpha: .12) ??
+                        AppTheme.controlSurface(colorScheme),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           title,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 15,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: iconColor ?? colorScheme.onSurface,
                           ),
                         ),
                         if (subtitle != null) ...[
@@ -1909,9 +2028,7 @@ class _ProfileActionRow extends StatelessWidget {
                             subtitle!,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
+                            style: theme.textTheme.bodySmall,
                           ),
                         ],
                       ],
@@ -1920,18 +2037,14 @@ class _ProfileActionRow extends StatelessWidget {
                   const SizedBox(width: 12),
                   if (isLoading)
                     SizedBox.square(
-                      dimension: 20,
+                      dimension: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.2,
                         color: iconColor ?? colorScheme.primary,
                       ),
                     )
                   else
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                      size: 22,
-                    ),
+                    const _ProfileChevron(),
                 ],
               ),
             ),
@@ -1951,105 +2064,28 @@ class _ThemeModePillSelector extends StatelessWidget {
   final ThemeMode selectedMode;
   final ValueChanged<ThemeMode> onSelected;
 
-  static const _options = [ThemeMode.system, ThemeMode.light, ThemeMode.dark];
-
-  static Alignment _alignmentForMode(ThemeMode mode) => switch (mode) {
-    ThemeMode.system => Alignment.centerLeft,
-    ThemeMode.light => Alignment.center,
-    ThemeMode.dark => Alignment.centerRight,
-  };
-
-  static String _themeModeLabel(ThemeMode mode) => switch (mode) {
-    ThemeMode.light => 'Light',
-    ThemeMode.dark => 'Dark',
-    ThemeMode.system => 'Device',
-  };
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 56),
-      child: Material(
-        color: AppTheme.controlSurface(colorScheme),
-        borderRadius: const BorderRadius.all(Radius.circular(17)),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.all(5),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: AnimatedAlign(
-                  duration: const Duration(milliseconds: 280),
-                  curve: Curves.easeInOutCubic,
-                  alignment: _alignmentForMode(selectedMode),
-                  child: FractionallySizedBox(
-                    widthFactor: 1 / 3,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colorScheme.inverseSurface,
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(13),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Row(
-                children: _options.map((mode) {
-                  final isSelected = selectedMode == mode;
-                  final label = _themeModeLabel(mode);
-
-                  return Expanded(
-                    child: Semantics(
-                      button: true,
-                      selected: isSelected,
-                      label: label,
-                      excludeSemantics: true,
-                      child: Material(
-                        color: AppColors.transparent,
-                        child: InkWell(
-                          onTap: () => onSelected(mode),
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(13),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 11,
-                            ),
-                            child: Center(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  label,
-                                  maxLines: 1,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: isSelected
-                                        ? colorScheme.onInverseSurface
-                                        : colorScheme.onSurface,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
+    return TripSegmentedControl<ThemeMode>(
+      selected: selectedMode,
+      onSelected: onSelected,
+      segments: const [
+        TripSegment(
+          value: ThemeMode.system,
+          label: 'Device',
+          icon: Icons.phone_android_rounded,
         ),
-      ),
+        TripSegment(
+          value: ThemeMode.light,
+          label: 'Light',
+          icon: Icons.light_mode_outlined,
+        ),
+        TripSegment(
+          value: ThemeMode.dark,
+          label: 'Dark',
+          icon: Icons.dark_mode_outlined,
+        ),
+      ],
     );
   }
 }
@@ -2061,152 +2097,59 @@ class _ProfileDetailsSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final baseColor = colorScheme.surfaceContainerHighest;
+    final baseColor = colorScheme.surfaceContainerHigh;
+
+    Widget bar(double width, double height) => Container(
+      height: height,
+      width: width,
+      decoration: BoxDecoration(color: baseColor, borderRadius: AppRadii.pillAll),
+    );
+
+    Widget row(double first, double second) => Row(
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: baseColor,
+            borderRadius: AppRadii.smallAll,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              bar(first, 14),
+              const SizedBox(height: 8),
+              bar(second, 12),
+            ],
+          ),
+        ),
+      ],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: baseColor,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    height: 14,
-                    width: 120,
-                    decoration: BoxDecoration(
-                      color: baseColor,
-                      borderRadius: const BorderRadius.all(Radius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    height: 12,
-                    width: 190,
-                    decoration: BoxDecoration(
-                      color: baseColor,
-                      borderRadius: const BorderRadius.all(Radius.circular(8)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        row(120, 190),
         const SizedBox(height: 16),
-        Divider(height: 1, color: colorScheme.outlineVariant),
+        const Divider(),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: baseColor,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    height: 14,
-                    width: 110,
-                    decoration: BoxDecoration(
-                      color: baseColor,
-                      borderRadius: const BorderRadius.all(Radius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    height: 12,
-                    width: 150,
-                    decoration: BoxDecoration(
-                      color: baseColor,
-                      borderRadius: const BorderRadius.all(Radius.circular(8)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        row(110, 150),
       ],
     );
   }
 }
 
-class _ProfileHeroLoadingContent extends StatelessWidget {
-  const _ProfileHeroLoadingContent();
-
-  @override
-  Widget build(BuildContext context) {
-    final baseColor = Theme.of(context).colorScheme.surfaceContainerHighest;
-
-    return Semantics(
-      liveRegion: true,
-      label: 'Loading profile',
-      excludeSemantics: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 74,
-            height: 74,
-            decoration: BoxDecoration(color: baseColor, shape: BoxShape.circle),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            height: 18,
-            width: 150,
-            decoration: BoxDecoration(
-              color: baseColor,
-              borderRadius: const BorderRadius.all(Radius.circular(9)),
-            ),
-          ),
-          const SizedBox(height: 7),
-          Container(
-            height: 12,
-            width: 125,
-            decoration: BoxDecoration(
-              color: baseColor,
-              borderRadius: const BorderRadius.all(Radius.circular(8)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ProfileSectionDivider extends StatelessWidget {
-  const _ProfileSectionDivider({this.indent = 64, this.endIndent = 16});
+  const _ProfileSectionDivider({this.indent = 70, this.endIndent = 16});
 
   final double indent;
   final double endIndent;
 
   @override
   Widget build(BuildContext context) {
-    return Divider(
-      height: 1,
-      thickness: 1,
-      indent: indent,
-      endIndent: endIndent,
-      color: Theme.of(
-        context,
-      ).colorScheme.outlineVariant.withValues(alpha: 0.72),
-    );
+    return Divider(indent: indent, endIndent: endIndent);
   }
 }

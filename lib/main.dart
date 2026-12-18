@@ -6,6 +6,7 @@ import 'package:phone_form_field/phone_form_field.dart';
 import 'package:trip_logic/pages/main/home.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 import 'firebase_options.dart';
 
@@ -69,7 +70,19 @@ class AuthGate extends StatelessWidget {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Scaffold(
             backgroundColor: Theme.of(context).colorScheme.surface,
-            body: const Center(child: CircularProgressIndicator()),
+            body: const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TripBrandMark(size: 72),
+                  SizedBox(height: 24),
+                  SizedBox.square(
+                    dimension: 26,
+                    child: CircularProgressIndicator(strokeWidth: 2.6),
+                  ),
+                ],
+              ),
+            ),
           );
         }
 

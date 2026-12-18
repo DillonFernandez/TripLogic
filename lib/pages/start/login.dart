@@ -1,13 +1,13 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/start/register.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
-import 'package:trip_logic/widgets/startup_background.dart';
+import 'package:trip_logic/widgets/auth_shell.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -152,43 +152,15 @@ class _LoginPageState extends State<LoginPage> {
 
             final theme = Theme.of(statefulDialogContext);
             final colorScheme = theme.colorScheme;
-            const resetBorder = OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(16)),
-              borderSide: BorderSide.none,
-            );
 
             return AlertDialog(
               scrollable: true,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.all(Radius.circular(24)),
-              ),
               titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-              contentPadding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
+              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
               actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-              title: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppTheme.iconSurface(colorScheme),
-                      borderRadius: const BorderRadius.all(Radius.circular(14)),
-                    ),
-                    child: Icon(
-                      Icons.lock_reset_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      'Reset password',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ],
+              title: const TripDialogHeader(
+                icon: Icons.lock_reset_rounded,
+                title: 'Reset password',
               ),
               content: Form(
                 key: formKey,
@@ -199,7 +171,9 @@ class _LoginPageState extends State<LoginPage> {
                     Text(
                       'Enter the email address related to your account. '
                       'We will send you a link to create a new password.',
-                      style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 20),
                     TextFormField(
@@ -225,13 +199,10 @@ class _LoginPageState extends State<LoginPage> {
 
                         return null;
                       },
-                      decoration: InputDecoration(
+                      decoration: const InputDecoration(
                         labelText: 'Account email',
                         hintText: 'you@example.com',
-                        prefixIcon: const Icon(Icons.mail_outline_rounded),
-                        filled: true,
-                        fillColor: AppTheme.inputFill(colorScheme),
-                        border: resetBorder,
+                        prefixIcon: Icon(Icons.mail_outline_rounded),
                       ),
                     ),
                     if (requestError != null) ...[
@@ -273,7 +244,7 @@ class _LoginPageState extends State<LoginPage> {
                           dimension: 19,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.3,
-                            color: colorScheme.onPrimary,
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         )
                       : const Text('Send reset link'),
@@ -317,34 +288,15 @@ class _LoginPageState extends State<LoginPage> {
     IconData icon, [
     Duration duration = const Duration(seconds: 4),
   ]) {
-    final brightness = Theme.of(context).brightness;
-    final foreground = AppStatus.foreground(brightness);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
+        tripStatusSnackBar(
+          context,
+          message: message,
+          status: status,
+          icon: icon,
           duration: duration,
-          margin: const EdgeInsets.all(18),
-          backgroundColor: status.background(brightness),
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(16)),
-          ),
-          content: Row(
-            children: [
-              Icon(icon, color: foreground),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  message,
-                  style: TextStyle(
-                    color: foreground,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       );
   }
@@ -386,9 +338,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
+    final colorScheme = Theme.of(context).colorScheme;
     final panel = _LoginPanel(
       emailController: _emailController,
       passwordController: _passwordController,
@@ -400,22 +350,9 @@ class _LoginPageState extends State<LoginPage> {
       onLogin: _login,
       onRegister: _openRegister,
     );
-    final expandedHero = _LoginHero(compact: false, onBack: _goBack);
-    final compactHero = _LoginHero(compact: true, onBack: _goBack);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: AppColors.transparent,
-        statusBarBrightness: Brightness.dark,
-        statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: colorScheme.surface,
-        systemNavigationBarIconBrightness: isDark
-            ? Brightness.light
-            : Brightness.dark,
-        systemNavigationBarDividerColor: AppColors.transparent,
-        systemStatusBarContrastEnforced: false,
-        systemNavigationBarContrastEnforced: false,
-      ),
+      value: startupOverlayStyle(colorScheme),
       child: Builder(
         builder: (keyboardContext) {
           final keyboardVisible =
@@ -423,7 +360,7 @@ class _LoginPageState extends State<LoginPage> {
           final topPadding = MediaQuery.paddingOf(keyboardContext).top;
 
           return Scaffold(
-            backgroundColor: colorScheme.surface,
+            backgroundColor: AppTheme.card(colorScheme),
             body: LayoutBuilder(
               builder: (_, constraints) {
                 final screenHeight = constraints.maxHeight;
@@ -442,7 +379,17 @@ class _LoginPageState extends State<LoginPage> {
                       left: 0,
                       right: 0,
                       height: heroHeight,
-                      child: keyboardVisible ? compactHero : expandedHero,
+                      child: AuthHero(
+                        compact: keyboardVisible,
+                        onBack: _goBack,
+                        badgeLabel: 'SIGN IN',
+                        badgeIcon: Icons.login_rounded,
+                        badgeSemanticsLabel: 'Trip Logic sign in',
+                        titleLead: 'Welcome\n',
+                        titleAccent: 'back.',
+                        subtitle:
+                            'Sign in to continue planning your next trip.',
+                      ),
                     ),
                     Positioned.fill(top: panelTop, child: panel),
                   ],
@@ -463,35 +410,6 @@ class _LoginPageState extends State<LoginPage> {
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
       );
-
-  static InputDecoration _inputDecoration({
-    required BuildContext context,
-    required String hintText,
-    required IconData icon,
-    Widget? suffixIcon,
-  }) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    const borderRadius = BorderRadius.all(Radius.circular(17));
-    const border = OutlineInputBorder(
-      borderRadius: borderRadius,
-      borderSide: BorderSide.none,
-    );
-
-    return InputDecoration(
-      hintText: hintText,
-      prefixIcon: Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
-      suffixIcon: suffixIcon,
-      filled: true,
-      fillColor: AppTheme.inputFill(colorScheme),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 19),
-      hintStyle: theme.textTheme.bodyMedium?.copyWith(
-        color: colorScheme.onSurface,
-        fontSize: 14,
-      ),
-      border: border,
-    );
-  }
 }
 
 class _LoginPanel extends StatelessWidget {
@@ -519,370 +437,78 @@ class _LoginPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
-    final dividerColor = colorScheme.outlineVariant.withValues(alpha: 0.75);
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
-        boxShadow: [
-          BoxShadow(
-            color: colorScheme.shadow.withValues(alpha: isDark ? 0.30 : 0.14),
-            blurRadius: 34,
-            spreadRadius: -10,
-            offset: const Offset(0, -8),
+    return AuthSheet(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AuthModeSwitch(loginSelected: true, onSwitch: onRegister),
+          const SizedBox(height: 26),
+          const AuthSheetHeading(
+            title: 'Sign in to your account',
+            subtitle: 'Enter your details below to continue.',
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(24, 30, 24, 26),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _LoginRegisterPill(onRegisterTap: onRegister),
-                    const SizedBox(height: 24),
-                    Text(
-                      'Sign in to your account',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.45,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Enter your details below to continue.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 14,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    TextField(
-                      controller: emailController,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.next,
-                      decoration: _LoginPageState._inputDecoration(
-                        context: context,
-                        hintText: 'Enter email',
-                        icon: Icons.mail_outline_rounded,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: passwordVisibility,
-                      builder: (fieldContext, isVisible, _) => TextField(
-                        controller: passwordController,
-                        obscureText: !isVisible,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: onPasswordSubmitted,
-                        decoration: _LoginPageState._inputDecoration(
-                          context: fieldContext,
-                          hintText: 'Password',
-                          icon: Icons.lock_outline_rounded,
-                          suffixIcon: IconButton(
-                            tooltip: isVisible
-                                ? 'Hide password'
-                                : 'Show password',
-                            onPressed: onTogglePasswordVisibility,
-                            icon: Icon(
-                              isVisible
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: loading,
-                      builder: (_, isLoading, _) => _SessionActions(
-                        enabled: !isLoading,
-                        onForgotPassword: onForgotPassword,
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 57,
-                      child: ValueListenableBuilder<bool>(
-                        valueListenable: loading,
-                        builder: (_, isLoading, _) => FilledButton(
-                          onPressed: isLoading ? null : onLogin,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: colorScheme.primary,
-                            foregroundColor: colorScheme.onPrimary,
-                            disabledBackgroundColor:
-                                colorScheme.surfaceContainerHighest,
-                            disabledForegroundColor:
-                                colorScheme.onSurfaceVariant,
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(17),
-                              ),
-                            ),
-                          ),
-                          child: isLoading
-                              ? SizedBox.square(
-                                  dimension: 23,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                )
-                              : const Text(
-                                  'Login',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.1,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 26),
-                    Row(
-                      children: [
-                        Expanded(child: Divider(color: dividerColor)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Text(
-                            'Or login with',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        Expanded(child: Divider(color: dividerColor)),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    const _SocialLoginOptions(),
-                  ],
-                ),
-              ),
+          const SizedBox(height: 22),
+          TextField(
+            controller: emailController,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            decoration: authInputDecoration(
+              context,
+              hintText: 'Enter email',
+              icon: Icons.mail_outline_rounded,
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LoginHero extends StatelessWidget {
-  const _LoginHero({required this.compact, required this.onBack});
-
-  static final _overlay = DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          AppColors.black.withValues(alpha: 0.10),
-          AppColors.primaryVariant.withValues(alpha: 0.54),
-        ],
-      ),
-    ),
-  );
-
-  final bool compact;
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const StartupBackground(),
-        _overlay,
-        SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(22, 14, 22, compact ? 24 : 54),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    _BackButton(onPressed: onBack),
-                    const Spacer(),
-                    const _AuthBrandBadge(),
-                  ],
-                ),
-                if (!compact) ...[
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (_, constraints) => Align(
-                        alignment: Alignment.bottomLeft,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.bottomLeft,
-                          child: SizedBox(
-                            width: constraints.maxWidth,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Welcome\nBack',
-                                  style: theme.textTheme.headlineLarge
-                                      ?.copyWith(
-                                        color: AppColors.white,
-                                        fontSize: 34,
-                                        height: 1.02,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.8,
-                                      ),
-                                ),
-                                const SizedBox(height: 7),
-                                Text(
-                                  'Sign in to continue planning your next trip.',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: AppColors.white.withValues(
-                                      alpha: 0.88,
-                                    ),
-                                    fontSize: 14,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+          const SizedBox(height: 14),
+          ValueListenableBuilder<bool>(
+            valueListenable: passwordVisibility,
+            builder: (fieldContext, isVisible, _) => TextField(
+              controller: passwordController,
+              obscureText: !isVisible,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.done,
+              onSubmitted: onPasswordSubmitted,
+              decoration: authInputDecoration(
+                fieldContext,
+                hintText: 'Password',
+                icon: Icons.lock_outline_rounded,
+                suffixIcon: IconButton(
+                  tooltip: isVisible ? 'Hide password' : 'Show password',
+                  onPressed: onTogglePasswordVisibility,
+                  icon: Icon(
+                    isVisible
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 20,
                   ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _AuthBrandBadge extends StatelessWidget {
-  const _AuthBrandBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
-
-    final containerColor = isDark
-        ? AppColors.black.withValues(alpha: 0.22)
-        : AppColors.white.withValues(alpha: 0.72);
-    final innerCircleColor = isDark
-        ? AppColors.white.withValues(alpha: 0.14)
-        : colorScheme.onSurface.withValues(alpha: 0.10);
-    final foregroundColor = isDark ? AppColors.white : colorScheme.onSurface;
-
-    return Semantics(
-      label: 'Trip Logic sign in',
-      child: Container(
-        height: 42,
-        padding: const EdgeInsets.fromLTRB(5, 5, 14, 5),
-        decoration: BoxDecoration(
-          color: containerColor,
-          borderRadius: const BorderRadius.all(Radius.circular(24)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: innerCircleColor,
-              ),
-              child: Icon(
-                Icons.login_rounded,
-                size: 18,
-                color: foregroundColor,
-              ),
-            ),
-            const SizedBox(width: 9),
-            ExcludeSemantics(
-              child: Text(
-                'SIGN IN',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: foregroundColor,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.9,
                 ),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BackButton extends StatelessWidget {
-  const _BackButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
-
-    final materialColor = isDark
-        ? AppColors.black.withValues(alpha: 0.24)
-        : AppColors.white.withValues(alpha: 0.72);
-    final iconColor = isDark ? AppColors.white : colorScheme.onSurface;
-
-    return Tooltip(
-      message: 'Back',
-      child: Material(
-        color: materialColor,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          customBorder: const CircleBorder(),
-          child: SizedBox.square(
-            dimension: 44,
-            child: Icon(
-              Icons.arrow_back_ios_new_rounded,
-              size: 17,
-              color: iconColor,
+          ),
+          const SizedBox(height: 10),
+          ValueListenableBuilder<bool>(
+            valueListenable: loading,
+            builder: (_, isLoading, _) => _SessionActions(
+              enabled: !isLoading,
+              onForgotPassword: onForgotPassword,
             ),
           ),
-        ),
+          const SizedBox(height: 20),
+          ValueListenableBuilder<bool>(
+            valueListenable: loading,
+            builder: (_, isLoading, _) => AuthPrimaryButton(
+              label: 'Login',
+              loading: isLoading,
+              onPressed: onLogin,
+            ),
+          ),
+          const SizedBox(height: 26),
+          const AuthDividerLabel(label: 'Or login with'),
+          const SizedBox(height: 18),
+          const AuthSocialOptions(),
+        ],
       ),
     );
   }
@@ -905,14 +531,25 @@ class _SessionActions extends StatelessWidget {
     final staySignedIn = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.check_circle_rounded, size: 21, color: colorScheme.primary),
+        Container(
+          width: 22,
+          height: 22,
+          decoration: BoxDecoration(
+            color: colorScheme.primary,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            Icons.check_rounded,
+            size: 15,
+            color: colorScheme.onPrimary,
+          ),
+        ),
         const SizedBox(width: 9),
         Flexible(
           child: Text(
             'Stay signed in',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontSize: 13,
+              color: colorScheme.onSurface,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -922,15 +559,11 @@ class _SessionActions extends StatelessWidget {
     final forgotPassword = TextButton(
       onPressed: enabled ? onForgotPassword : null,
       style: TextButton.styleFrom(
-        foregroundColor: colorScheme.primary,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         minimumSize: const Size(48, 44),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
-      child: const Text(
-        'Forgot password?',
-        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-      ),
+      child: const Text('Forgot password?'),
     );
 
     return LayoutBuilder(
@@ -956,170 +589,6 @@ class _SessionActions extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _LoginRegisterPill extends StatelessWidget {
-  const _LoginRegisterPill({required this.onRegisterTap});
-
-  final VoidCallback onRegisterTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final extraHeight = ((textScale - 1) * 24).clamp(0.0, 42.0).toDouble();
-
-    return Container(
-      height: 60 + extraHeight,
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: AppTheme.controlSurface(colorScheme),
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              selected: true,
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colorScheme.inverseSurface,
-                  borderRadius: const BorderRadius.all(Radius.circular(15)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: colorScheme.shadow.withValues(alpha: 0.14),
-                      blurRadius: 14,
-                      spreadRadius: -5,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Text(
-                  'Login',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: colorScheme.onInverseSurface,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: false,
-              child: InkWell(
-                onTap: onRegisterTap,
-                borderRadius: const BorderRadius.all(Radius.circular(15)),
-                child: Center(
-                  child: Text(
-                    'Register',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: colorScheme.onSurface,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SocialLoginOptions extends StatelessWidget {
-  const _SocialLoginOptions();
-
-  @override
-  Widget build(BuildContext context) {
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final google = _SocialButton(
-      label: 'Google',
-      icon: SvgPicture.asset(
-        'lib/assets/images/startup/icons8-google.svg',
-        width: 20,
-        height: 20,
-      ),
-    );
-    final facebook = _SocialButton(
-      label: 'Facebook',
-      icon: SvgPicture.asset(
-        'lib/assets/images/startup/icons8-facebook.svg',
-        width: 20,
-        height: 20,
-      ),
-    );
-
-    return LayoutBuilder(
-      builder: (_, constraints) {
-        final stackOptions = constraints.maxWidth < 360 || textScale > 1.2;
-
-        if (stackOptions) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [google, const SizedBox(height: 12), facebook],
-          );
-        }
-
-        return Row(
-          children: [
-            Expanded(child: google),
-            const SizedBox(width: 14),
-            Expanded(child: facebook),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _SocialButton extends StatelessWidget {
-  const _SocialButton({required this.label, required this.icon});
-
-  final String label;
-  final Widget icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final extraHeight = ((textScale - 1) * 18).clamp(0.0, 30.0).toDouble();
-
-    return Container(
-      height: 54 + extraHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: const BorderRadius.all(Radius.circular(17)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          icon,
-          const SizedBox(width: 9),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: colorScheme.onSurface,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

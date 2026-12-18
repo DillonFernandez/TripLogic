@@ -21,6 +21,9 @@ dependencies:
   firebase_core: 4.11.0
 
   phone_form_field: ^10.0.18
+  # Kept below 9.1.0: newer versions add the local 0 in front of the number,
+  # which phone_form_field 10 shows next to the country code.
+  phone_numbers_parser: ">=9.0.24 <9.1.0"
   intl: ^0.20.2
   shared_preferences: ^2.5.5
   http: ^1.6.0
@@ -57,3 +60,27 @@ flutter:
     - lib/assets/images/startup/icons8-google.svg
     - lib/assets/images/startup/splash_screen_bg.webp
     - lib/assets/images/startup/app_icon.png
+
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: lib/assets/fonts/Outfit-Medium.ttf
+          weight: 500
+        - asset: lib/assets/fonts/Outfit-SemiBold.ttf
+          weight: 600
+        - asset: lib/assets/fonts/Outfit-Bold.ttf
+          weight: 700
+        - asset: lib/assets/fonts/Outfit-ExtraBold.ttf
+          weight: 800
+    - family: PlusJakartaSans
+      fonts:
+        - asset: lib/assets/fonts/PlusJakartaSans-Regular.ttf
+          weight: 400
+        - asset: lib/assets/fonts/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: lib/assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: lib/assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+        - asset: lib/assets/fonts/PlusJakartaSans-ExtraBold.ttf
+          weight: 800

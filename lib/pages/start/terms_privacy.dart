@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
-import 'package:trip_logic/widgets/startup_background.dart';
+import 'package:trip_logic/widgets/auth_shell.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 enum _LegalDocument { terms, privacy }
 
@@ -96,26 +97,13 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
+    final colorScheme = Theme.of(context).colorScheme;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: AppColors.transparent,
-        statusBarBrightness: Brightness.dark,
-        statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: colorScheme.surface,
-        systemNavigationBarIconBrightness: isDark
-            ? Brightness.light
-            : Brightness.dark,
-        systemNavigationBarDividerColor: AppColors.transparent,
-        systemStatusBarContrastEnforced: false,
-        systemNavigationBarContrastEnforced: false,
-      ),
+      value: startupOverlayStyle(colorScheme),
       child: Scaffold(
         resizeToAvoidBottomInset: false,
-        backgroundColor: colorScheme.surface,
+        backgroundColor: AppTheme.card(colorScheme),
         body: LayoutBuilder(
           builder: (_, constraints) {
             final screenHeight = constraints.maxHeight;
@@ -131,106 +119,73 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
                   left: 0,
                   right: 0,
                   height: heroHeight,
-                  child: _LegalHero(onBack: _goBack),
+                  child: AuthHero(
+                    compact: false,
+                    onBack: _goBack,
+                    badgeLabel: 'LEGAL',
+                    badgeIcon: Icons.policy_outlined,
+                    badgeSemanticsLabel: 'Trip Logic legal documents',
+                    titleLead: 'Legal & ',
+                    titleAccent: 'Privacy',
+                    subtitle:
+                        'Please review these documents before continuing.',
+                  ),
                 ),
                 Positioned.fill(
                   top: panelTop,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colorScheme.surface,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(34),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: colorScheme.shadow.withValues(
-                            alpha: isDark ? 0.30 : 0.14,
+                  child: AuthSheet(
+                    maxWidth: 720,
+                    padding: const EdgeInsets.fromLTRB(22, 28, 22, 30),
+                    child: Column(
+                      key: _documentTopKey,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _SectionLabel(),
+                        const SizedBox(height: 16),
+                        const AuthSheetHeading(
+                          title: 'Before you continue',
+                          subtitle:
+                              'Trip Logic uses location and travel preferences to provide recommendations, routes and itineraries.',
+                        ),
+                        const SizedBox(height: 22),
+                        const _LegalNotice(),
+                        const SizedBox(height: 24),
+                        ValueListenableBuilder<_LegalDocument>(
+                          valueListenable: _selectedDocument,
+                          builder: (_, selectedDocument, _) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _DocumentPill(
+                                selectedDocument: selectedDocument,
+                                onTermsPressed: () =>
+                                    _selectDocument(_LegalDocument.terms),
+                                onPrivacyPressed: () =>
+                                    _selectDocument(_LegalDocument.privacy),
+                              ),
+                              const SizedBox(height: 22),
+                              selectedDocument == _LegalDocument.terms
+                                  ? const _LegalDocumentView(
+                                      key: ValueKey('terms'),
+                                      title: 'Terms and Conditions',
+                                      subtitle:
+                                          'Responsible and lawful use of Trip Logic.',
+                                      sections: _termsSections,
+                                      contactDescription:
+                                          'For questions about these Terms and Conditions, contact:',
+                                    )
+                                  : const _LegalDocumentView(
+                                      key: ValueKey('privacy'),
+                                      title: 'Privacy Policy',
+                                      subtitle:
+                                          'How Trip Logic handles your information.',
+                                      sections: _privacySections,
+                                      contactDescription:
+                                          'For questions about the Privacy Policy, contact:',
+                                    ),
+                            ],
                           ),
-                          blurRadius: 34,
-                          spreadRadius: -10,
-                          offset: const Offset(0, -8),
                         ),
                       ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(34),
-                      ),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(24, 30, 24, 30),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 720),
-                            child: Column(
-                              key: _documentTopKey,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const _SectionLabel(),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'Before you continue',
-                                  style: theme.textTheme.titleLarge?.copyWith(
-                                    color: colorScheme.onSurface,
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.45,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'Trip Logic uses location and travel preferences to provide recommendations, routes and itineraries.',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                    fontSize: 14,
-                                    height: 1.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 22),
-                                const _LegalNotice(),
-                                const SizedBox(height: 24),
-                                ValueListenableBuilder<_LegalDocument>(
-                                  valueListenable: _selectedDocument,
-                                  builder: (_, selectedDocument, _) => Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _DocumentPill(
-                                        selectedDocument: selectedDocument,
-                                        onTermsPressed: () => _selectDocument(
-                                          _LegalDocument.terms,
-                                        ),
-                                        onPrivacyPressed: () => _selectDocument(
-                                          _LegalDocument.privacy,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 24),
-                                      selectedDocument == _LegalDocument.terms
-                                          ? const _LegalDocumentView(
-                                              key: ValueKey('terms'),
-                                              title: 'Terms and Conditions',
-                                              subtitle:
-                                                  'Responsible and lawful use of Trip Logic.',
-                                              sections: _termsSections,
-                                              contactDescription:
-                                                  'For questions about these Terms and Conditions, contact:',
-                                            )
-                                          : const _LegalDocumentView(
-                                              key: ValueKey('privacy'),
-                                              title: 'Privacy Policy',
-                                              subtitle:
-                                                  'How Trip Logic handles your information.',
-                                              sections: _privacySections,
-                                              contactDescription:
-                                                  'For questions about the Privacy Policy, contact:',
-                                            ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
                     ),
                   ),
                 ),
@@ -252,231 +207,15 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
   }
 }
 
-class _LegalHero extends StatelessWidget {
-  const _LegalHero({required this.onBack});
-
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const StartupBackground(),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                AppColors.black.withValues(alpha: 0.10),
-                AppColors.primaryVariant.withValues(alpha: 0.54),
-              ],
-            ),
-          ),
-        ),
-        SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 14, 22, 54),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    _BackButton(onPressed: onBack),
-                    const Spacer(),
-                    const _LegalBrandBadge(),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (_, constraints) => Align(
-                      alignment: Alignment.bottomLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.bottomLeft,
-                        child: SizedBox(
-                          width: constraints.maxWidth,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Legal & Privacy',
-                                style: theme.textTheme.headlineLarge?.copyWith(
-                                  color: AppColors.white,
-                                  fontSize: 32,
-                                  height: 1.08,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.7,
-                                ),
-                              ),
-                              const SizedBox(height: 7),
-                              Text(
-                                'Please review these documents before continuing.',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: AppColors.white.withValues(
-                                    alpha: 0.88,
-                                  ),
-                                  fontSize: 14,
-                                  height: 1.4,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _LegalBrandBadge extends StatelessWidget {
-  const _LegalBrandBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
-
-    final containerColor = isDark
-        ? AppColors.black.withValues(alpha: 0.22)
-        : AppColors.white.withValues(alpha: 0.72);
-    final innerCircleColor = isDark
-        ? AppColors.white.withValues(alpha: 0.14)
-        : colorScheme.onSurface.withValues(alpha: 0.10);
-    final foregroundColor = isDark ? AppColors.white : colorScheme.onSurface;
-
-    return Semantics(
-      label: 'Trip Logic legal documents',
-      child: Container(
-        height: 42,
-        padding: const EdgeInsets.fromLTRB(5, 5, 14, 5),
-        decoration: BoxDecoration(
-          color: containerColor,
-          borderRadius: const BorderRadius.all(Radius.circular(24)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: innerCircleColor,
-              ),
-              child: Icon(
-                Icons.policy_outlined,
-                size: 18,
-                color: foregroundColor,
-              ),
-            ),
-            const SizedBox(width: 9),
-            ExcludeSemantics(
-              child: Text(
-                'LEGAL',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: foregroundColor,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.9,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BackButton extends StatelessWidget {
-  const _BackButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
-
-    final materialColor = isDark
-        ? AppColors.black.withValues(alpha: 0.24)
-        : AppColors.white.withValues(alpha: 0.72);
-    final iconColor = isDark ? AppColors.white : colorScheme.onSurface;
-
-    return Material(
-      color: materialColor,
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        customBorder: const CircleBorder(),
-        child: SizedBox.square(
-          dimension: 44,
-          child: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 17,
-            color: iconColor,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel();
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: const BorderRadius.all(Radius.circular(999)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.verified_user_outlined,
-            size: 15,
-            color: colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 7),
-          Flexible(
-            child: Text(
-              'YOUR TRIP, YOUR CHOICE',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.75,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return const TripTag(
+      label: 'YOUR TRIP, YOUR CHOICE',
+      icon: Icons.verified_user_outlined,
+      tone: TripTagTone.accent,
     );
   }
 }
@@ -488,59 +227,31 @@ class _LegalNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final noticeStyle = theme.textTheme.bodySmall?.copyWith(
-      color: colorScheme.onSurfaceVariant,
-      fontSize: 12.5,
-      height: 1.5,
-    );
+    final noticeStyle = theme.textTheme.bodySmall?.copyWith(height: 1.5);
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: const BorderRadius.all(Radius.circular(22)),
-      ),
+    return TripCard(
+      color: colorScheme.surface,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppTheme.iconSurface(colorScheme),
-              borderRadius: const BorderRadius.all(Radius.circular(13)),
-            ),
-            child: Icon(
-              Icons.info_outline_rounded,
-              color: colorScheme.onSurfaceVariant,
-              size: 21,
-            ),
+          TripIconTile(
+            icon: Icons.info_outline_rounded,
+            size: 42,
+            color: AppTheme.onAccentSoft(Theme.of(context).colorScheme),
+            background: AppTheme.accentSoft(Theme.of(context).colorScheme),
           ),
-
-          const SizedBox(width: 13),
-
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Important notice',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: colorScheme.onSurface,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-
-                const SizedBox(height: 5),
-
+                Text('Important notice', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 6),
                 Text(
                   'Trip Logic can use accommodation you arranged elsewhere as a location for trip planning.',
                   style: noticeStyle,
                 ),
-
                 const SizedBox(height: 6),
-
                 Text(
                   'Sri Lanka’s Personal Data Protection Act, No. 9 of 2022 regulates personal-data processing and was amended by Act No. 22 of 2025.',
                   style: noticeStyle,
@@ -567,159 +278,27 @@ class _DocumentPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final termsSelected = selectedDocument == _LegalDocument.terms;
-
-    final activeTabTextColor = colorScheme.onInverseSurface;
-    final inactiveTabTextColor = colorScheme.onSurface;
-    final activeTabStyle = theme.textTheme.titleSmall?.copyWith(
-      color: activeTabTextColor,
-      fontSize: 13,
-      height: 1.15,
-      fontWeight: FontWeight.w700,
-    );
-    final inactiveTabStyle = theme.textTheme.titleSmall?.copyWith(
-      color: inactiveTabTextColor,
-      fontSize: 13,
-      height: 1.15,
-      fontWeight: FontWeight.w600,
-    );
-
-    return Container(
-      height: 60,
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: AppTheme.controlSurface(colorScheme),
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
-      ),
-      child: LayoutBuilder(
-        builder: (_, constraints) {
-          final tabWidth = constraints.maxWidth / 2;
-
-          return Stack(
-            children: [
-              Align(
-                alignment: termsSelected
-                    ? Alignment.centerLeft
-                    : Alignment.centerRight,
-                child: Container(
-                  width: tabWidth,
-                  height: double.infinity,
-                  decoration: BoxDecoration(
-                    color: colorScheme.inverseSurface,
-                    borderRadius: const BorderRadius.all(Radius.circular(15)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colorScheme.shadow.withValues(alpha: 0.14),
-                        blurRadius: 14,
-                        spreadRadius: -5,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      selected: termsSelected,
-                      child: InkWell(
-                        onTap: onTermsPressed,
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(15),
-                        ),
-                        child: SizedBox(
-                          height: double.infinity,
-                          child: Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.description_outlined,
-                                    size: 17,
-                                    color: termsSelected
-                                        ? activeTabTextColor
-                                        : inactiveTabTextColor,
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Flexible(
-                                    child: Text(
-                                      'Terms & Conditions',
-                                      maxLines: 2,
-                                      textAlign: TextAlign.center,
-                                      style: termsSelected
-                                          ? activeTabStyle
-                                          : inactiveTabStyle,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      selected: !termsSelected,
-                      child: InkWell(
-                        onTap: onPrivacyPressed,
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(15),
-                        ),
-                        child: SizedBox(
-                          height: double.infinity,
-                          child: Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.shield_outlined,
-                                    size: 17,
-                                    color: !termsSelected
-                                        ? activeTabTextColor
-                                        : inactiveTabTextColor,
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Flexible(
-                                    child: Text(
-                                      'Privacy Policy',
-                                      maxLines: 2,
-                                      textAlign: TextAlign.center,
-                                      style: termsSelected
-                                          ? inactiveTabStyle
-                                          : activeTabStyle,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
+    return TripSegmentedControl<_LegalDocument>(
+      selected: selectedDocument,
+      // In the dark theme the track matches the text fields.
+      trackColor: Theme.of(context).brightness == Brightness.dark
+          ? AppTheme.fieldFill(Theme.of(context).colorScheme)
+          : null,
+      segments: const [
+        TripSegment(
+          value: _LegalDocument.terms,
+          label: 'Terms & Conditions',
+          icon: Icons.description_outlined,
+        ),
+        TripSegment(
+          value: _LegalDocument.privacy,
+          label: 'Privacy Policy',
+          icon: Icons.shield_outlined,
+        ),
+      ],
+      onSelected: (document) => document == _LegalDocument.terms
+          ? onTermsPressed()
+          : onPrivacyPressed(),
     );
   }
 }
@@ -742,45 +321,27 @@ class _LegalDocumentView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final dividerColor = colorScheme.outlineVariant.withValues(alpha: 0.20);
     final expansionTheme = theme.copyWith(
       splashFactory: NoSplash.splashFactory,
-      expansionTileTheme: const ExpansionTileThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(20)),
-        ),
-        collapsedShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(20)),
-        ),
-      ),
+      dividerColor: AppColors.transparent,
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: const BorderRadius.all(Radius.circular(22)),
-          ),
+        TripCard(
+          color: colorScheme.primary,
+          border: false,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppTheme.iconSurface(colorScheme),
-                  borderRadius: const BorderRadius.all(Radius.circular(14)),
-                ),
-                child: Icon(
-                  title == 'Privacy Policy'
-                      ? Icons.shield_outlined
-                      : Icons.description_outlined,
-                  size: 22,
-                  color: colorScheme.onSurfaceVariant,
-                ),
+              TripIconTile(
+                icon: title == 'Privacy Policy'
+                    ? Icons.shield_outlined
+                    : Icons.description_outlined,
+                size: 46,
+                color: AppTheme.onAccent,
+                background: AppTheme.accent,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -790,40 +351,30 @@ class _LegalDocumentView extends StatelessWidget {
                     Text(
                       title,
                       style: theme.textTheme.titleLarge?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontSize: 21,
-                        height: 1.22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
+                        color: colorScheme.onPrimary,
                       ),
                     ),
                     const SizedBox(height: 5),
                     Text(
                       subtitle,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 13.5,
-                        height: 1.45,
+                        color: colorScheme.onPrimary.withValues(alpha: .9),
                       ),
                     ),
-                    const SizedBox(height: 11),
+                    const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: colorScheme.surface.withValues(alpha: 0.72),
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(999),
-                        ),
+                        color: colorScheme.onPrimary.withValues(alpha: .12),
+                        borderRadius: AppRadii.pillAll,
                       ),
                       child: Text(
                         'Last updated: 13 July 2026',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onPrimary,
                         ),
                       ),
                     ),
@@ -833,47 +384,35 @@ class _LegalDocumentView extends StatelessWidget {
             ],
           ),
         ),
-
         const SizedBox(height: 20),
-
         SelectableText(
           sections.first.paragraphs.first,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colorScheme.onSurfaceVariant,
-            fontSize: 13.5,
             height: 1.6,
           ),
         ),
-
         const SizedBox(height: 20),
-
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: const BorderRadius.all(Radius.circular(22)),
-          ),
-          child: ClipRRect(
-            borderRadius: const BorderRadius.all(Radius.circular(22)),
-            child: Theme(
-              data: expansionTheme,
-              child: Column(
-                children: [
-                  for (var index = 0; index < sections.length; index++) ...[
-                    _LegalExpansionTile(
-                      section: sections[index],
-                      initiallyExpanded: index == 0,
-                    ),
-                    if (index != sections.length - 1)
-                      Divider(height: 1, thickness: 1, color: dividerColor),
-                  ],
+        TripCard(
+          padding: EdgeInsets.zero,
+          color: colorScheme.surface,
+          child: Theme(
+            data: expansionTheme,
+            child: Column(
+              children: [
+                for (var index = 0; index < sections.length; index++) ...[
+                  _LegalExpansionTile(
+                    section: sections[index],
+                    initiallyExpanded: index == 0,
+                  ),
+                  if (index != sections.length - 1)
+                    const Divider(indent: 18, endIndent: 18),
                 ],
-              ),
+              ],
             ),
           ),
         ),
-
         const SizedBox(height: 22),
-
         _ContactSection(description: contactDescription),
       ],
     );
@@ -894,50 +433,32 @@ class _LegalExpansionTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
-      ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
-        child: ExpansionTile(
-          key: PageStorageKey<String>('${section.number}-${section.title}'),
-          initiallyExpanded: initiallyExpanded,
-          maintainState: true,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-          iconColor: colorScheme.onSurface,
-          collapsedIconColor: colorScheme.onSurfaceVariant,
-          leading: Container(
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppTheme.iconSurface(colorScheme),
-              borderRadius: const BorderRadius.all(Radius.circular(12)),
-            ),
-            child: Text(
-              section.number,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+    return ExpansionTile(
+      key: PageStorageKey<String>('${section.number}-${section.title}'),
+      initiallyExpanded: initiallyExpanded,
+      maintainState: true,
+      tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+      iconColor: colorScheme.onSurface,
+      collapsedIconColor: colorScheme.onSurfaceVariant,
+      leading: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppTheme.accentSoft(colorScheme),
+          borderRadius: AppRadii.smallAll,
+        ),
+        child: Text(
+          section.number,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: AppTheme.onAccentSoft(colorScheme),
+            fontWeight: FontWeight.w800,
           ),
-          title: Text(
-            section.title,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: colorScheme.onSurface,
-              fontSize: 14.5,
-              height: 1.35,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          children: [_SectionContent(section: section)],
         ),
       ),
+      title: Text(section.title, style: theme.textTheme.titleSmall),
+      children: [_SectionContent(section: section)],
     );
   }
 }
@@ -952,7 +473,7 @@ class _SectionContent extends StatelessWidget {
     final theme = Theme.of(context);
     final paragraphStyle = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
-      fontSize: 13.25,
+      fontSize: 13.5,
       height: 1.58,
     );
 
@@ -987,65 +508,27 @@ class _ContactSection extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: const BorderRadius.all(Radius.circular(22)),
-      ),
+    return TripCard(
+      color: colorScheme.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppTheme.iconSurface(colorScheme),
-                  borderRadius: const BorderRadius.all(Radius.circular(12)),
-                ),
-                child: Icon(
-                  Icons.support_agent_rounded,
-                  size: 20,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-
+              const TripIconTile(icon: Icons.support_agent_rounded, size: 40),
               const SizedBox(width: 12),
-
-              Text(
-                'Contact',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: colorScheme.onSurface,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              Text('Contact', style: theme.textTheme.titleMedium),
             ],
           ),
-
           const SizedBox(height: 13),
-
-          Text(
-            description,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontSize: 13,
-              height: 1.5,
-            ),
-          ),
-
+          Text(description, style: theme.textTheme.bodySmall),
           const SizedBox(height: 15),
-
           const _ContactRow(
             icon: Icons.person_outline_rounded,
             label: 'Support',
             value: 'Trip Logic Support',
           ),
-
           const SizedBox(height: 12),
-
           const _ContactRow(
             icon: Icons.mail_outline_rounded,
             label: 'Email',
@@ -1077,28 +560,21 @@ class _ContactRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(icon, size: 19, color: colorScheme.onSurfaceVariant),
-
         const SizedBox(width: 11),
-
         SizedBox(
           width: 76,
           child: Text(
             label,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontSize: 12.5,
               fontWeight: FontWeight.w600,
             ),
           ),
         ),
-
         Expanded(
           child: SelectableText(
             value,
             style: theme.textTheme.bodySmall?.copyWith(
               color: colorScheme.onSurface,
-              fontSize: 12.5,
-              height: 1.45,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1132,43 +608,31 @@ class _AgreementArea extends StatelessWidget {
     );
     final declineButton = OutlinedButton(
       onPressed: onDecline,
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(52),
-        foregroundColor: colorScheme.onSurface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
-        ),
-      ),
-      child: const Text(
-        'Decline',
-        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-      ),
+      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+      child: const Text('Decline'),
     );
     final agreeButton = FilledButton(
       onPressed: value ? onAgree : null,
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(52),
-        backgroundColor: colorScheme.primary,
-        foregroundColor: colorScheme.onPrimary,
-        disabledBackgroundColor: colorScheme.surfaceContainerHighest,
-        disabledForegroundColor: colorScheme.onSurfaceVariant.withValues(
-          alpha: 0.50,
-        ),
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
-        ),
-      ),
-      child: const Text(
-        'Agree and Continue',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-      ),
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+      child: const Text('Agree and Continue', textAlign: TextAlign.center),
     );
 
-    return Material(
-      color: colorScheme.surface,
-      elevation: 14,
-      shadowColor: colorScheme.shadow.withValues(alpha: 0.18),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppTheme.card(colorScheme),
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadii.large),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.black.withValues(
+              alpha: colorScheme.brightness == Brightness.dark ? .40 : .10,
+            ),
+            blurRadius: 24,
+            offset: const Offset(0, -6),
+          ),
+        ],
+      ),
       child: SafeArea(
         top: false,
         child: Center(
@@ -1176,16 +640,16 @@ class _AgreementArea extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 13, 18, 14),
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   MergeSemantics(
                     child: InkWell(
                       onTap: () => onChanged(!value),
-                      borderRadius: const BorderRadius.all(Radius.circular(18)),
+                      borderRadius: AppRadii.mediumAll,
                       child: Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(10),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -1193,32 +657,17 @@ class _AgreementArea extends StatelessWidget {
                               dimension: 24,
                               child: Checkbox(
                                 value: value,
-                                side: BorderSide.none,
-                                fillColor: WidgetStateProperty.resolveWith(
-                                  (states) =>
-                                      states.contains(WidgetState.selected)
-                                      ? colorScheme.primary
-                                      : colorScheme.onSurfaceVariant,
-                                ),
-                                checkColor: colorScheme.onPrimary,
                                 materialTapTargetSize:
                                     MaterialTapTargetSize.shrinkWrap,
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.all(
-                                    Radius.circular(6),
-                                  ),
-                                ),
                                 onChanged: (newValue) =>
                                     onChanged(newValue ?? false),
                               ),
                             ),
-                            const SizedBox(width: 11),
+                            const SizedBox(width: 12),
                             Expanded(
                               child: Text.rich(
                                 TextSpan(
                                   style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                    fontSize: 12.25,
                                     height: 1.45,
                                   ),
                                   children: [
@@ -1243,9 +692,7 @@ class _AgreementArea extends StatelessWidget {
                       ),
                     ),
                   ),
-
-                  const SizedBox(height: 12),
-
+                  const SizedBox(height: 10),
                   LayoutBuilder(
                     builder: (_, constraints) {
                       final stackButtons =

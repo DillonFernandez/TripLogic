@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/conversation_turn_request.dart';
 import 'package:trip_logic/models/conversation_turn_response.dart';
@@ -19,6 +21,8 @@ import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/recommendation_group_view.dart';
 import 'package:trip_logic/widgets/profile_avatar_background.dart';
 import 'package:trip_logic/widgets/edit_conversation_message_dialog.dart';
+import 'package:trip_logic/widgets/itinerary_text_view.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 bool shouldRenderConversationMessageText(ConversationMessage message) {
   return message.type == ConversationMessageType.itinerary ||
@@ -521,26 +525,82 @@ class _HomePageState extends State<HomePage> {
     if (legs.isEmpty || mode == null) return;
     final chosen = await showDialog<MapsLeg>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Ready to open Google Maps?'),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-            child: Text(
-              'Google Maps will open with $mode selected. It calculates its own directions. Review the itinerary and its warnings before leaving.',
-            ),
+      builder: (context) {
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        return SimpleDialog(
+          titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+          contentPadding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
+          title: const TripDialogHeader(
+            icon: Icons.map_outlined,
+            title: 'Ready to open Google Maps?',
           ),
-          for (final leg in legs)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, leg),
-              child: Text('Open ${leg.label}'),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+              child: Text(
+                'Google Maps will open with $mode selected. It calculates its own directions. Review the itinerary and its warnings before leaving.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
             ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
+            for (final leg in legs)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: SimpleDialogOption(
+                  padding: EdgeInsets.zero,
+                  onPressed: () => Navigator.pop(context, leg),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.controlSurface(colors),
+                      borderRadius: AppRadii.mediumAll,
+                    ),
+                    child: Row(
+                      children: [
+                        const TripIconTile(
+                          icon: Icons.navigation_rounded,
+                          size: 36,
+                          color: AppTheme.onAccent,
+                          background: AppTheme.accent,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Open ${leg.label}',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: SimpleDialogOption(
+                onPressed: () => Navigator.pop(context),
+                child: Center(
+                  child: Text(
+                    'Cancel',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
     if (chosen == null || !mounted || !identical(entry, _selectedChat)) return;
     String? error;
@@ -749,42 +809,68 @@ class _HomePageState extends State<HomePage> {
             'Android did not supply a fresh approximate fix. Your GPS request is still saved. You can review location access in the app settings.',
           null => 'Waiting for your current device location…',
         };
-    return ColoredBox(
-      color: colors.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Semantics(liveRegion: true, child: Text(message)),
-            if (failure != null)
-              TextButton(
-                onPressed:
-                    _gpsInProgress || _isSendingMessage || entry.pendingEdit
-                    ? null
-                    : () {
-                        final uid = FirebaseAuth.instance.currentUser?.uid;
-                        if (uid != null) {
-                          unawaited(
-                            _completeGps(entry, uid, requestPermission: true),
-                          );
-                        }
-                      },
-                child: const Text('Retry'),
+    final theme = Theme.of(context);
+    final waiting = failure == null;
+    return _ChatStatusCard(
+      leading: waiting
+          ? const SizedBox.square(
+              dimension: 40,
+              child: Padding(
+                padding: EdgeInsets.all(10),
+                child: CircularProgressIndicator(strokeWidth: 2.4),
               ),
-            if (failure == LocationFailureReason.permissionDeniedForever ||
-                failure == LocationFailureReason.approximateUnavailable)
-              TextButton(
-                onPressed: () => _openGpsSettings(entry, appSettings: true),
-                child: const Text('Open App Settings'),
-              ),
-            if (failure == LocationFailureReason.serviceDisabled)
-              TextButton(
-                onPressed: () => _openGpsSettings(entry, appSettings: false),
-                child: const Text('Open Location Settings'),
-              ),
-          ],
-        ),
+            )
+          : TripIconTile(
+              icon: Icons.location_off_outlined,
+              size: 40,
+              color: AppStatus.warning.background(theme.brightness),
+              background: AppStatus.warning
+                  .background(theme.brightness)
+                  .withValues(alpha: .14),
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Text(message, style: theme.textTheme.bodyMedium),
+          ),
+          if (failure != null)
+            Wrap(
+              spacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed:
+                      _gpsInProgress || _isSendingMessage || entry.pendingEdit
+                      ? null
+                      : () {
+                          final uid = FirebaseAuth.instance.currentUser?.uid;
+                          if (uid != null) {
+                            unawaited(
+                              _completeGps(entry, uid, requestPermission: true),
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: const Text('Retry'),
+                ),
+                if (failure == LocationFailureReason.permissionDeniedForever ||
+                    failure == LocationFailureReason.approximateUnavailable)
+                  TextButton.icon(
+                    onPressed: () => _openGpsSettings(entry, appSettings: true),
+                    icon: const Icon(Icons.settings_outlined, size: 18),
+                    label: const Text('Open App Settings'),
+                  ),
+                if (failure == LocationFailureReason.serviceDisabled)
+                  TextButton.icon(
+                    onPressed: () =>
+                        _openGpsSettings(entry, appSettings: false),
+                    icon: const Icon(Icons.location_on_outlined, size: 18),
+                    label: const Text('Open Location Settings'),
+                  ),
+              ],
+            ),
+        ],
       ),
     );
   }
@@ -1105,7 +1191,14 @@ class _HomePageState extends State<HomePage> {
       builder: (context) {
         final theme = Theme.of(context);
         return AlertDialog(
-          title: const Text('Delete chat'),
+          titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+          contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+          title: TripDialogHeader(
+            icon: Icons.delete_outline_rounded,
+            title: 'Delete chat',
+            accentColor: theme.colorScheme.error,
+          ),
           content: const Text('Are you sure you want to delete this chat?'),
           actions: [
             TextButton(
@@ -1115,9 +1208,10 @@ class _HomePageState extends State<HomePage> {
               onPressed: () => Navigator.of(context).pop(false),
               child: const Text('Cancel'),
             ),
-            TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: theme.colorScheme.error,
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: theme.colorScheme.error,
+                foregroundColor: theme.colorScheme.onError,
               ),
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('Delete'),
@@ -1131,137 +1225,58 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _showChatActionsPopup(Offset position, int index) async {
     if (index < 0 || index >= _chatHistory.length) return;
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final chatEntry = _chatHistory[index];
 
     final result = await showDialog<String>(
       context: context,
       builder: (context) {
+        final theme = Theme.of(context);
+        final colorScheme = theme.colorScheme;
         return Dialog(
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 20,
             vertical: 24,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
+            constraints: const BoxConstraints(maxWidth: 380),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+              padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: AppTheme.iconSurface(colorScheme),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Icon(
-                          Icons.chat_bubble_outline_rounded,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(
-                          'Chat actions',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
+                  const TripDialogHeader(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: 'Chat actions',
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Text(
                     'Choose what you want to do with this conversation.',
-                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
-                  ),
-                  const SizedBox(height: 12),
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 2,
-                    ),
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppTheme.iconSurface(colorScheme),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.edit_outlined,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    title: const Text('Rename'),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
+                    style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  _DialogActionTile(
+                    icon: Icons.edit_outlined,
+                    label: 'Rename',
                     onTap: () => Navigator.of(context).pop('rename'),
                   ),
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 2,
-                    ),
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppTheme.iconSurface(colorScheme),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        chatEntry.pinned
-                            ? Icons.push_pin_rounded
-                            : Icons.push_pin_outlined,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    title: Text(chatEntry.pinned ? 'Unpin' : 'Pin'),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                  const SizedBox(height: 8),
+                  _DialogActionTile(
+                    icon: chatEntry.pinned
+                        ? Icons.push_pin_rounded
+                        : Icons.push_pin_outlined,
+                    label: chatEntry.pinned ? 'Unpin' : 'Pin',
                     onTap: () => Navigator.of(
                       context,
                     ).pop(chatEntry.pinned ? 'unpin' : 'pin'),
                   ),
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 2,
-                    ),
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: colorScheme.error.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.delete_outline,
-                        color: colorScheme.error,
-                      ),
-                    ),
-                    title: Text(
-                      'Delete',
-                      style: TextStyle(color: colorScheme.error),
-                    ),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                  const SizedBox(height: 8),
+                  _DialogActionTile(
+                    icon: Icons.delete_outline,
+                    label: 'Delete',
+                    destructive: true,
                     onTap: () => Navigator.of(context).pop('delete'),
                   ),
                 ],
@@ -1396,58 +1411,32 @@ class _HomePageState extends State<HomePage> {
             horizontal: 20,
             vertical: 24,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
+            constraints: const BoxConstraints(maxWidth: 380),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+              padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: AppTheme.iconSurface(colorScheme),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Icon(
-                          Icons.edit_outlined,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(
-                          'Rename chat',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
+                  const TripDialogHeader(
+                    icon: Icons.edit_outlined,
+                    title: 'Rename chat',
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Text(
                     'Give this conversation a clearer name.',
-                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   TextField(
                     controller: controller,
                     autofocus: true,
-                    decoration: InputDecoration(
+                    decoration: const InputDecoration(
                       hintText: 'Chat name',
-                      border: const OutlineInputBorder(
-                        borderRadius: BorderRadius.all(Radius.circular(16)),
-                        borderSide: BorderSide.none,
-                      ),
-                      prefixIcon: const Icon(Icons.chat_bubble_outline_rounded),
+                      prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -1628,19 +1617,236 @@ class _HomePageState extends State<HomePage> {
     return 'U';
   }
 
-  Widget _buildTopButton({
-    required Widget icon,
-    required VoidCallback onTap,
-    required Color backgroundColor,
-  }) {
-    return Container(
-      height: 48,
-      width: 48,
-      decoration: BoxDecoration(color: backgroundColor, shape: BoxShape.circle),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Center(child: icon),
+  String? get _firstName {
+    final name = FirebaseAuth.instance.currentUser?.displayName?.trim();
+    if (name == null || name.isEmpty) return null;
+    return name.split(RegExp(r'\s+')).first;
+  }
+
+  Widget _buildAvatar(ThemeData theme, double size) {
+    return SizedBox.square(
+      dimension: size,
+      child: ProfileAvatarBackground(
+        uid: FirebaseAuth.instance.currentUser?.uid,
+        child: Center(
+          child: Text(
+            _profileInitials,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessage(
+    ConversationMessage message,
+    ThemeData theme,
+    double screenWidth,
+  ) {
+    final colorScheme = theme.colorScheme;
+    final fromTraveller = message.isFromTraveller;
+    final activeLoading =
+        message.type == ConversationMessageType.loading &&
+        message.turnId == _activeTurnId;
+    final showText =
+        !activeLoading && shouldRenderConversationMessageText(message);
+    final textColor = fromTraveller
+        ? AppTheme.onTravellerBubble(colorScheme)
+        : colorScheme.onSurface;
+    final mutedColor = fromTraveller
+        ? textColor.withValues(alpha: .9)
+        : colorScheme.onSurfaceVariant;
+    final badge = fromTraveller || !showText
+        ? null
+        : _messageTypeBadge(message.type);
+    final accentStatus = switch (message.type) {
+      ConversationMessageType.warning => AppStatus.warning,
+      ConversationMessageType.error => AppStatus.error,
+      _ => null,
+    };
+    final widthFactor = message.hasRecommendationGroups ? 0.94 : 0.80;
+    final maxWidth = screenWidth * widthFactor - (fromTraveller ? 0 : 38);
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (badge case (final label, final icon, final tone)) ...[
+          TripTag(label: label, icon: icon, tone: tone, dense: true),
+          const SizedBox(height: 8),
+        ],
+        if (fromTraveller && message.isEdited)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.edit_outlined, size: 13, color: mutedColor),
+                const SizedBox(width: 4),
+                Text(
+                  'Edited',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: mutedColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (activeLoading)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _TypingDots(color: colorScheme.secondary),
+              const SizedBox(width: 10),
+              Text(
+                'Thinking...',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          )
+        else if (showText &&
+            !fromTraveller &&
+            message.type == ConversationMessageType.itinerary)
+          ItineraryTextView(text: message.displayText)
+        else if (showText)
+          Text(
+            message.type == ConversationMessageType.loading
+                ? 'No response has been confirmed. Reopen this chat to check for a result.'
+                : message.displayText,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: textColor,
+              height: 1.5,
+            ),
+          ),
+        if (message.hasRecommendationGroups)
+          for (final group in message.recommendationGroups)
+            RecommendationGroupView(
+              group: group,
+              selectedPlaceIds: _selectedChat.travelContext.requestGroups
+                  .where((entry) => entry.id == group.requestGroupId)
+                  .expand((entry) => entry.selectedPlaceIds)
+                  .toSet(),
+            ),
+        if (ItineraryNavigation.currentPlan(
+              message,
+              _selectedChat.travelContext.revision,
+            )
+            case final plan?
+            when _canOfferNavigation(message)) ...[
+          if (plan['travelMode'] == 'wheelchair')
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.accessible_rounded,
+                    size: 18,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'This wheelchair route stays in Trip Logic. Google Maps handoff does not support this travel mode.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (ItineraryNavigation.legs(plan).isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: FilledButton.icon(
+                onPressed: () => _openItineraryNavigation(message, plan),
+                icon: const Icon(Icons.navigation_rounded, size: 20),
+                label: const Text('Open in Google Maps'),
+              ),
+            ),
+        ],
+        if (message.data['tripForecast'] case final List places
+            when places.isNotEmpty)
+          _TripForecastDetails(places: places),
+        if (message.hasFailed ||
+            (message.isFromTraveller &&
+                message.deliveryStatus ==
+                    ConversationMessageDeliveryStatus.pending &&
+                message.turnId != _activeTurnId)) ...[
+          const SizedBox(height: 8),
+          TripTag(
+            label: message.hasFailed ? 'Not delivered' : 'Response unconfirmed',
+            icon: message.hasFailed
+                ? Icons.error_outline_rounded
+                : Icons.schedule_rounded,
+            tone: message.hasFailed ? TripTagTone.error : TripTagTone.warning,
+            dense: true,
+          ),
+        ],
+      ],
+    );
+
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        message.hasRecommendationGroups ? 16 : 12,
+      ),
+      decoration: BoxDecoration(
+        color: fromTraveller
+            ? AppTheme.travellerBubble(colorScheme)
+            : AppTheme.card(colorScheme),
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(fromTraveller ? 22 : 8),
+          topRight: const Radius.circular(22),
+          bottomLeft: const Radius.circular(22),
+          bottomRight: Radius.circular(fromTraveller ? 8 : 22),
+        ),
+        border: fromTraveller
+            ? null
+            : Border.all(
+                color:
+                    accentStatus
+                        ?.background(theme.brightness)
+                        .withValues(alpha: .55) ??
+                    AppTheme.subtleBorder(colorScheme),
+              ),
+        boxShadow: fromTraveller
+            ? null
+            : AppTheme.softShadow(colorScheme, strength: .45),
+      ),
+      child: content,
+    );
+
+    return Align(
+      key: ValueKey(message.id),
+      alignment: fromTraveller ? Alignment.centerRight : Alignment.centerLeft,
+      child: TravellerMessageActions(
+        onEdit:
+            message.canEdit &&
+                !_isSendingMessage &&
+                !_gpsInProgress &&
+                !_selectedChat.pendingEdit
+            ? () => _editMessage(message)
+            : null,
+        child: fromTraveller
+            ? bubble
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _AssistantAvatar(),
+                  const SizedBox(width: 8),
+                  Flexible(child: bubble),
+                ],
+              ),
       ),
     );
   }
@@ -1649,10 +1855,13 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final iconColor = colorScheme.onSurface;
     final statusBarTop = MediaQuery.paddingOf(context).top;
-    final messagesTopPadding = statusBarTop + 76.0;
-    final buttonBackgroundColor = AppTheme.iconSurface(colorScheme);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final messagesTopPadding = statusBarTop + 86.0;
+    final user = FirebaseAuth.instance.currentUser;
+    final displayName = user?.displayName?.trim();
+    final showWelcome =
+        _selectedMessages.isEmpty && _selectedChat.id == null;
 
     final visibleDrawerChats = _chatHistory
         .where(_hasMeaningfulChatTitle)
@@ -1666,17 +1875,30 @@ class _HomePageState extends State<HomePage> {
         .where((entry) => !entry.pinned)
         .toList();
 
+    Widget drawerSectionLabel(String label) => Padding(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
+      child: Text(
+        label.toUpperCase(),
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+          letterSpacing: 1.1,
+        ),
+      ),
+    );
+
     Widget buildDrawerChatTile(_ChatEntry chatEntry) {
       final actualIndex = _chatHistory.indexOf(chatEntry);
       final selected = actualIndex == _selectedChatIndex;
+      final preview = chatEntry.preview.trim();
+      final foreground = selected
+          ? colorScheme.onPrimary
+          : colorScheme.onSurfaceVariant;
 
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
         child: Material(
-          color: selected
-              ? AppTheme.controlSurface(colorScheme)
-              : AppColors.transparent,
-          borderRadius: BorderRadius.circular(16),
+          color: selected ? colorScheme.primary : AppColors.transparent,
+          borderRadius: AppRadii.mediumAll,
           clipBehavior: Clip.antiAlias,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -1685,21 +1907,45 @@ class _HomePageState extends State<HomePage> {
             },
             child: ListTile(
               selected: selected,
-              selectedColor: colorScheme.onSurface,
+              selectedColor: colorScheme.onPrimary,
+              leading: Icon(
+                chatEntry.pinned
+                    ? Icons.push_pin_rounded
+                    : Icons.chat_bubble_outline_rounded,
+                size: 20,
+                color: foreground,
+              ),
+              minLeadingWidth: 20,
+              horizontalTitleGap: 12,
               title: Text(
                 chatEntry.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
+              subtitle: preview.isEmpty
+                  ? null
+                  : Text(
+                      preview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: selected
+                            ? colorScheme.onPrimary.withValues(alpha: .9)
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+              trailing: IconButton(
+                tooltip: 'Chat actions',
+                icon: Icon(Icons.more_horiz_rounded, color: foreground),
+                onPressed: () =>
+                    _showChatActionsPopup(Offset.zero, actualIndex),
+              ),
               onTap: () {
                 _openStoredChat(chatEntry, closeDrawer: true);
               },
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 2,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+              contentPadding: const EdgeInsets.only(left: 14, right: 4),
+              shape: const RoundedRectangleBorder(
+                borderRadius: AppRadii.mediumAll,
               ),
             ),
           ),
@@ -1711,490 +1957,688 @@ class _HomePageState extends State<HomePage> {
       backgroundColor: colorScheme.surface,
       key: _scaffoldKey,
       drawer: Drawer(
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        width: (screenWidth * .86).clamp(0.0, 340.0),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.horizontal(
+            right: Radius.circular(AppRadii.extraLarge),
+          ),
+        ),
         backgroundColor: colorScheme.surface,
-        child: ColoredBox(
-          color: colorScheme.surface,
-          child: SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 20,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Trip Logic',
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        height: 48,
-                        width: 48,
-                        decoration: BoxDecoration(
-                          color: buttonBackgroundColor,
-                          shape: BoxShape.circle,
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: _openSearch,
-                          child: Center(
-                            child: Icon(
-                              Icons.search,
-                              size: 22,
-                              color: iconColor,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    children: [
-                      if (pinnedDrawerChats.isNotEmpty) ...[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
-                          child: Text(
-                            'Pinned',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                        ...pinnedDrawerChats.map(buildDrawerChatTile),
-                        const SizedBox(height: 8),
-                      ],
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
-                        child: Text(
-                          'Recents',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      if (recentDrawerChats.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-                          child: Text(
-                            'No recent chats yet',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        )
-                      else
-                        ...recentDrawerChats.map(buildDrawerChatTile),
-                    ],
-                  ),
-                ),
-                if (_drawerFeedbackMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _drawerFeedbackStatus?.background(
-                          theme.brightness,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _drawerFeedbackIcon,
-                            color: AppStatus.foreground(theme.brightness),
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _drawerFeedbackMessage!,
-                              style: TextStyle(
-                                color: AppStatus.foreground(theme.brightness),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 16, 16),
+                child: Row(
+                  children: [
+                    const TripBrandMark(size: 44),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Trip Logic',
+                        style: theme.textTheme.headlineSmall,
                       ),
                     ),
+                    TripCircleButton(
+                      icon: Icons.search_rounded,
+                      tooltip: 'Search chats',
+                      onPressed: _openSearch,
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.accent,
+                    foregroundColor: AppTheme.onAccent,
+                    minimumSize: const Size.fromHeight(52),
                   ),
+                  onPressed: _startNewChat,
+                  icon: const Icon(Icons.add_rounded, size: 22),
+                  label: const Text('New chat'),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  children: [
+                    if (pinnedDrawerChats.isNotEmpty) ...[
+                      drawerSectionLabel('Pinned'),
+                      ...pinnedDrawerChats.map(buildDrawerChatTile),
+                      const SizedBox(height: 6),
+                    ],
+                    drawerSectionLabel('Recents'),
+                    if (recentDrawerChats.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 4, 24, 14),
+                        child: Text(
+                          'No recent chats yet',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      )
+                    else
+                      ...recentDrawerChats.map(buildDrawerChatTile),
+                  ],
+                ),
+              ),
+              if (_drawerFeedbackMessage != null)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: TripStatusBanner(
+                    message: _drawerFeedbackMessage!,
+                    status: _drawerFeedbackStatus ?? AppStatus.success,
+                    icon: _drawerFeedbackIcon ?? Icons.info_outline_rounded,
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: TripCard(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+                  radius: AppRadii.large,
+                  onTap: _openProfile,
                   child: Row(
                     children: [
+                      _buildAvatar(theme, 42),
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: colorScheme.primary,
-                              foregroundColor: colorScheme.onPrimary,
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 14,
-                                horizontal: 20,
-                              ),
-                              shape: const StadiumBorder(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              displayName != null && displayName.isNotEmpty
+                                  ? displayName
+                                  : 'Your profile',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall,
                             ),
-                            onPressed: _startNewChat,
-                            icon: const Icon(Icons.edit_outlined, size: 20),
-                            label: const Text('Chat'),
-                          ),
+                            if (user?.email case final email?
+                                when email.isNotEmpty)
+                              Text(
+                                email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Container(
-                        height: 48,
-                        width: 48,
-                        decoration: BoxDecoration(
-                          color: buttonBackgroundColor,
-                          shape: BoxShape.circle,
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: _openProfile,
-                          child: Center(
-                            child: SizedBox(
-                              height: 34,
-                              width: 34,
-                              child: ProfileAvatarBackground(
-                                uid: FirebaseAuth.instance.currentUser?.uid,
-                                child: Center(
-                                  child: Text(
-                                    _profileInitials,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      color: colorScheme.onSurface,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          SafeArea(
-            top: false,
-            child: Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    controller: _scrollController,
-                    padding: EdgeInsets.fromLTRB(16, messagesTopPadding, 16, 8),
-                    children: [
-                      for (final message in _selectedMessages)
-                        Align(
-                          key: ValueKey(message.id),
-                          alignment: message.isFromTraveller
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          child: TravellerMessageActions(
-                            onEdit:
-                                message.canEdit &&
-                                    !_isSendingMessage &&
-                                    !_gpsInProgress &&
-                                    !_selectedChat.pendingEdit
-                                ? () => _editMessage(message)
-                                : null,
-                            child: Container(
-                              constraints: BoxConstraints(
-                                maxWidth:
-                                    MediaQuery.of(context).size.width *
-                                    (message.hasRecommendationGroups
-                                        ? 0.94
-                                        : 0.78),
-                              ),
-                              margin: const EdgeInsets.only(bottom: 10),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: message.isFromTraveller
-                                    ? AppTheme.controlSurface(colorScheme)
-                                    : colorScheme.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (message.isFromTraveller &&
-                                      message.isEdited)
-                                    Text(
-                                      'Edited',
-                                      style: TextStyle(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  if (message.type ==
-                                          ConversationMessageType.loading &&
-                                      message.turnId == _activeTurnId)
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        SizedBox(
-                                          width: 14,
-                                          height: 14,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: colorScheme.primary,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Text(
-                                          'Thinking...',
-                                          style: theme.textTheme.bodyMedium
-                                              ?.copyWith(
-                                                color: colorScheme
-                                                    .onSurfaceVariant,
-                                                fontStyle: FontStyle.italic,
-                                              ),
-                                        ),
-                                      ],
-                                    )
-                                  else if (shouldRenderConversationMessageText(
-                                    message,
-                                  ))
-                                    Text(
-                                      message.type ==
-                                              ConversationMessageType.loading
-                                          ? 'No response has been confirmed. Reopen this chat to check for a result.'
-                                          : message.displayText,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            color: colorScheme.onSurface,
-                                          ),
-                                    ),
-                                  if (message.hasRecommendationGroups)
-                                    for (final group
-                                        in message.recommendationGroups)
-                                      RecommendationGroupView(
-                                        group: group,
-                                        selectedPlaceIds: _selectedChat
-                                            .travelContext
-                                            .requestGroups
-                                            .where(
-                                              (entry) =>
-                                                  entry.id ==
-                                                  group.requestGroupId,
-                                            )
-                                            .expand(
-                                              (entry) => entry.selectedPlaceIds,
-                                            )
-                                            .toSet(),
-                                      ),
-                                  if (ItineraryNavigation.currentPlan(
-                                        message,
-                                        _selectedChat.travelContext.revision,
-                                      )
-                                      case final plan?
-                                      when _canOfferNavigation(message)) ...[
-                                    if (plan['travelMode'] == 'wheelchair')
-                                      const Text(
-                                        'This wheelchair route stays in Trip Logic. Google Maps handoff does not support this travel mode.',
-                                      )
-                                    else if (ItineraryNavigation.legs(
-                                      plan,
-                                    ).isNotEmpty)
-                                      TextButton(
-                                        onPressed: () =>
-                                            _openItineraryNavigation(
-                                              message,
-                                              plan,
-                                            ),
-                                        child: const Text(
-                                          'Open in Google Maps',
-                                        ),
-                                      ),
-                                  ],
-                                  if (message.data['tripForecast']
-                                      case final List places
-                                      when places.isNotEmpty)
-                                    _TripForecastDetails(places: places),
-                                  if (message.hasFailed ||
-                                      (message.isFromTraveller &&
-                                          message.deliveryStatus ==
-                                              ConversationMessageDeliveryStatus
-                                                  .pending &&
-                                          message.turnId != _activeTurnId)) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      message.hasFailed
-                                          ? 'Not delivered'
-                                          : 'Response unconfirmed',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: message.hasFailed
-                                                ? colorScheme.error
-                                                : AppStatus.warning.background(
-                                                    theme.brightness,
-                                                  ),
-                                          ),
-                                    ),
-                                  ],
-                                ],
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: _chatOverlayStyle(colorScheme),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            SafeArea(
+              top: false,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: showWelcome
+                        ? _EmptyChatWelcome(
+                            topPadding: messagesTopPadding,
+                            firstName: _firstName,
+                          )
+                        : ListView(
+                            controller: _scrollController,
+                            padding: EdgeInsets.fromLTRB(
+                              14,
+                              messagesTopPadding,
+                              14,
+                              8,
+                            ),
+                            children: [
+                              for (final message in _selectedMessages)
+                                _buildMessage(message, theme, screenWidth),
+                            ],
+                          ),
+                  ),
+                  if (_selectedChat.pendingEdit ||
+                      identical(_editingChat, _selectedChat))
+                    _ChatStatusCard(
+                      leading: const SizedBox.square(
+                        dimension: 40,
+                        child: Padding(
+                          padding: EdgeInsets.all(10),
+                          child: CircularProgressIndicator(strokeWidth: 2.4),
+                        ),
+                      ),
+                      trailing:
+                          _selectedChat.pendingEdit && _editingChat == null
+                          ? TextButton(
+                              onPressed: () {
+                                final uid =
+                                    FirebaseAuth.instance.currentUser?.uid;
+                                if (uid != null) {
+                                  unawaited(
+                                    _resumePendingEdit(_selectedChat, uid),
+                                  );
+                                }
+                              },
+                              child: const Text('Finish saving'),
+                            )
+                          : null,
+                      child: Text(
+                        'Saving conversation edit…',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                  if (_selectedChat.pendingGps != null)
+                    _pendingGpsNotice(_selectedChat, colorScheme),
+                  if (_pendingTurn(_selectedChat) case final pending?
+                      when !_isSendingMessage)
+                    _ChatStatusCard(
+                      leading: const TripIconTile(
+                        icon: Icons.history_rounded,
+                        size: 40,
+                      ),
+                      trailing: TextButton(
+                        onPressed: () => _continuePendingTurn(pending),
+                        child: const Text('Resume request'),
+                      ),
+                      child: Text(
+                        'An earlier request is awaiting a result.',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    )
+                  else if (_selectedChat.messages.isNotEmpty &&
+                      _selectedChat.messages.last.type !=
+                          ConversationMessageType.loading)
+                    if (_conversationStep(_selectedChat) case final hint?)
+                      _NextStepHint(hint: hint),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppTheme.fieldSurface(colorScheme),
+                        borderRadius: AppRadii.pillAll,
+                        border: Border.all(
+                          color: AppTheme.subtleBorder(colorScheme),
+                        ),
+                        boxShadow: AppTheme.softShadow(colorScheme),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 6, 6, 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _messageController,
+                                style: theme.textTheme.bodyMedium,
+                                textInputAction: TextInputAction.send,
+                                onChanged: (_) => setState(() {}),
+                                onSubmitted: (_) => _handleSendPressed(),
+                                decoration: const InputDecoration(
+                                  hintText: 'Type a message...',
+                                  filled: false,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  disabledBorder: InputBorder.none,
+                                  errorBorder: InputBorder.none,
+                                  focusedErrorBorder: InputBorder.none,
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              height: 48,
+                              width: 48,
+                              decoration: BoxDecoration(
+                                color: _canSendMessage
+                                    ? AppTheme.accent
+                                    : colorScheme.surfaceContainerHigh,
+                                shape: BoxShape.circle,
+                              ),
+                              child: IconButton(
+                                tooltip: 'Send message',
+                                icon: const Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 22,
+                                ),
+                                color: AppTheme.onAccent,
+                                onPressed: _canSendMessage
+                                    ? _handleSendPressed
+                                    : null,
+                                padding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: const [0, .5, .72, 1],
+                            colors: [
+                              colorScheme.surface,
+                              colorScheme.surface,
+                              colorScheme.surface.withValues(alpha: .94),
+                              colorScheme.surface.withValues(alpha: 0),
+                            ],
                           ),
                         ),
-                    ],
+                      ),
+                    ),
                   ),
-                ),
-                if (_selectedChat.pendingEdit ||
-                    identical(_editingChat, _selectedChat))
-                  ListTile(
-                    leading: const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    title: const Text('Saving conversation edit…'),
-                    trailing: _selectedChat.pendingEdit && _editingChat == null
-                        ? TextButton(
-                            onPressed: () {
-                              final uid =
-                                  FirebaseAuth.instance.currentUser?.uid;
-                              if (uid != null) {
-                                unawaited(
-                                  _resumePendingEdit(_selectedChat, uid),
-                                );
-                              }
-                            },
-                            child: const Text('Finish saving'),
-                          )
-                        : null,
-                  ),
-                if (_selectedChat.pendingGps != null)
-                  _pendingGpsNotice(_selectedChat, colorScheme),
-                if (_pendingTurn(_selectedChat) case final pending?
-                    when !_isSendingMessage)
-                  ListTile(
-                    title: const Text(
-                      'An earlier request is awaiting a result.',
-                    ),
-                    trailing: TextButton(
-                      onPressed: () => _continuePendingTurn(pending),
-                      child: const Text('Resume request'),
-                    ),
-                  )
-                else if (_selectedChat.messages.isNotEmpty &&
-                    _selectedChat.messages.last.type !=
-                        ConversationMessageType.loading)
-                  if (_conversationStep(_selectedChat) case final hint?)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                      child: Text(hint, style: theme.textTheme.labelMedium),
-                    ),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  color: colorScheme.surface,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: 60,
-                          padding: const EdgeInsets.only(left: 12, right: 10),
-                          decoration: BoxDecoration(
-                            color: AppTheme.controlSurface(colorScheme),
-                            borderRadius: BorderRadius.circular(28),
-                          ),
-                          child: Row(
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(16, statusBarTop + 10, 16, 22),
+                    child: Row(
+                      children: [
+                        TripCircleButton(
+                          icon: Icons.menu_rounded,
+                          tooltip: 'Open chats',
+                          onPressed: _openMenu,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _messageController,
-                                  style: theme.textTheme.bodyMedium,
-                                  cursorColor: colorScheme.onSurface,
-                                  textInputAction: TextInputAction.send,
-                                  onChanged: (_) => setState(() {}),
-                                  onSubmitted: (_) => _handleSendPressed(),
-                                  decoration: InputDecoration(
-                                    hintText: 'Type a message...',
-                                    filled: false,
-                                    hintStyle: theme.textTheme.bodyMedium
-                                        ?.copyWith(
-                                          color: colorScheme.onSurface,
-                                        ),
-                                    border: InputBorder.none,
-                                    isDense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: colorScheme.secondary,
+                                      shape: BoxShape.circle,
                                     ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                height: 44,
-                                width: 44,
-                                decoration: BoxDecoration(
-                                  color: _canSendMessage
-                                      ? colorScheme.primary
-                                      : colorScheme.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(22),
-                                ),
-                                child: IconButton(
-                                  icon: const Icon(
-                                    Icons.send_rounded,
-                                    size: 20,
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'TRIP LOGIC',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                      letterSpacing: 1.2,
+                                    ),
                                   ),
-                                  color: _canSendMessage
-                                      ? colorScheme.onPrimary
-                                      : colorScheme.onSurface.withValues(
-                                          alpha: 0.5,
-                                        ),
-                                  onPressed: _canSendMessage
-                                      ? _handleSendPressed
-                                      : null,
-                                  padding: EdgeInsets.zero,
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _selectedChat.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontSize: 18,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 12),
+                        TripCircleButton(
+                          icon: Icons.person_outline_rounded,
+                          tooltip: 'Profile',
+                          onPressed: _openProfile,
+                          child: _buildAvatar(theme, 36),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+(String, IconData, TripTagTone)? _messageTypeBadge(
+  ConversationMessageType type,
+) => switch (type) {
+  ConversationMessageType.confirmation => (
+    'Trip summary',
+    Icons.fact_check_outlined,
+    TripTagTone.accent,
+  ),
+  ConversationMessageType.itinerary => (
+    'Itinerary',
+    Icons.route_rounded,
+    TripTagTone.accent,
+  ),
+  ConversationMessageType.warning => (
+    'Warning',
+    Icons.warning_amber_rounded,
+    TripTagTone.warning,
+  ),
+  ConversationMessageType.error => (
+    'Error',
+    Icons.error_outline_rounded,
+    TripTagTone.error,
+  ),
+  _ => null,
+};
+
+class _AssistantAvatar extends StatelessWidget {
+  const _AssistantAvatar();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    return ExcludeSemantics(
+      child: Container(
+        width: 30,
+        height: 30,
+        margin: const EdgeInsets.only(top: 2),
+        decoration: BoxDecoration(
+          color: dark ? AppTheme.accent : colors.primary,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          Icons.auto_awesome_rounded,
+          size: 16,
+          color: dark ? AppTheme.onAccent : colors.onPrimary,
+        ),
+      ),
+    );
+  }
+}
+
+class _TypingDots extends StatefulWidget {
+  const _TypingDots({required this.color});
+
+  final Color color;
+
+  @override
+  State<_TypingDots> createState() => _TypingDotsState();
+}
+
+class _TypingDotsState extends State<_TypingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var index = 0; index < 3; index++)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Opacity(
+                  opacity: _dotOpacity(index),
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: widget.color,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
-              ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  double _dotOpacity(int index) {
+    final phase = (_controller.value - index * .18) % 1.0;
+    final wave = (math.sin(phase * 2 * math.pi) + 1) / 2;
+    return .3 + .7 * wave;
+  }
+}
+
+/// Status card shown between the conversation and the composer.
+class _ChatStatusCard extends StatelessWidget {
+  const _ChatStatusCard({
+    required this.leading,
+    required this.child,
+    this.trailing,
+  });
+
+  final Widget leading;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+      child: TripCard(
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        radius: AppRadii.large,
+        child: Row(
+          children: [
+            leading,
+            const SizedBox(width: 12),
+            Expanded(child: child),
+            if (trailing != null) ...[const SizedBox(width: 6), trailing!],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Small pill that tells the traveller what the conversation needs next.
+class _NextStepHint extends StatelessWidget {
+  const _NextStepHint({required this.hint});
+
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Align(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 7, 14, 7),
+          decoration: BoxDecoration(
+            color: dark ? colors.primaryContainer : colors.surfaceContainerHigh,
+            borderRadius: AppRadii.pillAll,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.tips_and_updates_outlined,
+                size: 16,
+                color: dark ? colors.onPrimaryContainer : AppColors.forestInk,
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  hint,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: dark
+                        ? colors.onPrimaryContainer
+                        : AppColors.forestInk,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Welcome shown in a brand-new chat before the first message.
+class _EmptyChatWelcome extends StatelessWidget {
+  const _EmptyChatWelcome({required this.topPadding, required this.firstName});
+
+  final double topPadding;
+  final String? firstName;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return LayoutBuilder(
+      builder: (_, constraints) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(32, topPadding, 32, 16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: (constraints.maxHeight - topPadding - 16).clamp(
+              0.0,
+              double.infinity,
             ),
           ),
-          Positioned(
-            top: statusBarTop + 15,
-            left: 20,
-            child: _buildTopButton(
-              icon: Icon(Icons.menu_rounded, size: 24, color: iconColor),
-              onTap: _openMenu,
-              backgroundColor: buttonBackgroundColor,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: Padding(
+                // Sit a little above the middle so the group balances
+                // against the message field below it.
+                padding: const EdgeInsets.only(bottom: 56),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const TripBrandMark(size: 60),
+                    const SizedBox(height: 24),
+                    Text(
+                      firstName == null ? 'Hi there' : 'Hi, $firstName',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Where to next in\n'),
+                          TextSpan(
+                            text: 'Sri Lanka?',
+                            style: TextStyle(
+                              color: AppTheme.brandText(colors),
+                            ),
+                          ),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineLarge,
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Tell me about your trip and I will plan the rest.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DialogActionTile extends StatelessWidget {
+  const _DialogActionTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.destructive = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accent = destructive ? colors.error : null;
+    return Material(
+      color: AppTheme.controlSurface(colors),
+      borderRadius: AppRadii.mediumAll,
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: TripIconTile(
+          icon: icon,
+          size: 38,
+          color: accent,
+          background: accent?.withValues(alpha: .12) ?? AppTheme.card(colors),
+        ),
+        title: Text(
+          label,
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: accent ?? colors.onSurface,
+          ),
+        ),
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          color: colors.onSurfaceVariant,
+        ),
+        onTap: onTap,
       ),
     );
   }
@@ -2207,27 +2651,55 @@ class _TripForecastDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      title: const Text('Daily forecast details'),
-      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final place in places)
-          if (place case {
-            'name': final String name,
-            'days': final List days,
-          }) ...[
-            Text(name, style: Theme.of(context).textTheme.titleSmall),
-            for (final day in days)
-              if (day case {'date': final String date})
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    '$date: ${forecastDescription(day) ?? 'Forecast details unavailable'}',
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppTheme.controlSurface(colors),
+          borderRadius: AppRadii.mediumAll,
+        ),
+        child: Theme(
+          data: theme.copyWith(dividerColor: AppColors.transparent),
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            leading: const TripIconTile(
+              icon: Icons.wb_sunny_outlined,
+              size: 34,
+              color: AppTheme.onAccent,
+              background: AppTheme.accent,
+            ),
+            title: Text(
+              'Daily forecast details',
+              style: theme.textTheme.titleSmall,
+            ),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final place in places)
+                if (place case {
+                  'name': final String name,
+                  'days': final List days,
+                }) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 4),
+                    child: Text(name, style: theme.textTheme.titleSmall),
                   ),
-                ),
-          ],
-      ],
+                  for (final day in days)
+                    if (day case {'date': final String date})
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          '$date: ${forecastDescription(day) ?? 'Forecast details unavailable'}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -2317,57 +2789,90 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Search chats')),
+      appBar: AppBar(
+        title: const Text('Search chats'),
+        leadingWidth: 72,
+        leading: Navigator.of(context).canPop()
+            ? Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Center(
+                  child: TripCircleButton(
+                    icon: Icons.arrow_back_ios_new_rounded,
+                    iconSize: 17,
+                    size: 44,
+                    tooltip: 'Back',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+              )
+            : null,
+      ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(16),
-            child: Container(
-              height: 60,
-              padding: const EdgeInsets.only(left: 12, right: 10),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                color: AppTheme.controlSurface(theme.colorScheme),
-                borderRadius: BorderRadius.circular(28),
+                color: AppTheme.fieldSurface(colors),
+                borderRadius: AppRadii.pillAll,
+                border: Border.all(color: AppTheme.subtleBorder(colors)),
+                boxShadow: AppTheme.softShadow(colors, strength: .6),
               ),
-              child: Row(
-                children: [
-                  const Icon(Icons.search),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: _updateQuery,
-                      autofocus: true,
-                      style: theme.textTheme.bodyMedium,
-                      cursorColor: theme.colorScheme.onSurface,
-                      decoration: InputDecoration(
-                        hintText: 'Search chats',
-                        filled: false,
-                        hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                        ),
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+              child: SizedBox(
+                height: 58,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 18, right: 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.search_rounded, color: colors.onSurfaceVariant),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: _updateQuery,
+                          autofocus: true,
+                          style: theme.textTheme.bodyMedium,
+                          decoration: const InputDecoration(
+                            hintText: 'Search chats',
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
           Expanded(
             child: _filteredChats.isEmpty
                 ? Center(
-                    child: Text(
-                      'No chats found',
-                      style: theme.textTheme.bodyLarge,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const TripIconTile(
+                          icon: Icons.search_off_rounded,
+                          size: 56,
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'No chats found',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ],
                     ),
                   )
                 : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     itemCount: _filteredChats.length,
                     itemBuilder: (context, index) {
                       final chat = _filteredChats[index];
@@ -2384,20 +2889,53 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
                           : MaterialLocalizations.of(
                               context,
                             ).formatShortDate(updated.toLocal());
-                      return ListTile(
-                        key: ValueKey(chat.id),
-                        title: Text(chat.title),
-                        subtitle: duplicate
-                            ? Text(
-                                [chat.preview, timeLabel, 'Chat ${chat.id}']
-                                    .where((value) => value.isNotEmpty)
-                                    .join(' · '),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              )
-                            : null,
-                        trailing: selected ? const Icon(Icons.check) : null,
-                        onTap: () => Navigator.of(context).pop(chat.id),
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Material(
+                          color: selected
+                              ? Color.alphaBlend(
+                                  colors.primary.withValues(alpha: .10),
+                                  AppTheme.card(colors),
+                                )
+                              : AppTheme.card(colors),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: AppRadii.mediumAll,
+                            side: BorderSide(
+                              color: selected
+                                  ? AppTheme.brandText(colors)
+                                  : AppTheme.subtleBorder(colors),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            key: ValueKey(chat.id),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 4,
+                            ),
+                            leading: const TripIconTile(
+                              icon: Icons.chat_bubble_outline_rounded,
+                              size: 40,
+                            ),
+                            title: Text(chat.title),
+                            subtitle: duplicate
+                                ? Text(
+                                    [chat.preview, timeLabel, 'Chat ${chat.id}']
+                                        .where((value) => value.isNotEmpty)
+                                        .join(' · '),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  )
+                                : null,
+                            trailing: selected
+                                ? Icon(
+                                    Icons.check_circle_rounded,
+                                    color: AppTheme.brandText(colors),
+                                  )
+                                : null,
+                            onTap: () => Navigator.of(context).pop(chat.id),
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -2406,4 +2944,18 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
       ),
     );
   }
+}
+
+SystemUiOverlayStyle _chatOverlayStyle(ColorScheme colors) {
+  final dark = colors.brightness == Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: AppColors.transparent,
+    statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+    statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+    systemNavigationBarColor: colors.surface,
+    systemNavigationBarIconBrightness: dark
+        ? Brightness.light
+        : Brightness.dark,
+    systemNavigationBarDividerColor: AppColors.transparent,
+  );
 }

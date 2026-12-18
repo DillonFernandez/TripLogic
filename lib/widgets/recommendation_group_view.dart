@@ -3,6 +3,7 @@ import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/models/recommendation_group.dart';
 import 'package:trip_logic/models/travel_context.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 class RecommendationGroupView extends StatelessWidget {
   const RecommendationGroupView({
@@ -17,53 +18,90 @@ class RecommendationGroupView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final recommendations = group.visibleRecommendations;
 
-    return Container(
-      margin: const EdgeInsets.only(top: 12),
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Icon(
-                _groupIcon(group.recommendationType),
-                size: 20,
-                color: theme.colorScheme.onSurfaceVariant,
+              TripIconTile(
+                icon: _groupIcon(group.recommendationType),
+                size: 40,
+                color: dark ? AppTheme.onAccent : colors.onPrimary,
+                background: dark ? AppTheme.accent : colors.primary,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  _groupTitle(group.recommendationType),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _groupTitle(group.recommendationType),
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontSize: 18,
+                      ),
+                    ),
+                    if (group.travellerQuery != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        group.travellerQuery!,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (recommendations.isNotEmpty)
-                Text(
-                  '${recommendations.length}',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
+              if (recommendations.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                Container(
+                  constraints: const BoxConstraints(minWidth: 32),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: AppRadii.pillAll,
+                  ),
+                  child: Text(
+                    '${recommendations.length}',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelLarge,
                   ),
                 ),
+              ],
             ],
           ),
-          if (group.travellerQuery != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              group.travellerQuery!,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           if (recommendations.isEmpty)
-            Text(
-              group.result.message ?? 'No matching recommendations were found.',
-              style: theme.textTheme.bodyMedium,
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _placeCardColor(colors),
+                borderRadius: AppRadii.mediumAll,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.travel_explore_rounded,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      group.result.message ??
+                          'No matching recommendations were found.',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
             )
           else
             for (final recommendation in recommendations) ...[
@@ -73,13 +111,23 @@ class RecommendationGroupView extends StatelessWidget {
                 selected: selectedPlaceIds.contains(recommendation.id),
               ),
               if (recommendation != recommendations.last)
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
             ],
         ],
       ),
     );
   }
 }
+
+Color _placeCardColor(ColorScheme colors) =>
+    colors.brightness == Brightness.dark
+    ? colors.surfaceContainerHigh
+    : colors.surface;
+
+Color _placeDetailColor(ColorScheme colors) =>
+    colors.brightness == Brightness.dark
+    ? colors.surfaceContainerLow
+    : AppTheme.card(colors);
 
 class _PlaceRecommendationCard extends StatelessWidget {
   const _PlaceRecommendationCard({
@@ -95,6 +143,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final route = recommendation.route;
     final weather = recommendation.weatherSuitability;
 
@@ -103,9 +152,71 @@ class _PlaceRecommendationCard extends StatelessWidget {
         .where((name) => name.trim().isNotEmpty)
         .toList();
 
+    final details = <Widget>[
+      if (recommendation.location?.displayAddress != null)
+        _InformationRow(
+          icon: Icons.location_on_outlined,
+          text: recommendation.location!.displayAddress!,
+        ),
+      _InformationRow(
+        icon: Icons.star_outline_rounded,
+        text: _ratingDescription(recommendation.rating),
+      ),
+      _InformationRow(
+        icon: Icons.access_time_rounded,
+        text: _hoursDescription(recommendation.hours),
+      ),
+      _InformationRow(
+        icon: Icons.straighten_rounded,
+        text: _distanceDescription(recommendation),
+      ),
+      if (route != null && route.available)
+        _InformationRow(
+          icon: Icons.route_outlined,
+          text: _routeDescription(route),
+        ),
+      if (route?.remainingVisitMinutes != null)
+        _InformationRow(
+          icon: Icons.schedule_outlined,
+          text:
+              '${route!.remainingVisitMinutes!.round()} '
+              'minutes remain for the visit',
+        ),
+      if (route?.plannedVisitSeconds case final seconds?
+          when seconds.isFinite && seconds > 0)
+        _InformationRow(
+          icon: Icons.timelapse_rounded,
+          text:
+              '${route?.visitDurationSource == 'traveller' ? 'Your visit duration' : 'Estimated visit duration'}: '
+              '${(seconds / 60).round()} min',
+        ),
+      if (recommendation.forecast case final forecast?)
+        _InformationRow(
+          icon: _weatherIcon(weather?.status),
+          status: _weatherStatus(weather?.status),
+          text: 'Visit forecast: $forecast',
+        ),
+      if (weather?.message != null)
+        _InformationRow(
+          icon: _weatherIcon(weather!.status),
+          status: _weatherStatus(weather.status),
+          text: weather.message!,
+        ),
+    ];
+
+    final description = _cardDescription(recommendation, kind);
+    final warningColor = AppStatus.warning.background(theme.brightness);
+
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
+      color: _placeCardColor(colors),
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadii.largeAll,
+        side: selected
+            ? BorderSide(color: AppTheme.brandText(colors), width: 1.8)
+            : BorderSide(color: AppTheme.subtleBorder(colors)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -114,49 +225,61 @@ class _PlaceRecommendationCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (recommendation.rank != null)
+                if (recommendation.rank != null) ...[
                   Container(
-                    width: 30,
-                    height: 30,
+                    width: 36,
+                    height: 36,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppTheme.iconSurface(theme.colorScheme),
+                    decoration: const BoxDecoration(
+                      color: AppTheme.accent,
                       shape: BoxShape.circle,
                     ),
                     child: Text(
                       '${recommendation.rank}',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.onSurface,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontFamily: AppTheme.displayFont,
+                        color: AppTheme.onAccent,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
-                if (recommendation.rank != null) const SizedBox(width: 10),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        recommendation.name,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          recommendation.name,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontSize: 17.5,
+                          ),
                         ),
                       ),
-                      if (selected)
-                        Text(
-                          'Selected',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.secondary,
-                          ),
-                        ),
-                      if (recommendation.score != null) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          'Match score: '
-                          '${recommendation.score!.toStringAsFixed(1)}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                      if (selected || recommendation.score != null) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (selected)
+                              const TripTag(
+                                label: 'Selected',
+                                icon: Icons.check_circle_rounded,
+                                tone: TripTagTone.primary,
+                                dense: true,
+                              ),
+                            if (recommendation.score != null)
+                              TripTag(
+                                label:
+                                    'Match score: '
+                                    '${recommendation.score!.toStringAsFixed(1)}',
+                                icon: Icons.auto_awesome_rounded,
+                                dense: true,
+                              ),
+                          ],
                         ),
                       ],
                     ],
@@ -165,107 +288,127 @@ class _PlaceRecommendationCard extends StatelessWidget {
               ],
             ),
             if (categoryNames.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
                   for (final category in categoryNames)
-                    Chip(
-                      label: Text(category),
-                      visualDensity: VisualDensity.compact,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _placeDetailColor(colors),
+                        borderRadius: AppRadii.pillAll,
+                        border: Border.all(
+                          color: AppTheme.subtleBorder(colors),
+                        ),
+                      ),
+                      child: Text(
+                        category,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                 ],
               ),
             ],
-            const SizedBox(height: 10),
-            if (recommendation.location?.displayAddress != null) ...[
-              const SizedBox(height: 10),
-              _InformationRow(
-                icon: Icons.location_on_outlined,
-                text: recommendation.location!.displayAddress!,
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+              decoration: BoxDecoration(
+                color: _placeDetailColor(colors),
+                borderRadius: AppRadii.mediumAll,
               ),
-            ],
-            const SizedBox(height: 8),
-            _InformationRow(
-              icon: Icons.star_outline,
-              text: _ratingDescription(recommendation.rating),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var index = 0; index < details.length; index++) ...[
+                    if (index > 0) const SizedBox(height: 8),
+                    details[index],
+                  ],
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
-            _InformationRow(
-              icon: Icons.access_time_outlined,
-              text: _hoursDescription(recommendation.hours),
-            ),
-            const SizedBox(height: 8),
-            _InformationRow(
-              icon: Icons.straighten_outlined,
-              text: _distanceDescription(recommendation),
-            ),
-            if (route != null && route.available) ...[
-              const SizedBox(height: 8),
-              _InformationRow(
-                icon: Icons.route_outlined,
-                text: _routeDescription(route),
-              ),
-            ],
-            if (route?.remainingVisitMinutes != null) ...[
-              const SizedBox(height: 8),
-              _InformationRow(
-                icon: Icons.schedule_outlined,
-                text:
-                    '${route!.remainingVisitMinutes!.round()} '
-                    'minutes remain for the visit',
-              ),
-            ],
-            if (route?.plannedVisitSeconds case final seconds?
-                when seconds.isFinite && seconds > 0) ...[
-              const SizedBox(height: 8),
-              _InformationRow(
-                icon: Icons.schedule_outlined,
-                text:
-                    '${route?.visitDurationSource == 'traveller' ? 'Your visit duration' : 'Estimated visit duration'}: '
-                    '${(seconds / 60).round()} min',
-              ),
-            ],
-            if (recommendation.forecast case final forecast?) ...[
-              const SizedBox(height: 8),
-              _InformationRow(
-                icon: _weatherIcon(weather?.status),
-                status: _weatherStatus(weather?.status),
-                text: 'Visit forecast: $forecast',
-              ),
-            ],
-            if (weather?.message != null) ...[
-              const SizedBox(height: 8),
-              _InformationRow(
-                icon: _weatherIcon(weather!.status),
-                status: _weatherStatus(weather.status),
-                text: weather.message!,
-              ),
-            ],
-            if (_cardDescription(recommendation, kind)
-                case final description?) ...[
+            if (description != null) ...[
               const SizedBox(height: 12),
-              Text(
-                description,
-                style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                decoration: BoxDecoration(
+                  color: colors.brightness == Brightness.dark
+                      ? colors.primaryContainer
+                      : colors.surfaceContainerHigh,
+                  borderRadius: AppRadii.mediumAll,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.tips_and_updates_outlined,
+                        size: 17,
+                        color: colors.brightness == Brightness.dark
+                            ? colors.onPrimaryContainer
+                            : AppColors.forestInk,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        description,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.brightness == Brightness.dark
+                              ? colors.onPrimaryContainer
+                              : AppColors.forestInk,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
             if (recommendation.suitabilityWarnings.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text('Suitability warnings', style: theme.textTheme.titleSmall),
-              for (final warning in recommendation.suitabilityWarnings) ...[
-                const SizedBox(height: 8),
-                _InformationRow(
-                  icon: warning.status == 'unknown'
-                      ? Icons.info_outline
-                      : Icons.warning_amber_rounded,
-                  status: AppStatus.warning,
-                  text: warning.evidence.isEmpty
-                      ? warning.message
-                      : '${warning.message}\nEvidence: ${warning.evidence}',
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Color.alphaBlend(
+                    warningColor.withValues(alpha: .12),
+                    _placeDetailColor(colors),
+                  ),
+                  borderRadius: AppRadii.mediumAll,
                 ),
-              ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Suitability warnings',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    for (final warning
+                        in recommendation.suitabilityWarnings) ...[
+                      const SizedBox(height: 8),
+                      _InformationRow(
+                        icon: warning.status == 'unknown'
+                            ? Icons.info_outline
+                            : Icons.warning_amber_rounded,
+                        status: AppStatus.warning,
+                        text: warning.evidence.isEmpty
+                            ? warning.message
+                            : '${warning.message}\nEvidence: ${warning.evidence}',
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ],
         ),
@@ -356,24 +499,33 @@ class _InformationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final statusColor = status?.background(theme.brightness);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(
-          icon,
-          size: 17,
-          color:
-              status?.background(theme.brightness) ??
-              theme.colorScheme.onSurfaceVariant,
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: statusColor?.withValues(alpha: .14) ??
+                AppTheme.controlSurface(colors),
+            borderRadius: AppRadii.smallAll,
+          ),
+          child: Icon(
+            icon,
+            size: 16,
+            color: statusColor ?? colors.onSurfaceVariant,
+          ),
         ),
-        const SizedBox(width: 7),
+        const SizedBox(width: 10),
         Expanded(
-          child: Text(
-            text,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              height: 1.35,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(
+              text,
+              style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
             ),
           ),
         ),

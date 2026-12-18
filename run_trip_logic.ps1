@@ -1,4 +1,9 @@
-﻿$ErrorActionPreference = "Stop"
+﻿param(
+    # Serial of the Samsung Galaxy A54 (SM-A546E). Pass -DeviceId to use another device.
+    [string]$DeviceId = "RRCWA01NESE"
+)
+
+$ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Join-Path $projectRoot "backend"
@@ -50,13 +55,25 @@ if (-not $backendRunning) {
     }
 }
 
-& $adb -s emulator-5554 reverse tcp:8000 tcp:8000
+$deviceState = $null
+
+try {
+    $deviceState = (& $adb -s $DeviceId get-state 2>$null)
+} catch {
+    $deviceState = $null
+}
+
+if ($deviceState -ne "device") {
+    throw "The Samsung Galaxy A54 ($DeviceId) is not ready. Connect it by USB, unlock it and allow USB debugging, then run this script again."
+}
+
+& $adb -s $DeviceId reverse tcp:8000 tcp:8000
 
 if ($LASTEXITCODE -ne 0) {
-    throw "ADB port forwarding failed. Confirm that the Pixel 9 emulator is running."
+    throw "ADB port forwarding failed. Confirm that the Samsung Galaxy A54 ($DeviceId) is connected and unlocked."
 }
 
 Set-Location $projectRoot
 
-flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://127.0.0.1:8000
+flutter run -d $DeviceId --dart-define=API_BASE_URL=http://127.0.0.1:8000
 
