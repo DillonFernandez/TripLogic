@@ -3,13 +3,16 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:phone_form_field/phone_form_field.dart';
 import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/main/travel_preferences.dart';
 import 'package:trip_logic/services/api_service.dart';
+import 'package:trip_logic/services/conversation_store_service.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
-import 'package:trip_logic/widgets/profile_avatar_background.dart';
+import 'package:trip_logic/widgets/delete_account_dialog.dart';
+import 'package:trip_logic/widgets/profile_header.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 const _profileDialogShape = RoundedRectangleBorder(
@@ -82,7 +85,49 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     } finally {
       api.close();
     }
+    if (mounted) unawaited(_loadPreferenceLabels());
   }
+
+  /// Place types the traveller prefers, for the chips under their name. Manual
+  /// choices come first, then learned ones while learning is on.
+  Future<void> _loadPreferenceLabels() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    ApiService? api;
+    try {
+      api = ApiService();
+      final result = await api.loadTravelPreferences(uid);
+      final names = <Object?, Object?>{
+        for (final choice in result['choices'] as List? ?? const [])
+          (choice as Map)['id']: choice['label'],
+      };
+      final manual = result['manual'] as Map? ?? const {};
+      final learned = result['learningEnabled'] == true
+          ? result['learned'] as Map? ?? const {}
+          : const {};
+      final liked = <Object?>{
+        for (final entry in manual.entries)
+          if (entry.value == 'like') entry.key,
+        for (final entry in learned.entries)
+          if (entry.value == 'like' && !manual.containsKey(entry.key))
+            entry.key,
+      };
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+      setState(() {
+        _preferenceLabels = [
+          for (final id in liked.take(2)) '${names[id] ?? id}',
+        ];
+      });
+    } catch (error) {
+      // The chips are optional, so the page works without them.
+      debugPrint('Unable to load preference chips: $error');
+    } finally {
+      api?.close();
+    }
+  }
+
+  List<String> _preferenceLabels = const [];
+  Stream<List<StoredConversationSummary>>? _recentChats;
 
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
   static final _whitespacePattern = RegExp(r'\s+');
@@ -141,6 +186,12 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     appThemeModeNotifier.addListener(_handleThemeModeChanged);
 
     unawaited(_loadProfileDetails());
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null) {
+      _recentChats = ConversationStoreService().watchChats(uid: uid);
+      unawaited(_loadPreferenceLabels());
+    }
   }
 
   void _startEmailChangeWatcher({
@@ -1086,6 +1137,62 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _showDeleteAccountDialog() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = Theme.of(dialogContext).colorScheme;
+
+        return AlertDialog(
+          scrollable: true,
+          shape: _profileDialogShape,
+          title: _ProfileDialogTitle(
+            icon: Icons.delete_forever_rounded,
+            title: 'Delete account?',
+            accentColor: colors.error,
+          ),
+          content: const Text(
+            'Your account, profile, chats and travel preferences will be '
+            'permanently deleted. This cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.error,
+                foregroundColor: colors.onError,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Continue'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const DeleteAccountDialog(),
+    );
+
+    if (deleted != true || !mounted) return;
+
+    _stopEmailChangeWatcher();
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {
+      // The account no longer exists, so there is no session left to keep.
+    }
+
+    if (mounted) AuthGate.resetNavigation(context);
+  }
+
   void _showMessage(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -1122,9 +1229,21 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           SliverAppBar(
             pinned: true,
             toolbarHeight: 64,
+            expandedHeight: 320,
             automaticallyImplyLeading: false,
-            backgroundColor: colorScheme.surface,
-            foregroundColor: colorScheme.onSurface,
+            backgroundColor: colorScheme.primary,
+            foregroundColor: colorScheme.onPrimary,
+            systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
+              statusBarColor: AppColors.transparent,
+            ),
+            flexibleSpace: FlexibleSpaceBar(
+              collapseMode: CollapseMode.pin,
+              background: ProfileHeaderArt(
+                uid: FirebaseAuth.instance.currentUser?.uid,
+                initials: _profileInitials,
+                loading: _isLoadingProfile,
+              ),
+            ),
             surfaceTintColor: AppColors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
@@ -1137,7 +1256,12 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                 child: _ProfileBackButton(onPressed: _goBack),
               ),
             ),
-            title: Text('Profile', style: theme.textTheme.titleLarge),
+            title: Text(
+              'Profile',
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: colorScheme.onPrimary,
+              ),
+            ),
             actions: [
               Padding(
                 padding: const EdgeInsets.only(right: 16),
@@ -1165,10 +1289,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _ProfileHeroCard(
+                      _ProfileSummary(
                         loading: _isLoadingProfile,
-                        uid: FirebaseAuth.instance.currentUser?.uid,
-                        initials: _profileInitials,
                         name: _fullName.isNotEmpty ? _fullName : 'Your profile',
                         email: accountEmail,
                         completionPercent: profileCompletionPercent,
@@ -1179,7 +1301,44 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                             (_dateOfBirth != null ? 1 : 0),
                         detailsTotal: 2,
                       ),
-                      const SizedBox(height: 30),
+                      const SizedBox(height: 14),
+                      Center(
+                        child: ProfilePreferenceChips(
+                          labels: _preferenceLabels,
+                          onTap: FirebaseAuth.instance.currentUser != null
+                              ? _openTravelPreferences
+                              : null,
+                        ),
+                      ),
+                      StreamBuilder<List<StoredConversationSummary>>(
+                        stream: _recentChats,
+                        builder: (context, snapshot) {
+                          final chats = [
+                            ...?snapshot.data?.where(
+                              (chat) => chat.lastSequence >= 0,
+                            ),
+                          ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+                          if (chats.isEmpty) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 26),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const _ProfileSectionLabel(
+                                  'Recent trips',
+                                  subtitle: 'Pick up a plan where you left off',
+                                ),
+                                const SizedBox(height: 10),
+                                ProfileRecentTrips(
+                                  chats: chats.take(3).toList(),
+                                  onOpen: (id) => Navigator.pop(context, id),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 24),
                       const _ProfileSectionLabel(
                         'Personal details',
                         subtitle: 'Add your phone number and birthday.',
@@ -1437,6 +1596,11 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                 resetLoading: _isSendingReset,
                                 onChangeEmail: _showChangeEmailDialog,
                                 onResetPassword: _showPasswordResetDialog,
+                                deleteEnabled:
+                                    !_isSavingProfile &&
+                                    !_isSendingReset &&
+                                    !_isSigningOut,
+                                onDeleteAccount: _showDeleteAccountDialog,
                               ),
                             ),
                           ],
@@ -1657,13 +1821,10 @@ class _ProfileSettingSummary extends StatelessWidget {
   }
 }
 
-/// Top card: avatar, name and email, the completion percentage, and how many
-/// of the profile details have been added.
-class _ProfileHeroCard extends StatelessWidget {
-  const _ProfileHeroCard({
+/// Centred name, completion figures and email under the avatar.
+class _ProfileSummary extends StatelessWidget {
+  const _ProfileSummary({
     required this.loading,
-    required this.uid,
-    required this.initials,
     required this.name,
     required this.email,
     required this.completionPercent,
@@ -1672,8 +1833,6 @@ class _ProfileHeroCard extends StatelessWidget {
   });
 
   final bool loading;
-  final String? uid;
-  final String initials;
   final String name;
   final String email;
   final int completionPercent;
@@ -1684,147 +1843,78 @@ class _ProfileHeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final skeleton = AppTheme.controlSurface(colors);
 
     Widget bar(double width, double height) => Container(
       width: width,
       height: height,
-      decoration: BoxDecoration(color: skeleton, borderRadius: AppRadii.pillAll),
+      decoration: BoxDecoration(
+        color: AppTheme.controlSurface(colors),
+        borderRadius: AppRadii.pillAll,
+      ),
     );
 
-    final avatar = SizedBox.square(
-      dimension: 84,
-      child: loading
-          ? DecoratedBox(
-              decoration: BoxDecoration(color: skeleton, shape: BoxShape.circle),
-            )
-          : ProfileAvatarBackground(
-              uid: uid,
-              child: Center(
-                child: ExcludeSemantics(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        initials,
-                        style: theme.textTheme.headlineSmall,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-    );
-
-    return TripCard(
-      radius: AppRadii.extraLarge,
-      padding: EdgeInsets.zero,
-      shadow: true,
-      child: Column(
+    Widget stat(String value, String label) => Text.rich(
+      TextSpan(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
-            child: Column(
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Traveller', style: theme.textTheme.titleSmall),
-                          Text('profile', style: theme.textTheme.bodySmall),
-                        ],
-                      ),
-                    ),
-                    avatar,
-                    Expanded(
-                      child: Semantics(
-                        label: loading
-                            ? 'Profile completion loading'
-                            : 'Profile $completionPercent percent complete',
-                        excludeSemantics: true,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              loading ? '...' : '$completionPercent%',
-                              style: theme.textTheme.headlineSmall,
-                            ),
-                            Text('Complete', style: theme.textTheme.bodySmall),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                if (loading) ...[
-                  Semantics(
-                    liveRegion: true,
-                    label: 'Loading profile',
-                    excludeSemantics: true,
-                    child: Column(
-                      children: [
-                        bar(150, 18),
-                        const SizedBox(height: 10),
-                        bar(190, 12),
-                      ],
-                    ),
-                  ),
-                ] else ...[
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    email,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ],
+          TextSpan(
+            text: '$value ',
+            style: TextStyle(
+              color: colors.onSurface,
+              fontWeight: FontWeight.w800,
             ),
           ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            child: MergeSemantics(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Details added',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.primary,
-                      borderRadius: AppRadii.pillAll,
-                    ),
-                    child: Text(
-                      loading ? '...' : '$detailsAdded of $detailsTotal',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: colors.onPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          TextSpan(text: label),
+        ],
+      ),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: colors.onSurfaceVariant,
+      ),
+    );
+
+    if (loading) {
+      return Semantics(
+        liveRegion: true,
+        label: 'Loading profile',
+        excludeSemantics: true,
+        child: Center(
+          child: Column(
+            children: [
+              bar(190, 28),
+              const SizedBox(height: 12),
+              bar(230, 14),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: double.infinity,
+      child: Column(
+        children: [
+          Text(
+            name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineLarge,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 20,
+            children: [
+              stat('$completionPercent%', 'Complete'),
+              stat('$detailsAdded of $detailsTotal', 'Details added'),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Traveller profile | $email',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall,
           ),
         ],
       ),
@@ -1886,6 +1976,8 @@ class _ProfileAccountCard extends StatelessWidget {
     required this.resetLoading,
     required this.onChangeEmail,
     required this.onResetPassword,
+    required this.deleteEnabled,
+    required this.onDeleteAccount,
   });
 
   final bool emailEnabled;
@@ -1893,6 +1985,8 @@ class _ProfileAccountCard extends StatelessWidget {
   final bool resetLoading;
   final VoidCallback onChangeEmail;
   final VoidCallback onResetPassword;
+  final bool deleteEnabled;
+  final VoidCallback onDeleteAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1922,6 +2016,13 @@ class _ProfileAccountCard extends StatelessWidget {
             isLoading: resetLoading,
             onTap: onResetPassword,
           ),
+          _ProfileMiniRow(
+            icon: Icons.delete_forever_rounded,
+            title: 'Delete account',
+            enabled: deleteEnabled,
+            destructive: true,
+            onTap: onDeleteAccount,
+          ),
         ],
       ),
     );
@@ -1935,12 +2036,14 @@ class _ProfileMiniRow extends StatelessWidget {
     required this.enabled,
     required this.onTap,
     this.isLoading = false,
+    this.destructive = false,
   });
 
   final IconData icon;
   final String title;
   final bool enabled;
   final bool isLoading;
+  final bool destructive;
   final VoidCallback onTap;
 
   @override
@@ -1968,7 +2071,7 @@ class _ProfileMiniRow extends StatelessWidget {
                     icon: icon,
                     size: 32,
                     iconSize: 17,
-                    color: AppTheme.brandText(colors),
+                    color: destructive ? colors.error : AppTheme.brandText(colors),
                     background: AppTheme.controlSurface(colors),
                   ),
                   const SizedBox(width: 10),
@@ -1979,6 +2082,7 @@ class _ProfileMiniRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
+                        color: destructive ? colors.error : null,
                       ),
                     ),
                   ),

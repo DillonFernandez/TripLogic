@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from app.sri_lanka_boundary import is_supported_coordinate
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.account_deletion import router as account_router
 from app.auth import get_current_user
 from app.config import get_settings
 from app.foursquare import (
@@ -43,6 +44,7 @@ app = FastAPI(
 
 app.include_router(conversation_router)
 app.include_router(traveller_preference_router)
+app.include_router(account_router)
 
 
 @app.exception_handler(RequestValidationError)

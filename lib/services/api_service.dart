@@ -730,6 +730,10 @@ class ApiService {
     Map<String, dynamic> change,
   ) => _postJson('/traveller-preferences', body: change, ownerUid: uid);
 
+  Future<void> deleteAccount(String uid) async {
+    await _postJson('/account/delete', body: const {}, ownerUid: uid);
+  }
+
   Future<String> _getFirebaseIdToken({
     bool forceRefresh = false,
     String? ownerUid,

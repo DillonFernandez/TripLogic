@@ -232,15 +232,21 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void _openProfile() {
-    Navigator.of(context).push<void>(
-      PageRouteBuilder(
+  Future<void> _openProfile() async {
+    final id = await Navigator.of(context).push<String>(
+      PageRouteBuilder<String>(
         pageBuilder: (_, _, _) => const ProfilePage(),
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
         opaque: true,
       ),
     );
+    if (!mounted || id == null) return;
+    final index = _chatHistory.indexWhere((entry) => entry.id == id);
+    if (index != -1) {
+      _scaffoldKey.currentState?.closeDrawer();
+      await _openStoredChat(_chatHistory[index]);
+    }
   }
 
   Future<void> _openSearch() async {
@@ -1092,7 +1098,7 @@ class _HomePageState extends State<HomePage> {
     Navigator.of(context).pop();
   }
 
-  Future<void> _deleteChat(int index) async {
+  Future<void> _deleteChat(int index, {bool fromDrawer = false}) async {
     if (index < 0 || index >= _chatHistory.length) {
       return;
     }
@@ -1108,7 +1114,7 @@ class _HomePageState extends State<HomePage> {
           return;
         }
 
-        _showMessage('Unable to delete the conversation.');
+        _showMessage('Unable to delete the conversation.', inDrawer: fromDrawer);
         return;
       }
 
@@ -1122,7 +1128,7 @@ class _HomePageState extends State<HomePage> {
           return;
         }
 
-        _showMessage('Unable to delete the conversation.');
+        _showMessage('Unable to delete the conversation.', inDrawer: fromDrawer);
 
         return;
       }
@@ -1181,7 +1187,7 @@ class _HomePageState extends State<HomePage> {
     }
 
     _watchSelectedTranscript();
-    _showSuccessMessage('Conversation deleted.');
+    _showSuccessMessage('Conversation deleted.', inDrawer: fromDrawer);
   }
 
   Future<bool> _confirmDeleteChat(int index) async {
@@ -1223,7 +1229,11 @@ class _HomePageState extends State<HomePage> {
     return confirmed ?? false;
   }
 
-  Future<void> _showChatActionsPopup(Offset position, int index) async {
+  Future<void> _showChatActionsPopup(
+    Offset position,
+    int index, {
+    bool fromDrawer = false,
+  }) async {
     if (index < 0 || index >= _chatHistory.length) return;
     final chatEntry = _chatHistory[index];
 
@@ -1290,21 +1300,21 @@ class _HomePageState extends State<HomePage> {
     if (result == null) return;
     switch (result) {
       case 'rename':
-        _renameChat(index);
+        _renameChat(index, fromDrawer: fromDrawer);
         break;
       case 'pin':
       case 'unpin':
-        _pinChat(index);
+        _pinChat(index, fromDrawer: fromDrawer);
         break;
       case 'delete':
         if (await _confirmDeleteChat(index)) {
-          await _deleteChat(index);
+          await _deleteChat(index, fromDrawer: fromDrawer);
         }
         break;
     }
   }
 
-  Future<void> _pinChat(int index) async {
+  Future<void> _pinChat(int index, {bool fromDrawer = false}) async {
     if (index < 0 || index >= _chatHistory.length) {
       return;
     }
@@ -1380,7 +1390,7 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      _showMessage('Unable to update the conversation pin.');
+      _showMessage('Unable to update the conversation pin.', inDrawer: fromDrawer);
       return;
     }
 
@@ -1390,10 +1400,11 @@ class _HomePageState extends State<HomePage> {
 
     _showSuccessMessage(
       newPinnedValue ? 'Conversation pinned.' : 'Conversation unpinned.',
+      inDrawer: fromDrawer,
     );
   }
 
-  Future<void> _renameChat(int index) async {
+  Future<void> _renameChat(int index, {bool fromDrawer = false}) async {
     if (index < 0 || index >= _chatHistory.length) {
       return;
     }
@@ -1486,7 +1497,7 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      _showWarningMessage('The chat name must contain 3 to 5 words.');
+      _showWarningMessage('The chat name must contain 3 to 5 words.', inDrawer: fromDrawer);
 
       return;
     }
@@ -1524,7 +1535,7 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      _showSuccessMessage('Conversation renamed.');
+      _showSuccessMessage('Conversation renamed.', inDrawer: fromDrawer);
     } catch (error, stackTrace) {
       debugPrint('Unable to rename saved chat: $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -1537,21 +1548,39 @@ class _HomePageState extends State<HomePage> {
         chatEntry.title = previousTitle;
       });
 
-      _showMessage('Unable to rename the conversation.');
+      _showMessage('Unable to rename the conversation.', inDrawer: fromDrawer);
     }
   }
 
+  /// Shows feedback where the action started: the side menu's banner, or a
+  /// snack bar on the chat screen.
   void _showSnackBar(
     String message,
     AppStatus status,
-    IconData icon, [
+    IconData icon, {
     Duration duration = const Duration(seconds: 4),
-  ]) {
-    _drawerFeedbackTimer?.cancel();
-
+    bool inDrawer = false,
+  }) {
     if (!mounted) {
       return;
     }
+
+    if (!inDrawer) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          tripStatusSnackBar(
+            context,
+            message: message,
+            status: status,
+            icon: icon,
+            duration: duration,
+          ),
+        );
+      return;
+    }
+
+    _drawerFeedbackTimer?.cancel();
 
     setState(() {
       _drawerFeedbackMessage = message;
@@ -1570,31 +1599,31 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void _showMessage(String message) {
-    _showSnackBar(message, AppStatus.error, Icons.error_outline_rounded);
+  void _showMessage(String message, {bool inDrawer = false}) {
+    _showSnackBar(
+      message,
+      AppStatus.error,
+      Icons.error_outline_rounded,
+      inDrawer: inDrawer,
+    );
   }
 
-  void _showSuccessMessage(
-    String message, [
-    Duration duration = const Duration(seconds: 3),
-  ]) {
+  void _showSuccessMessage(String message, {bool inDrawer = false}) {
     _showSnackBar(
       message,
       AppStatus.success,
       Icons.check_circle_outline_rounded,
-      duration,
+      duration: const Duration(seconds: 3),
+      inDrawer: inDrawer,
     );
   }
 
-  void _showWarningMessage(
-    String message, [
-    Duration duration = const Duration(seconds: 4),
-  ]) {
+  void _showWarningMessage(String message, {bool inDrawer = false}) {
     _showSnackBar(
       message,
       AppStatus.warning,
       Icons.warning_amber_rounded,
-      duration,
+      inDrawer: inDrawer,
     );
   }
 
@@ -1903,7 +1932,11 @@ class _HomePageState extends State<HomePage> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onLongPressStart: (details) {
-              _showChatActionsPopup(details.globalPosition, actualIndex);
+              _showChatActionsPopup(
+                details.globalPosition,
+                actualIndex,
+                fromDrawer: true,
+              );
             },
             child: ListTile(
               selected: selected,
@@ -1937,8 +1970,11 @@ class _HomePageState extends State<HomePage> {
               trailing: IconButton(
                 tooltip: 'Chat actions',
                 icon: Icon(Icons.more_horiz_rounded, color: foreground),
-                onPressed: () =>
-                    _showChatActionsPopup(Offset.zero, actualIndex),
+                onPressed: () => _showChatActionsPopup(
+                  Offset.zero,
+                  actualIndex,
+                  fromDrawer: true,
+                ),
               ),
               onTap: () {
                 _openStoredChat(chatEntry, closeDrawer: true);
@@ -2268,34 +2304,14 @@ class _HomePageState extends State<HomePage> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    width: 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.secondary,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'TRIP LOGIC',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
-                                      letterSpacing: 1.2,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
                               Text(
                                 _selectedChat.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
                                 style: theme.textTheme.titleLarge?.copyWith(
                                   fontSize: 18,
                                 ),
@@ -2305,10 +2321,12 @@ class _HomePageState extends State<HomePage> {
                         ),
                         const SizedBox(width: 12),
                         TripCircleButton(
-                          icon: Icons.person_outline_rounded,
-                          tooltip: 'Profile',
-                          onPressed: _openProfile,
-                          child: _buildAvatar(theme, 36),
+                          icon: Icons.more_vert_rounded,
+                          tooltip: 'Chat actions',
+                          onPressed: () => _showChatActionsPopup(
+                            Offset.zero,
+                            _selectedChatIndex,
+                          ),
                         ),
                       ],
                     ),

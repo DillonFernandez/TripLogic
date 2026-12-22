@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, status
@@ -32,6 +33,9 @@ async def get_current_user(
             credentials.credentials,
             app=firebase_app,
             check_revoked=True,
+            # A token made moments ago looks "used too early" when this
+            # computer's clock runs slightly behind Google's.
+            clock_skew_seconds=10,
         )
 
     except auth.ExpiredIdTokenError as error:
@@ -56,6 +60,7 @@ async def get_current_user(
         ) from error
 
     except auth.InvalidIdTokenError as error:
+        logging.getLogger(__name__).warning("Rejected ID token: %s", error)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token.",
