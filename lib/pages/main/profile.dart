@@ -89,7 +89,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     if (mounted) unawaited(_loadPreferenceLabels());
   }
 
-  /// Place types the traveller prefers, for the chips under their name. Manual
+  /// Every saved preference, for the chips under the traveller's name. Manual
   /// choices come first, then learned ones while learning is on.
   Future<void> _loadPreferenceLabels() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -106,17 +106,20 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       final learned = result['learningEnabled'] == true
           ? result['learned'] as Map? ?? const {}
           : const {};
-      final liked = <Object?>{
-        for (final entry in manual.entries)
-          if (entry.value == 'like') entry.key,
+      final saved = <Object?, Object?>{
+        ...manual,
         for (final entry in learned.entries)
-          if (entry.value == 'like' && !manual.containsKey(entry.key))
-            entry.key,
+          if (!manual.containsKey(entry.key)) entry.key: entry.value,
       };
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
       setState(() {
         _preferenceLabels = [
-          for (final id in liked.take(2)) '${names[id] ?? id}',
+          for (final entry in saved.entries)
+            if (entry.value == 'like') '${names[entry.key] ?? entry.key}',
+        ];
+        _avoidedLabels = [
+          for (final entry in saved.entries)
+            if (entry.value == 'avoid') '${names[entry.key] ?? entry.key}',
         ];
       });
     } catch (error) {
@@ -128,6 +131,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   }
 
   List<String> _preferenceLabels = const [];
+  List<String> _avoidedLabels = const [];
   Stream<List<StoredConversationSummary>>? _recentChats;
 
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
@@ -141,6 +145,11 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   late final PhoneController _phoneController;
 
   DateTime? _dateOfBirth;
+
+  // What is stored in the profile. The completion figures use these, so they
+  // only change once the form is saved.
+  bool _hasSavedPhone = false;
+  bool _hasSavedDateOfBirth = false;
 
   String _fullName = '';
   String _profileEmail = '';
@@ -458,6 +467,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
             : (user.email?.trim() ?? '');
 
         _dateOfBirth = parsedDateOfBirth;
+        _hasSavedPhone = parsedPhoneNumber != null;
+        _hasSavedDateOfBirth = parsedDateOfBirth != null;
         _isLoadingProfile = false;
       });
     } catch (error) {
@@ -525,8 +536,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       25 *
       ((_fullName.trim().isNotEmpty ? 1 : 0) +
           (_profileEmail.trim().isNotEmpty ? 1 : 0) +
-          (_phoneController.value.nsn.trim().isNotEmpty ? 1 : 0) +
-          (_dateOfBirth == null ? 0 : 1));
+          (_hasSavedPhone ? 1 : 0) +
+          (_hasSavedDateOfBirth ? 1 : 0));
 
   Future<void> _setThemeMode(ThemeMode mode) async {
     if (mode == _selectedThemeMode) return;
@@ -656,6 +667,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
       setState(() {
         _isSavingProfile = false;
+        _hasSavedPhone = internationalPhoneNumber.isNotEmpty;
+        _hasSavedDateOfBirth = dateOfBirth != null;
       });
 
       _showMessage('Your profile was saved successfully.');
@@ -1307,16 +1320,15 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                         email: accountEmail,
                         completionPercent: profileCompletionPercent,
                         detailsAdded:
-                            (_phoneController.value.nsn.trim().isNotEmpty
-                                ? 1
-                                : 0) +
-                            (_dateOfBirth != null ? 1 : 0),
+                            (_hasSavedPhone ? 1 : 0) +
+                            (_hasSavedDateOfBirth ? 1 : 0),
                         detailsTotal: 2,
                       ),
                       const SizedBox(height: 14),
                       Center(
                         child: ProfilePreferenceChips(
                           labels: _preferenceLabels,
+                          avoided: _avoidedLabels,
                           onTap: FirebaseAuth.instance.currentUser != null
                               ? _openTravelPreferences
                               : null,

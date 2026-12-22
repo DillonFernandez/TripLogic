@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:trip_logic/services/conversation_store_service.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
-import 'package:trip_logic/theme/profile_colour_preference.dart';
 import 'package:trip_logic/widgets/profile_avatar_background.dart';
 
 /// Travel illustration behind the profile top bar: hills, a flight path, four
@@ -228,10 +227,12 @@ class ProfilePreferenceChips extends StatelessWidget {
   const ProfilePreferenceChips({
     super.key,
     required this.labels,
+    this.avoided = const [],
     required this.onTap,
   });
 
   final List<String> labels;
+  final List<String> avoided;
   final VoidCallback? onTap;
 
   @override
@@ -267,7 +268,12 @@ class ProfilePreferenceChips extends StatelessWidget {
       runSpacing: 8,
       children: [
         for (final label in labels) chip(Icons.location_on_outlined, label),
-        chip(Icons.add_rounded, labels.isEmpty ? 'Add preferences' : 'Add'),
+        for (final label in avoided)
+          chip(Icons.do_not_disturb_on_outlined, 'Avoid $label'),
+        chip(
+          Icons.add_rounded,
+          labels.isEmpty && avoided.isEmpty ? 'Add preferences' : 'Add',
+        ),
       ],
     );
   }
