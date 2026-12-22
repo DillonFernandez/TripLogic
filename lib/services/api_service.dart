@@ -76,10 +76,10 @@ class ApiService {
 
   static const String _configuredBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000',
+    defaultValue: 'https://triplogic.onrender.com',
   );
 
-  static const Duration _requestTimeout = Duration(seconds: 45);
+  static const Duration _requestTimeout = Duration(seconds: 90);
 
   static const int _maximumPlaceRadiusMeters = 100000;
   static const int _maximumPlaceResults = 50;
