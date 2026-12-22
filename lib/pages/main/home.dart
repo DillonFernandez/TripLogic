@@ -75,6 +75,12 @@ class _HomePageState extends State<HomePage> {
   bool _isSendingMessage = false;
   String? _activeTurnId;
   _ChatEntry? _sendingChat;
+
+  /// Turns that were already in the chat before the current send started.
+  Set<String> _earlierTurnIds = {};
+
+  /// Turns the server has answered. Firestore can report this a moment later.
+  final Set<String> _answeredTurnIds = {};
   _ChatEntry? _editingChat;
   final _resumingEdits = <String>{};
   late final AppLifecycleListener _appLifecycle;
@@ -241,7 +247,10 @@ class _HomePageState extends State<HomePage> {
         opaque: true,
       ),
     );
-    if (!mounted || id == null) return;
+    if (!mounted) return;
+    // The name may have been changed on the profile page.
+    setState(() {});
+    if (id == null) return;
     final index = _chatHistory.indexWhere((entry) => entry.id == id);
     if (index != -1) {
       _scaffoldKey.currentState?.closeDrawer();
@@ -653,6 +662,9 @@ class _HomePageState extends State<HomePage> {
 
     setState(() {
       selectedChat.id = chatId;
+      _earlierTurnIds = {
+        for (final message in selectedChat.messages) message.turnId,
+      };
       _sendingChat = selectedChat;
       _isSendingMessage = true;
       if (deviceLocation == null) _messageController.clear();
@@ -685,6 +697,7 @@ class _HomePageState extends State<HomePage> {
       await _apiService.processConversationTurn(
         turn.toRequest(deviceLocation: deviceLocation),
       );
+      _answeredTurnIds.add(turn.turnId);
     } catch (_) {
       if (!mounted) return;
       if (preparedTurn == null) {
@@ -718,6 +731,16 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Whether a reply for this turn is still on its way, so it must not be
+  /// shown as unconfirmed. This includes the moment while a new message is
+  /// being saved, before its turn ID is known.
+  bool _isTurnInFlight(String turnId) =>
+      turnId == _activeTurnId ||
+      _answeredTurnIds.contains(turnId) ||
+      (_isSendingMessage &&
+          identical(_sendingChat, _selectedChat) &&
+          !_earlierTurnIds.contains(turnId));
+
   ConversationMessage? _pendingTurn(_ChatEntry entry) {
     if (entry.messages.length < 2 || entry.pendingEdit) return null;
     final loading = entry.messages.last;
@@ -727,6 +750,7 @@ class _HomePageState extends State<HomePage> {
         !traveller.isFromTraveller ||
         traveller.deliveryStatus != ConversationMessageDeliveryStatus.pending ||
         traveller.requestId == null ||
+        _isTurnInFlight(traveller.turnId) ||
         traveller.contextRevision != entry.travelContext.revision) {
       return null;
     }
@@ -773,6 +797,7 @@ class _HomePageState extends State<HomePage> {
           clientCreatedAt: traveller.createdAt,
         ),
       );
+      _answeredTurnIds.add(traveller.turnId);
     } catch (error) {
       if (mounted && identical(_selectedChat, entry)) {
         final message = error is ApiException
@@ -1679,7 +1704,7 @@ class _HomePageState extends State<HomePage> {
     final fromTraveller = message.isFromTraveller;
     final activeLoading =
         message.type == ConversationMessageType.loading &&
-        message.turnId == _activeTurnId;
+        _isTurnInFlight(message.turnId);
     final showText =
         !activeLoading && shouldRenderConversationMessageText(message);
     final textColor = fromTraveller
@@ -1805,7 +1830,7 @@ class _HomePageState extends State<HomePage> {
             (message.isFromTraveller &&
                 message.deliveryStatus ==
                     ConversationMessageDeliveryStatus.pending &&
-                message.turnId != _activeTurnId)) ...[
+                !_isTurnInFlight(message.turnId))) ...[
           const SizedBox(height: 8),
           TripTag(
             label: message.hasFailed ? 'Not delivered' : 'Response unconfirmed',

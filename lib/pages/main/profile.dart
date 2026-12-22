@@ -11,6 +11,7 @@ import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/services/conversation_store_service.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/widgets/change_name_dialog.dart';
 import 'package:trip_logic/widgets/delete_account_dialog.dart';
 import 'package:trip_logic/widgets/profile_header.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
@@ -1137,6 +1138,17 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _showChangeNameDialog() async {
+    final name = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ChangeNameDialog(currentName: _fullName),
+    );
+    if (name == null || !mounted) return;
+    setState(() => _fullName = name);
+    _showMessage('Your name was updated.');
+  }
+
   Future<void> _showDeleteAccountDialog() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1587,6 +1599,11 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                             const SizedBox(width: 12),
                             Expanded(
                               child: _ProfileAccountCard(
+                                nameEnabled:
+                                    !_isLoadingProfile &&
+                                    !_isSavingProfile &&
+                                    !_isSigningOut,
+                                onChangeName: _showChangeNameDialog,
                                 emailEnabled:
                                     !_isSavingProfile &&
                                     !_isSendingReset &&
@@ -1971,6 +1988,8 @@ class _ProfileTravelCard extends StatelessWidget {
 /// Half-width card with the account actions.
 class _ProfileAccountCard extends StatelessWidget {
   const _ProfileAccountCard({
+    required this.nameEnabled,
+    required this.onChangeName,
     required this.emailEnabled,
     required this.resetEnabled,
     required this.resetLoading,
@@ -1980,6 +1999,8 @@ class _ProfileAccountCard extends StatelessWidget {
     required this.onDeleteAccount,
   });
 
+  final bool nameEnabled;
+  final VoidCallback onChangeName;
   final bool emailEnabled;
   final bool resetEnabled;
   final bool resetLoading;
@@ -2003,6 +2024,12 @@ class _ProfileAccountCard extends StatelessWidget {
             child: Text('Account', style: theme.textTheme.titleSmall),
           ),
           const SizedBox(height: 6),
+          _ProfileMiniRow(
+            icon: Icons.badge_outlined,
+            title: 'Change name',
+            enabled: nameEnabled,
+            onTap: onChangeName,
+          ),
           _ProfileMiniRow(
             icon: Icons.alternate_email_rounded,
             title: 'Change email',
