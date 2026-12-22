@@ -1138,6 +1138,17 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
               ),
             ),
             title: Text('Profile', style: theme.textTheme.titleLarge),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: _ProfileLogoutButton(
+                  busy: _isSigningOut,
+                  onPressed: !_isSigningOut && !_isSendingReset
+                      ? _showLogoutDialog
+                      : null,
+                ),
+              ),
+            ],
           ),
           SliverToBoxAdapter(
             child: Center(
@@ -1154,33 +1165,26 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _ProfileIdentity(
+                      _ProfileHeroCard(
                         loading: _isLoadingProfile,
                         uid: FirebaseAuth.instance.currentUser?.uid,
                         initials: _profileInitials,
                         name: _fullName.isNotEmpty ? _fullName : 'Your profile',
                         email: accountEmail,
-                      ),
-                      const SizedBox(height: 22),
-                      Text(
-                        'Manage your\nprofile',
-                        style: theme.textTheme.headlineLarge,
-                      ),
-                      const SizedBox(height: 20),
-                      _ProfileOverviewCard(
-                        loading: _isLoadingProfile,
                         completionPercent: profileCompletionPercent,
-                        hasPhone: _phoneController.value.nsn.trim().isNotEmpty,
-                        hasDateOfBirth: _dateOfBirth != null,
-                        themeLabel: switch (_selectedThemeMode) {
-                          ThemeMode.light => 'Light',
-                          ThemeMode.dark => 'Dark',
-                          ThemeMode.system => 'Device',
-                        },
+                        detailsAdded:
+                            (_phoneController.value.nsn.trim().isNotEmpty
+                                ? 1
+                                : 0) +
+                            (_dateOfBirth != null ? 1 : 0),
+                        detailsTotal: 2,
                       ),
                       const SizedBox(height: 30),
-                      const _ProfileSectionLabel('Personal details'),
-                      const SizedBox(height: 12),
+                      const _ProfileSectionLabel(
+                        'Personal details',
+                        subtitle: 'Add your phone number and birthday.',
+                      ),
+                      const SizedBox(height: 14),
                       if (_isLoadingProfile)
                         _ProfileSectionCard(
                           child: _ProfileDetailsSkeleton(
@@ -1409,18 +1413,33 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                             ],
                           ),
                         ),
-                      const SizedBox(height: 28),
-                      const _ProfileSectionLabel('Trip planning'),
-                      const SizedBox(height: 12),
-                      _ProfileSectionCard(
-                        padding: EdgeInsets.zero,
-                        child: _ProfileActionRow(
-                          icon: Icons.tune_rounded,
-                          title: 'Travel preferences',
-                          subtitle:
-                              'Manage your choices and preference learning.',
-                          enabled: FirebaseAuth.instance.currentUser != null,
-                          onTap: _openTravelPreferences,
+                      const SizedBox(height: 20),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _ProfileTravelCard(
+                                enabled:
+                                    FirebaseAuth.instance.currentUser != null,
+                                onTap: _openTravelPreferences,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _ProfileAccountCard(
+                                emailEnabled:
+                                    !_isSavingProfile &&
+                                    !_isSendingReset &&
+                                    !_isSigningOut,
+                                resetEnabled:
+                                    !_isSendingReset && !_isSigningOut,
+                                resetLoading: _isSendingReset,
+                                onChangeEmail: _showChangeEmailDialog,
+                                onResetPassword: _showPasswordResetDialog,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 28),
@@ -1451,49 +1470,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               onSelected: _setThemeMode,
                             ),
                           ],
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      const _ProfileSectionLabel('Account & security'),
-                      const SizedBox(height: 12),
-                      _ProfileSectionCard(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Column(
-                          children: [
-                            _ProfileActionRow(
-                              icon: Icons.alternate_email_rounded,
-                              title: 'Change email',
-                              subtitle: accountEmail,
-                              enabled:
-                                  !_isSavingProfile &&
-                                  !_isSendingReset &&
-                                  !_isSigningOut,
-                              onTap: _showChangeEmailDialog,
-                            ),
-                            const _ProfileSectionDivider(),
-                            _ProfileActionRow(
-                              icon: Icons.lock_reset_rounded,
-                              title: 'Reset password',
-                              subtitle:
-                                  'Send a reset link to your account email',
-                              enabled: !_isSendingReset && !_isSigningOut,
-                              isLoading: _isSendingReset,
-                              onTap: _showPasswordResetDialog,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      _ProfileSectionCard(
-                        padding: EdgeInsets.zero,
-                        child: _ProfileActionRow(
-                          icon: Icons.logout_rounded,
-                          title: 'Log out',
-                          subtitle: 'Sign out of Trip Logic on this device',
-                          enabled: !_isSigningOut && !_isSendingReset,
-                          isLoading: _isSigningOut,
-                          iconColor: colorScheme.error,
-                          onTap: _showLogoutDialog,
                         ),
                       ),
                     ],
@@ -1569,24 +1545,62 @@ class _ProfileDialogTitle extends StatelessWidget {
   }
 }
 
-/// Small label above each group of settings.
+/// Heading above each group of settings, with an optional short line below.
 class _ProfileSectionLabel extends StatelessWidget {
-  const _ProfileSectionLabel(this.title);
+  const _ProfileSectionLabel(this.title, {this.subtitle});
 
   final String title;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(left: 2),
-      child: Semantics(
-        header: true,
-        child: Text(
-          title,
-          style: theme.textTheme.titleLarge?.copyWith(fontSize: 19),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: theme.textTheme.titleLarge?.copyWith(fontSize: 19),
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(subtitle!, style: theme.textTheme.bodySmall),
+          ],
+        ],
       ),
+    );
+  }
+}
+
+/// Round logout button in the top bar.
+class _ProfileLogoutButton extends StatelessWidget {
+  const _ProfileLogoutButton({required this.busy, required this.onPressed});
+
+  final bool busy;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return TripCircleButton(
+      icon: Icons.logout_rounded,
+      iconSize: 19,
+      size: 44,
+      tooltip: 'Log out',
+      onPressed: onPressed,
+      child: busy
+          ? SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            )
+          : null,
     );
   }
 }
@@ -1643,14 +1657,18 @@ class _ProfileSettingSummary extends StatelessWidget {
   }
 }
 
-/// Avatar, name and email at the top of the page.
-class _ProfileIdentity extends StatelessWidget {
-  const _ProfileIdentity({
+/// Top card: avatar, name and email, the completion percentage, and how many
+/// of the profile details have been added.
+class _ProfileHeroCard extends StatelessWidget {
+  const _ProfileHeroCard({
     required this.loading,
     required this.uid,
     required this.initials,
     required this.name,
     required this.email,
+    required this.completionPercent,
+    required this.detailsAdded,
+    required this.detailsTotal,
   });
 
   final bool loading;
@@ -1658,6 +1676,9 @@ class _ProfileIdentity extends StatelessWidget {
   final String initials;
   final String name;
   final String email;
+  final int completionPercent;
+  final int detailsAdded;
+  final int detailsTotal;
 
   @override
   Widget build(BuildContext context) {
@@ -1665,280 +1686,318 @@ class _ProfileIdentity extends StatelessWidget {
     final colors = theme.colorScheme;
     final skeleton = AppTheme.controlSurface(colors);
 
-    if (loading) {
-      return Semantics(
-        liveRegion: true,
-        label: 'Loading profile',
-        excludeSemantics: true,
-        child: Row(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: skeleton,
-                shape: BoxShape.circle,
+    Widget bar(double width, double height) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(color: skeleton, borderRadius: AppRadii.pillAll),
+    );
+
+    final avatar = SizedBox.square(
+      dimension: 84,
+      child: loading
+          ? DecoratedBox(
+              decoration: BoxDecoration(color: skeleton, shape: BoxShape.circle),
+            )
+          : ProfileAvatarBackground(
+              uid: uid,
+              child: Center(
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        initials,
+                        style: theme.textTheme.headlineSmall,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: 14),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    );
+
+    return TripCard(
+      radius: AppRadii.extraLarge,
+      padding: EdgeInsets.zero,
+      shadow: true,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+            child: Column(
               children: [
-                Container(
-                  height: 16,
-                  width: 140,
-                  decoration: BoxDecoration(
-                    color: skeleton,
-                    borderRadius: AppRadii.pillAll,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Traveller', style: theme.textTheme.titleSmall),
+                          Text('profile', style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                    avatar,
+                    Expanded(
+                      child: Semantics(
+                        label: loading
+                            ? 'Profile completion loading'
+                            : 'Profile $completionPercent percent complete',
+                        excludeSemantics: true,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              loading ? '...' : '$completionPercent%',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+                            Text('Complete', style: theme.textTheme.bodySmall),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Container(
-                  height: 12,
-                  width: 180,
-                  decoration: BoxDecoration(
-                    color: skeleton,
-                    borderRadius: AppRadii.pillAll,
+                const SizedBox(height: 14),
+                if (loading) ...[
+                  Semantics(
+                    liveRegion: true,
+                    label: 'Loading profile',
+                    excludeSemantics: true,
+                    child: Column(
+                      children: [
+                        bar(150, 18),
+                        const SizedBox(height: 10),
+                        bar(190, 12),
+                      ],
+                    ),
                   ),
-                ),
+                ] else ...[
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    email,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ],
             ),
-          ],
-        ),
-      );
-    }
-
-    return Row(
-      children: [
-        SizedBox.square(
-          dimension: 56,
-          child: ProfileAvatarBackground(
-            uid: uid,
-            child: Center(
-              child: ExcludeSemantics(
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(initials, style: theme.textTheme.titleLarge),
-                  ),
-                ),
-              ),
-            ),
           ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: 3),
-              Row(
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            child: MergeSemantics(
+              child: Row(
                 children: [
-                  Icon(
-                    Icons.alternate_email_rounded,
-                    size: 14,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      email,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      'Details added',
                       style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.primary,
+                      borderRadius: AppRadii.pillAll,
+                    ),
+                    child: Text(
+                      loading ? '...' : '$detailsAdded of $detailsTotal',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.onPrimary,
+                      ),
                     ),
                   ),
                 ],
               ),
-            ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// Deep green highlight card: a completion ring and the state of the
-/// details that make up the profile.
-class _ProfileOverviewCard extends StatelessWidget {
-  const _ProfileOverviewCard({
-    required this.loading,
-    required this.completionPercent,
-    required this.hasPhone,
-    required this.hasDateOfBirth,
-    required this.themeLabel,
+/// Half-width card that opens the travel preferences page.
+class _ProfileTravelCard extends StatelessWidget {
+  const _ProfileTravelCard({required this.enabled, required this.onTap});
+
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return TripCard(
+      radius: AppRadii.large,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _ProfileLeadingIcon(icon: Icons.tune_rounded),
+          const SizedBox(height: 14),
+          Text('Travel preferences', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          Text(
+            'Manage your choices and preference learning.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const Spacer(),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: enabled ? onTap : null,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+              iconAlignment: IconAlignment.end,
+              label: const Text('Open'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Half-width card with the account actions.
+class _ProfileAccountCard extends StatelessWidget {
+  const _ProfileAccountCard({
+    required this.emailEnabled,
+    required this.resetEnabled,
+    required this.resetLoading,
+    required this.onChangeEmail,
+    required this.onResetPassword,
   });
 
-  final bool loading;
-  final int completionPercent;
-  final bool hasPhone;
-  final bool hasDateOfBirth;
-  final String themeLabel;
+  final bool emailEnabled;
+  final bool resetEnabled;
+  final bool resetLoading;
+  final VoidCallback onChangeEmail;
+  final VoidCallback onResetPassword;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return TripCard(
+      radius: AppRadii.large,
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: Text('Account', style: theme.textTheme.titleSmall),
+          ),
+          const SizedBox(height: 6),
+          _ProfileMiniRow(
+            icon: Icons.alternate_email_rounded,
+            title: 'Change email',
+            enabled: emailEnabled,
+            onTap: onChangeEmail,
+          ),
+          _ProfileMiniRow(
+            icon: Icons.lock_reset_rounded,
+            title: 'Reset password',
+            enabled: resetEnabled,
+            isLoading: resetLoading,
+            onTap: onResetPassword,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileMiniRow extends StatelessWidget {
+  const _ProfileMiniRow({
+    required this.icon,
+    required this.title,
+    required this.enabled,
+    required this.onTap,
+    this.isLoading = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final bool enabled;
+  final bool isLoading;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = colors.brightness == Brightness.dark;
-    final muted = AppColors.white.withValues(alpha: .78);
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-      decoration: BoxDecoration(
-        color: dark ? AppColors.darkPrimaryContainer : AppColors.primaryVariant,
-        borderRadius: AppRadii.extraLargeAll,
-        boxShadow: AppTheme.softShadow(colors),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Profile completion',
-            style: theme.textTheme.titleSmall?.copyWith(color: AppColors.white),
-          ),
-          const SizedBox(height: 16),
-          IntrinsicHeight(
-            child: Row(
-              children: [
-                Semantics(
-                  label: loading
-                      ? 'Profile completion loading'
-                      : 'Profile $completionPercent percent complete',
-                  excludeSemantics: true,
-                  child: SizedBox.square(
-                    dimension: 112,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CircularProgressIndicator(
-                          value: loading ? 0 : completionPercent / 100,
-                          strokeWidth: 10,
-                          strokeCap: StrokeCap.round,
-                          color: AppColors.brandTint,
-                          backgroundColor: AppColors.white.withValues(
-                            alpha: .14,
-                          ),
-                        ),
-                        Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                loading ? '...' : '$completionPercent%',
-                                style: theme.textTheme.headlineSmall?.copyWith(
-                                  color: AppColors.white,
-                                ),
-                              ),
-                              Text(
-                                'complete',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: muted,
-                                  letterSpacing: .2,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: title,
+      excludeSemantics: true,
+      child: Opacity(
+        opacity: enabled || isLoading ? 1 : 0.55,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          borderRadius: AppRadii.smallAll,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+              child: Row(
+                children: [
+                  TripIconTile(
+                    icon: icon,
+                    size: 32,
+                    iconSize: 17,
+                    color: AppTheme.brandText(colors),
+                    background: AppTheme.controlSurface(colors),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 18),
-                VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: AppColors.white.withValues(alpha: .16),
-                ),
-                const SizedBox(width: 18),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _ProfileStat(
-                        icon: Icons.phone_outlined,
-                        value: loading ? '...' : (hasPhone ? 'Added' : 'Missing'),
-                        label: 'Phone',
+                  if (isLoading)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: colors.primary,
+                        ),
                       ),
-                      _ProfileStat(
-                        icon: Icons.cake_outlined,
-                        value: loading
-                            ? '...'
-                            : (hasDateOfBirth ? 'Added' : 'Missing'),
-                        label: 'Birthday',
-                      ),
-                      _ProfileStat(
-                        icon: Icons.palette_outlined,
-                        value: themeLabel,
-                        label: 'Theme',
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProfileStat extends StatelessWidget {
-  const _ProfileStat({
-    required this.icon,
-    required this.value,
-    required this.label,
-  });
-
-  final IconData icon;
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return MergeSemantics(
-      child: Row(
-        children: [
-          TripIconTile(
-            icon: icon,
-            size: 30,
-            iconSize: 16,
-            color: AppColors.white,
-            background: AppColors.white.withValues(alpha: .12),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: AppColors.white,
-                  ),
-                ),
-                Text(
-                  label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.white.withValues(alpha: .78),
-                    letterSpacing: .2,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1957,99 +2016,6 @@ class _ProfileSectionCard extends StatelessWidget {
       child: TripCard(
         padding: padding ?? const EdgeInsets.all(16),
         child: child,
-      ),
-    );
-  }
-}
-
-class _ProfileActionRow extends StatelessWidget {
-  const _ProfileActionRow({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    required this.enabled,
-    this.subtitle,
-    this.isLoading = false,
-    this.iconColor,
-  });
-
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-  final bool enabled;
-  final String? subtitle;
-  final bool isLoading;
-  final Color? iconColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: title,
-      value: subtitle,
-      excludeSemantics: true,
-      child: Opacity(
-        opacity: enabled || isLoading ? 1 : 0.55,
-        child: Material(
-          color: AppColors.transparent,
-          child: InkWell(
-            onTap: enabled ? onTap : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Row(
-                children: [
-                  TripIconTile(
-                    icon: icon,
-                    size: 40,
-                    iconSize: 20,
-                    color: iconColor ?? AppTheme.brandText(colorScheme),
-                    background:
-                        iconColor?.withValues(alpha: .12) ??
-                        AppTheme.controlSurface(colorScheme),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: iconColor ?? colorScheme.onSurface,
-                          ),
-                        ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            subtitle!,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  if (isLoading)
-                    SizedBox.square(
-                      dimension: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: iconColor ?? colorScheme.primary,
-                      ),
-                    )
-                  else
-                    const _ProfileChevron(),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
