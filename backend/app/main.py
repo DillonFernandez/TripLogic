@@ -1,6 +1,9 @@
+import logging
 import math
 import os
 import re
+import threading
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -14,10 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.account_deletion import router as account_router
 from app.auth import get_current_user
 from app.config import get_settings
+from app.conversation_interpreter import get_conversation_interpreter
+from app.firebase import firestore_db
 from app.open_places import (
     DEFAULT_SEARCH_RADIUS_METERS,
     MAXIMUM_SEARCH_RADIUS_METERS,
     MAXIMUM_SEARCH_RESULTS,
+    prepare_place_names,
     search_places,
 )
 from app.open_meteo import search_sri_lankan_locations
@@ -37,7 +43,26 @@ from app.traveller_preference_store import router as traveller_preference_router
 
 settings = get_settings()
 
+
+def _open_connections() -> None:
+    """Make the slow first connections before a traveller has to wait for them."""
+    try:
+        get_conversation_interpreter()
+        firestore_db.collection("users").document("startup").get()
+        prepare_place_names()
+    except Exception as error:
+        # The first request opens whatever is missing.
+        logging.getLogger(__name__).warning("TRIP_LOGIC_STARTUP outcome=%s", type(error).__name__)
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    threading.Thread(target=_open_connections, daemon=True).start()
+    yield
+
+
 app = FastAPI(
+    lifespan=_lifespan,
     title=settings.app_name,
     version="1.0.0",
     description=("Context-aware travel recommendation API " "for Trip Logic."),

@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from app.config import get_settings
 from app.open_places import _distance, _has_conflicting_locality, search_places, without_repeats
-from app.place_quality import spelling_key
+from app.place_quality import same_place, spelling_key
 from app.recommendation_engine import generate_recommendations
 from app.recommendation_models import RecommendationRequest, PlaceFilter
 
@@ -25,6 +25,24 @@ class OpenIndexTests(IsolatedAsyncioTestCase):
             with self.subTest(one=one): self.assertNotEqual(spelling_key(one), spelling_key(other))
         for name in ("Murugan Kovil","Buddhist Temple","Beach Restaurant","ஸ்ரீ செல்வ விநாயகர் ஆலயம்"):
             with self.subTest(name=name): self.assertIsNone(spelling_key(name))
+
+    def test_nearby_variants_merge_only_when_they_are_one_place(self):
+        towns = frozenset({"ella", "colombo", "negombo"})
+        for one, other, label, metres in (
+                ("Silver Ray","Silver Ray Cafe","Restaurant",13), ("Modigliani Gallery","Mondigliani Gallery","Art Gallery",38),
+                ("Dream Cafe","Dream Cafe Ella","Restaurant",21), ("Hotel Western","Western Hotel","Hotel",21),
+                ("Seetha Amman Kovil","Seetha Amman Temple","Hindu Temple",33), ("Dickwella Beach","Dikwella Beach","Beach",1500),
+                ("Fort Inn Restaurant","Fort Inn Guest House","Hotel",27), ("Moray Falls","Moray Waterfall","Waterfall",90)):
+            with self.subTest(one=one): self.assertTrue(same_place((one,label),(other,label),metres,towns))
+        for one, other, label, metres in (
+                ("Aqua Pizza","Aqua Pazza","Restaurant",2), ("Gami Gedara","Gemi Gedara","Restaurant",17), ("Vernon's Beach","Vernon's Hotel","Hotel",200),
+                ("Colombo Restaurant","Colombo Cafe","Restaurant",5), ("Seth Sa Block A","Seth Sa Block B","Hotel",5),
+                ("Helawa North Beach","Helawa South Beach","Beach",1400), ("Kollupitiya Beach","Kalpitiya Beach","Beach",2300),
+                ("Shady Nook Inn","Villa Shady Nook","Hotel",21), ("Silver Ray","Silver Ray Cafe","Restaurant",400)):
+            with self.subTest(one=one): self.assertFalse(same_place((one,label),(other,label),metres,towns))
+        pizzerias = [dict(id=name, name=name, latitude=6.9188, longitude=79.8553, categories=[dict(name="Restaurant")])
+                     for name in ("Aqua Pizza","AQUA Pazza")]
+        self.assertEqual(len(without_repeats(pizzerias)), 2)
 
     def test_copies_from_separate_searches_are_merged(self):
         def place(uid, name, label, lat, match):
@@ -86,6 +104,17 @@ class OpenIndexTests(IsolatedAsyncioTestCase):
 @skipUnless(get_settings().overture_index.is_file() and get_settings().osm_index.is_file(),
             "National extracts required for offline acceptance")
 class InstalledDataTests(IsolatedAsyncioTestCase):
+    async def test_real_repeats_are_shown_once(self):
+        # One copy of each repeat has a town position or is filed as a historic site.
+        for query, lat, lon in (("August Beach House", 5.973, 80.4366), ("Weligama Beach", 5.97, 80.43)):
+            with self.subTest(query=query):
+                found = await search_places(latitude=lat, longitude=lon, radius=6000, limit=50, query=query)
+                names = [place["name"] for place in found if place["name"].startswith(query)
+                         and place["name"] != "Weligama Beach Home"]
+                self.assertEqual(len(names), 1)
+        neighbours = await search_places(latitude=6.9188, longitude=79.8553, radius=800, limit=50, query="Aqua")
+        self.assertLessEqual({"Aqua Pizza", "AQUA Pazza"}, {place["name"] for place in neighbours})
+
     async def test_real_discovery_without_route_origin(self):
         for kind, category in (("attraction","museum"), ("restaurant","restaurant"), ("hotel","hotel")):
             request = RecommendationRequest.model_validate({

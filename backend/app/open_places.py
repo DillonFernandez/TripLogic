@@ -4,16 +4,19 @@ import math
 import re
 import sqlite3
 import unicodedata
+from collections import Counter
 from contextlib import closing, nullcontext
+from functools import lru_cache
 from typing import Any
 
 from fastapi import HTTPException
 
 from app.config import get_settings
-from app.place_quality import disputed_attraction, same_place_metres, spelling_key
+from app.place_quality import disputed_attraction, kept_apart, same_place, same_place_metres, spelling_key, true_label
 from app.sri_lanka_boundary import is_near_coast
 
 DEFAULT_SEARCH_RADIUS_METERS = 15000
+MISPLACED_COPY_METERS = 5000
 MAXIMUM_SEARCH_RADIUS_METERS = 100000
 MAXIMUM_SEARCH_RESULTS = 50
 ATTRIBUTION = ("Overture Maps Foundation · © OpenStreetMap contributors · "
@@ -91,21 +94,91 @@ async def mapped_beaches(name: str) -> list[dict]:
         return []
 
 
+@lru_cache(maxsize=1)
+def _town_words(*indexes):
+    """Words the place data uses as town names, which do not tell two places apart."""
+    counts = Counter()
+    for path in indexes:
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            for town, count in db.execute("SELECT locality, count(*) FROM places GROUP BY locality"):
+                counts.update(dict.fromkeys(_key(town or "").split(), count))
+    return frozenset(word for word, count in counts.items() if count >= 20 and len(word) > 3)
+
+
+@lru_cache(maxsize=1)
+def _misplaced_copies(*indexes):
+    """Second records of a place that carry a rounded town position instead of its own.
+
+    Only a name used by exactly two records counts, so chains and common names stay.
+    """
+    names, spots = {}, Counter()
+    for path in indexes:
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            for uid, name, kind, y, x in db.execute("SELECT uid, name, kind, lat, lon FROM places"):
+                names.setdefault((_key(name), kind), []).append((uid, y, x))
+                if all(abs(v*60-round(v*60)) < .006 for v in (y,x)):
+                    spots[round(y,5), round(x,5)] += 1
+    copies = set()
+    for pair in names.values():
+        if len(pair) == 2:
+            rounded = [spots[round(y,5), round(x,5)] >= 5 for _,y,x in pair]
+            if rounded[0] != rounded[1] and _distance(*pair[0][1:], *pair[1][1:]) <= MISPLACED_COPY_METERS:
+                copies.add(pair[rounded.index(True)][0])
+    return frozenset(copies)
+
+
+def prepare_place_names():
+    indexes = get_settings().overture_index, get_settings().osm_index
+    _town_words(*indexes)
+    _misplaced_copies(*indexes)
+
+
+class _KeptPlaces:
+    """Places already shown, to recognise another record of the same one."""
+
+    def __init__(self):
+        self._spelled, self._cells = {}, {}
+        self._towns = _town_words(get_settings().overture_index, get_settings().osm_index)
+
+    def find(self, name, label, y, x):
+        label = true_label(name, label)
+        for a,b,metres,record,value in self._spelled.get(spelling_key(name) or (), ()):
+            if _distance(y,x,a,b) <= min(same_place_metres(label), metres) and not kept_apart(name, record[0]):
+                return value
+        for cell in self._around(label, y, x):
+            for a,b,_,record,value in self._cells.get(cell, ()):
+                if same_place((name,label), record, _distance(y,x,a,b), self._towns):
+                    return value
+        return None
+
+    def add(self, name, label, y, x, value):
+        label = true_label(name, label)
+        entry = (y,x,same_place_metres(label),(name,label),value)
+        if spelled := spelling_key(name):
+            self._spelled.setdefault(spelled, []).append(entry)
+        self._cells.setdefault(self._around(label, y, x)[4], []).append(entry)
+
+    @staticmethod
+    def _around(label, y, x):
+        beach = label == "Beach"
+        size = .035 if beach else .001
+        row, column = math.floor(y/size), math.floor(x/size)
+        return [(beach,row+i,column+j) for i in (-1,0,1) for j in (-1,0,1)]
+
+
 def without_repeats(places):
     """Drop later copies of a place that separate searches returned under other records."""
-    kept, seen = [], {}
+    kept, seen = [], _KeptPlaces()
     for place in places:
-        spelled, label = spelling_key(place["name"]), (place.get("categories") or [{}])[0].get("name")
-        same = seen.setdefault(spelled, [])
+        label = (place.get("categories") or [{}])[0].get("name") or ""
         y, x = place.get("latitude"), place.get("longitude")
-        if spelled and y is not None and x is not None:
-            first = next((other for a,b,metres,other in same
-                          if _distance(y,x,a,b) <= min(same_place_metres(label), metres)), None)
+        if y is not None and x is not None:
+            first = seen.find(place["name"], label, y, x)
             if first is not None:
                 first["matchedCategories"] = [*first.get("matchedCategories", []), *(
                     match for match in place.get("matchedCategories", []) if match not in first.get("matchedCategories", []))]
                 continue
-            same.append((y,x,same_place_metres(label),place))
+            seen.add(place["name"], label, y, x, place)
         kept.append(place)
     return kept
 
@@ -118,6 +191,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                "beaches": "beach", "attractions": "attraction", "parks": "park"}
     terms = {plurals.get(word, word) for word in _key(query).split()} - {"the", "in", "and"}
     rows = []
+    misplaced = _misplaced_copies(settings.overture_index, settings.osm_index)
     for priority, path in enumerate((settings.overture_index, settings.osm_index)):
         with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
             db.execute("PRAGMA query_only=ON")
@@ -128,6 +202,8 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=?
             """, (lon+dx,lon-dx,lat+dy,lat-dy)):
                 uid,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
+                if uid in misplaced:
+                    continue
                 if kind == "attraction" and disputed_attraction(uid, name, label):
                     continue
                 if ids and not ids.intersection(_parents(kind,label)):
@@ -146,22 +222,23 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 rows.append((priority, relevance, dist, uid, identity, row))
 
     # Select the primary record before sorting. Never attach OSM assertions to a different record.
-    # Among respellings of one place, keep the name searched for, then the area's own spelling.
+    # Among respellings of one place, keep the name searched for, then the area's own spelling,
+    # then the record filed under the right type.
     town = _key(near) if near else ""
     seen, places = {}, {}
     unique = []
     for priority, relevance, dist, uid, identity, row in sorted(
-            rows, key=lambda r: (r[1][:1], bool(town) and town not in r[4], *r)):
+            rows, key=lambda r: (r[1][:1], bool(town) and town not in r[4],
+                                r[5][3] != true_label(r[5][1], r[5][3]), *r)):
         _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
         nearby = seen.setdefault((identity,kind), [])
         if any(_distance(y,x,a,b) <= 35 for a,b in nearby):
             continue
-        spelled = spelling_key(name)
-        same = places.setdefault((spelled,kind), [])
-        if spelled and any(_distance(y,x,a,b) <= min(same_place_metres(label), metres) for a,b,metres in same):
+        same = places.get(kind) or places.setdefault(kind, _KeptPlaces())
+        if same.find(name, label, y, x):
             continue
         nearby.append((y,x))
-        same.append((y,x,same_place_metres(label)))
+        same.add(name, label, y, x, True)
         unique.append((relevance, dist, priority, uid, row))
     results = []
     for _,dist,priority,uid,row in sorted(unique)[:limit]:

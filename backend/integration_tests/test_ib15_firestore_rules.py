@@ -207,6 +207,15 @@ class RulesTests(unittest.TestCase):
             update=["title", "updatedAt", "titleManuallyRenamed"],
         )])
 
+    def test_rename_needs_two_to_four_words(self):
+        self.check(200, [self.write(self.path, self.chat_fields())])
+        for title, status in (("Kandy", 403), ("one two three four five", 403), ("", 403), ("Kandy  Trip", 403),
+                              ("Kandy Trip", 200), ("Family Food In Kandy", 200), ("\u0db8\u0dc4\u0db1\u0dd4\u0dc0\u0dbb \u0dc3\u0d82\u0da0\u0dcf\u0dbb\u0dba", 200)):
+            with self.subTest(title=title):
+                self.check(status, [self.write(
+                    self.path, {"title": title, "updatedAt": self.now, "titleManuallyRenamed": True},
+                    update=["title", "updatedAt", "titleManuallyRenamed"])])
+
     def recommended(self, request, title, *, before_commit=None):
         return self.persist_response(request, fields={
             "suggestedChatTitle": title,

@@ -64,15 +64,15 @@ def start_chat_title(state, request) -> None:
 async def _assign_title(state, request) -> None:
     from app.conversation_store import save_generated_title
 
-    try:
-        for _ in range(2):
+    for _ in range(2):
+        try:
             suggestion = await get_conversation_interpreter().suggest_chat_title(
                 messages=(*state.recent_messages, f"Traveller: {request.text}"))
             if title := valid_title(suggestion or ""):
                 saved = await run_in_threadpool(save_generated_title, state.chat_reference, title)
                 logger.info("TRIP_LOGIC_TITLE outcome=%s", "saved" if saved else "kept existing")
                 return
-        # The chat keeps "New Chat", and the next message tries again.
-        logger.warning("TRIP_LOGIC_TITLE outcome=no usable title")
-    except Exception as error:
-        logger.warning("TRIP_LOGIC_TITLE outcome=%s", type(error).__name__)
+            logger.warning("TRIP_LOGIC_TITLE outcome=no usable title")
+        except Exception as error:
+            logger.warning("TRIP_LOGIC_TITLE outcome=%s", type(error).__name__)
+    # The chat keeps "New Chat", and the next message tries again.

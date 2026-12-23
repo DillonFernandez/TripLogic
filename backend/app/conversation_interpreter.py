@@ -768,8 +768,11 @@ def _conversation_payload(recent_messages: Sequence[str]) -> list[str]:
 
 TITLE_INSTRUCTIONS = """
 Name this travel-planning conversation for a chat list, as a person would.
-Reply with the title only: 2, 3 or 4 words, in Title Case, in the traveller's
-language. Capture what they want and the main place, such as Kandy Temple Tour,
+Reply with the title only: 2, 3 or 4 words, in Title Case. Write it in Sinhala
+or Tamil script when the traveller does. When they write Sinhala or Tamil in
+English letters, work out what they mean and title it in English, never copying
+their words: "mata galle yanna oni" means they want to go to Galle, so Galle
+Trip Planning. Capture what they want and the main place, such as Kandy Temple Tour,
 Weekend in Ella, Galle Seafood Restaurants or Ella Weather Tomorrow. Use only
 details they gave and correct obvious spelling mistakes. Never include names of
 people, contact details, emojis, quotation marks or ending punctuation. For a

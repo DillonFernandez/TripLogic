@@ -14,7 +14,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app import conversation_router  # noqa: E402
+from app import conversation_router, conversation_titles  # noqa: E402
 from app.conversation_confirmation_builder import (  # noqa: E402
     build_confirmation_summary,
 )
@@ -44,6 +44,43 @@ from app.conversation_recommendation_adapter import (  # noqa: E402
 )
 from app.conversation_store import ConversationState  # noqa: E402
 from app.place_categories import RESTAURANT_CATEGORY_ID  # noqa: E402
+
+
+class ChatTitleTests(unittest.IsolatedAsyncioTestCase):
+    async def _title(self, *suggestions, save=lambda *_: True, **chat):
+        """Send one message, and return the titles saved and how often the AI was asked."""
+        saved = []
+        state = SimpleNamespace(
+            uid="traveller", chat_reference="chat", recent_messages=(),
+            chat_data={"title": "New Chat", "titleAutomaticallyAssigned": False, "titleManuallyRenamed": False, **chat},
+        )
+        request = SimpleNamespace(chat_id="chat", text="Plan Kandy", operation=ConversationTurnOperation.SEND_MESSAGE)
+        ai = SimpleNamespace(suggest_chat_title=AsyncMock(side_effect=list(suggestions)))
+        with (patch.object(conversation_titles, "get_conversation_interpreter", return_value=ai),
+              patch("app.conversation_store.save_generated_title",
+                    side_effect=lambda _, title: save() and not saved.append(title))):
+            conversation_titles.start_chat_title(state, request)
+            tasks = list(conversation_titles._running.values())
+            conversation_titles.start_chat_title(state, request)  # A resend must not ask twice.
+            for task in tasks:
+                await task
+        self.assertFalse(conversation_titles._running)
+        return saved, ai.suggest_chat_title.await_count
+
+    async def test_failed_or_unusable_suggestions_are_retried_then_left_for_the_next_message(self):
+        self.assertEqual(await self._title("Kandy Temple Tour"), (["Kandy Temple Tour"], 1))
+        self.assertEqual(await self._title(RuntimeError("down"), "Kandy Temple Tour"), (["Kandy Temple Tour"], 2))
+        self.assertEqual(await self._title("Kandy", '\U0001f3d6 "kandy temple tour!"'), (["Kandy Temple Tour"], 2))
+        self.assertEqual(await self._title(RuntimeError("down"), RuntimeError("down")), ([], 2))
+        # Nothing was saved, so the next message starts again.
+        self.assertEqual(await self._title("Kandy Temple Tour"), (["Kandy Temple Tour"], 1))
+
+    async def test_named_chats_are_never_titled_again(self):
+        for chat in ({"titleManuallyRenamed": True}, {"titleAutomaticallyAssigned": True}, {"title": "My Trip"}):
+            with self.subTest(chat=chat):
+                self.assertEqual(await self._title("Kandy Temple Tour", **chat), ([], 0))
+        # Renamed while the AI was still writing: the database refuses, and it is not asked again.
+        self.assertEqual(await self._title("Kandy Temple Tour", save=lambda *_: False), ([], 1))
 
 
 class ConversationConfirmationDispatchTests(
