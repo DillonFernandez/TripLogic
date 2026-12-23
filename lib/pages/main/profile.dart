@@ -1,3 +1,5 @@
+// Shows the traveller's profile, settings and account actions.
+
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -90,8 +92,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     if (mounted) unawaited(_loadPreferenceLabels());
   }
 
-  /// Every saved preference, for the chips under the traveller's name. Manual
-  /// choices come first, then learned ones while learning is on.
   Future<void> _loadPreferenceLabels() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
@@ -1409,9 +1409,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                                 ),
                                                 const SizedBox(height: 6),
                                                 Theme(
-                                                  // The country search page opens
-                                                  // with this theme, so its search
-                                                  // box gets a compact field style.
                                                   data: _phoneFieldTheme(theme),
                                                   child: PhoneFormField(
                                                     controller: _phoneController,
@@ -1735,7 +1732,6 @@ class _ProfileDialogTitle extends StatelessWidget {
   }
 }
 
-/// Heading above each group of settings, with an optional short line below.
 class _ProfileSectionLabel extends StatelessWidget {
   const _ProfileSectionLabel(this.title, {this.subtitle});
 
@@ -1767,7 +1763,6 @@ class _ProfileSectionLabel extends StatelessWidget {
   }
 }
 
-/// Round logout button in the top bar.
 class _ProfileLogoutButton extends StatelessWidget {
   const _ProfileLogoutButton({required this.busy, required this.onPressed});
 
@@ -1847,7 +1842,6 @@ class _ProfileSettingSummary extends StatelessWidget {
   }
 }
 
-/// Centred name, completion figures and email under the avatar.
 class _ProfileSummary extends StatelessWidget {
   const _ProfileSummary({
     required this.loading,
@@ -1948,7 +1942,6 @@ class _ProfileSummary extends StatelessWidget {
   }
 }
 
-/// Half-width card that opens the travel preferences page.
 class _ProfileTravelCard extends StatelessWidget {
   const _ProfileTravelCard({required this.enabled, required this.onTap});
 
@@ -1994,7 +1987,6 @@ class _ProfileTravelCard extends StatelessWidget {
   }
 }
 
-/// Half-width card with the account actions.
 class _ProfileAccountCard extends StatelessWidget {
   const _ProfileAccountCard({
     required this.nameEnabled,

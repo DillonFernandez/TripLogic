@@ -1,4 +1,5 @@
-"""Shared single-day visit estimates and reserved schedule allowances."""
+"""Holds the visit lengths and travel buffers used in schedules."""
+
 from dataclasses import dataclass
 from datetime import time
 from math import ceil, isfinite
@@ -65,7 +66,6 @@ def visit_duration(kind: str, preferences: list[str] | tuple[str, ...], categori
 
 
 def leg_buffer_seconds(travel_seconds: float) -> int:
-    """Reserve five minutes for short legs and ten for legs of half an hour or longer."""
     return (10 if travel_seconds >= 30 * 60 else 5) * 60
 
 
@@ -82,5 +82,4 @@ def matrix_value(matrix: list, source: int, destination: int) -> float | None:
 
 
 def scheduled_travel_seconds(raw_seconds: float) -> int:
-    """Round up to whole seconds so displayed timestamps and totals agree."""
     return ceil(raw_seconds)

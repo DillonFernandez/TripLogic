@@ -1,3 +1,4 @@
+<!-- Declares the app's Android permissions and main screen. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Required for API requests to FastAPI and external services. -->

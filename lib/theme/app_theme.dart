@@ -1,3 +1,5 @@
+// Defines the light and dark themes and their shared styles.
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_logic/theme/app_colors.dart';
@@ -37,8 +39,6 @@ Future<void> saveThemeModePreference(ThemeMode mode) async {
   }
 }
 
-/// Corner radii shared by every surface so cards, sheets and controls read as
-/// one family.
 class AppRadii {
   const AppRadii._();
 
@@ -62,10 +62,8 @@ class AppRadii {
 class AppTheme {
   const AppTheme._();
 
-  /// Geometric display face for headlines and large numbers.
   static const String displayFont = 'Outfit';
 
-  /// Humanist body face for chat text, forms and labels.
   static const String bodyFont = 'PlusJakartaSans';
 
   static Color controlSurface(ColorScheme colors) =>
@@ -96,21 +94,14 @@ class AppTheme {
         );
       });
 
-  /// Resting background of text fields, for controls that should match them.
   static Color fieldFill(ColorScheme colors) =>
       WidgetStateProperty.resolveAs(inputFill(colors), const <WidgetState>{});
 
-  /// Raised card colour: white in the light theme, an elevated neutral in the
-  /// dark theme.
   static Color card(ColorScheme colors) => colors.surfaceContainerLowest;
 
-  /// Accent fill and the colour that reads on it in both themes: the brand
-  /// green itself with white.
   static const Color accent = AppColors.primary;
   static const Color onAccent = AppColors.white;
 
-  /// Quiet accent behind small icons and numbers: a neutral panel in the
-  /// light theme, a deep brand tone in the dark theme.
   static Color accentSoft(ColorScheme colors) =>
       colors.brightness == Brightness.dark
       ? AppColors.darkPrimaryContainer
@@ -121,30 +112,21 @@ class AppTheme {
       ? AppColors.onDarkPrimaryContainer
       : AppColors.primaryVariant;
 
-  /// Background and text of the traveller's own messages: the brand green in
-  /// both themes.
   static Color travellerBubble(ColorScheme colors) => colors.primary;
 
   static Color onTravellerBubble(ColorScheme colors) => colors.onPrimary;
 
-  /// Brand colour for links, focus rings and accents drawn as text or icons.
-  /// The brand green in the light theme, its light tint in the dark theme.
   static Color brandText(ColorScheme colors) =>
       colors.brightness == Brightness.dark ? colors.secondary : colors.primary;
 
-  /// Background of the message box and the chat search box: a lifted grey
-  /// in the dark theme so they stand out from the page, the raised card colour
-  /// in the light theme.
   static Color fieldSurface(ColorScheme colors) =>
       colors.brightness == Brightness.dark
       ? Color.alphaBlend(colors.onSurface.withValues(alpha: .14), colors.surface)
       : card(colors);
 
-  /// Hairline used around cards that sit on the page background.
   static Color subtleBorder(ColorScheme colors) => colors.outlineVariant
       .withValues(alpha: colors.brightness == Brightness.dark ? .45 : .55);
 
-  /// Soft ambient shadow used under floating controls and raised cards.
   static List<BoxShadow> softShadow(ColorScheme colors, {double strength = 1}) {
     final dark = colors.brightness == Brightness.dark;
     return [

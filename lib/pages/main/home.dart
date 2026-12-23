@@ -1,3 +1,5 @@
+// Shows the chat screen, the side menu and the saved chats.
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -78,7 +80,6 @@ class _HomePageState extends State<HomePage> {
   String? _activeTurnId;
   _ChatEntry? _sendingChat;
 
-  /// Turns that were already in the chat before the current send started.
   Set<String> _earlierTurnIds = {};
 
   /// Turns the server has answered. Firestore can report this a moment later.
@@ -238,7 +239,6 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     if (!mounted) return;
-    // The name may have been changed on the profile page.
     setState(() {});
     if (id == null) return;
     final index = _chatHistory.indexWhere((entry) => entry.id == id);
@@ -1567,8 +1567,6 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  /// Shows feedback where the action started: the side menu's banner, or a
-  /// snack bar on the chat screen.
   void _showSnackBar(
     String message,
     AppStatus status,
@@ -2487,7 +2485,6 @@ class _TypingDotsState extends State<_TypingDots>
   }
 }
 
-/// Status card shown between the conversation and the composer.
 class _ChatStatusCard extends StatelessWidget {
   const _ChatStatusCard({
     required this.leading,
@@ -2519,7 +2516,6 @@ class _ChatStatusCard extends StatelessWidget {
   }
 }
 
-/// Small pill that tells the traveller what the conversation needs next.
 class _NextStepHint extends StatelessWidget {
   const _NextStepHint({required this.hint});
 
@@ -2567,7 +2563,6 @@ class _NextStepHint extends StatelessWidget {
   }
 }
 
-/// Welcome shown in a brand-new chat before the first message.
 class _EmptyChatWelcome extends StatelessWidget {
   const _EmptyChatWelcome({required this.topPadding, required this.firstName});
 
@@ -2593,8 +2588,6 @@ class _EmptyChatWelcome extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 340),
               child: Padding(
-                // Sit a little above the middle so the group balances
-                // against the message field below it.
                 padding: const EdgeInsets.only(bottom: 56),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

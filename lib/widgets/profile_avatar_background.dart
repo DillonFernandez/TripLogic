@@ -1,3 +1,5 @@
+// Draws the coloured background behind the profile avatar.
+
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/profile_colour_preference.dart';

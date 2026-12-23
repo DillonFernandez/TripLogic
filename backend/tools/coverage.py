@@ -1,4 +1,5 @@
-"""Count indexed features by OSM district boundaries without exporting joined data."""
+"""Counts indexed places in each district and province."""
+
 import sys
 import sqlite3
 from pathlib import Path

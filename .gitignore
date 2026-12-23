@@ -1,4 +1,5 @@
-# Flutter and Dart build output and package caches
+# Keeps build output, local tools and secrets out of Git.
+
 **/doc/api/
 .dart_tool/
 .flutter-plugins-dependencies
@@ -9,13 +10,11 @@
 app.*.symbols
 app.*.map.json
 
-# Android build output
 /android/build/
 /android/app/debug
 /android/app/profile
 /android/app/release
 
-# Python bytecode and virtual environments
 __pycache__/
 *.pyc
 .venv/
@@ -25,26 +24,21 @@ venv/
 .mypy_cache/
 .coverage
 
-# IDE and editor metadata
 *.iml
 *.ipr
 *.iws
 .idea/
 .history
-# Allow shared VS Code launch configurations and tasks.
 
-# Logs, temporary files, and backups
 *.log
 *.swp
 *.bak
 *.tmp
 
-# Other build and tool metadata
 *.class
 .DS_Store
 migrate_working_dir/
 
-# Local configuration and credentials
 .env
 .env.*
 !.env.example
@@ -55,5 +49,4 @@ service-account.json
 lib/firebase_options.dart
 android/app/google-services.json
 
-# Local verification data and planning notes
 Q & A.txt

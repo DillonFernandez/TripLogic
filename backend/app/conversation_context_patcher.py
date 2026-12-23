@@ -1,3 +1,5 @@
+"""Applies the changes found in a message to the saved trip details."""
+
 from __future__ import annotations
 
 import re
@@ -66,8 +68,8 @@ _TEMPLE_AND_NATURE = ("temples", "nature")
 def _separate_explicit_attraction_groups(
     patch: RequestGroupsPatch, message: str
 ) -> RequestGroupsPatch:
-    # Preserve independent requests that were collapsed into one attraction
-    # group. A targeted replacement keeps its existing group semantics.
+    # Keep separate requests that were merged into one attraction group. A targeted
+    # replacement keeps its own meaning.
     text = _normalize_text_for_matching(message)
     if (
         patch.operation is not PatchOperation.ADD
@@ -360,12 +362,6 @@ def _restore_omitted_explicit_scope_groups(
     groups: list[dict],
     traveller_message: str,
 ) -> list[dict]:
-    """Do not silently lose an explicitly named recommendation kind.
-
-    The interpreter owns open-ended extraction. This guard also preserves
-    a clearly counted hike and an explicitly requested resort type.
-    """
-
     if not groups or _contains_negative_scope_language(traveller_message):
         return groups
 
@@ -636,7 +632,6 @@ def apply_conversation_interpretation(
         or SUPPORTED_MODE_WORDS.search(traveller_message)
         or patch.travel_modes.operation is PatchOperation.CLEAR
     ):
-        # Mentioning a venue need alongside another mode does not select wheelchair routing.
         if "wheelchair" not in patch.travel_modes.values:
             context_data["travel_modes"] = _apply_enum_list_patch(
                 current_values=context_data.get("travel_modes", []),
@@ -810,8 +805,8 @@ def apply_conversation_interpretation(
         if not context_data.get("requires_complete_itinerary", False):
             context_data["requires_complete_itinerary"] = True
 
-    # A changed request group can contain a locality that still needs to be
-    # verified. Its predecessor's approval cannot apply to this intermediate state.
+    # A changed group can name a place that is not verified yet, so the earlier approval
+    # no longer applies.
     if (
         context_data["uncertainties"]
         or context_data["request_groups"] != prior["request_groups"]
@@ -1065,8 +1060,8 @@ def _apply_request_groups_patch(
         ]
 
     if replace_scope:
-        # Preserve the existing explicit new-request scope operation. Unlike a
-        # targeted correction, its replacement list may have a different size.
+        # A new request may replace the list with one of a different size, unlike a
+        # targeted correction.
         replacements = [_create_request_group(group) for group in patch.groups]
         if len(target_indexes) == 1 and len(replacements) == 1:
             existing = groups[next(iter(target_indexes))]
@@ -1107,8 +1102,8 @@ def _apply_request_groups_patch(
             "Which of your searches should that apply to? Tell me its place type or town."
         )
 
-    # Target order defines replacement order. Never merge a targeted correction
-    # into a sibling with the same kind/query, or reorder untouched groups.
+    # Targets are replaced in order. Never merge a correction into a similar group or
+    # reorder untouched ones.
     ordered_indexes: list[int] = []
     for target in patch.targets:
         index = next(iter(_resolve_target_indexes(groups=groups, targets=[target])))
@@ -1127,7 +1122,6 @@ def _apply_request_groups_patch(
 
 
 def _names_place(name: str, supplied_text: str) -> bool:
-    """The place appears in the message, allowing short forms such as "trinco"."""
     key = " ".join(name.casefold().split())
     return bool(re.search(rf"(?<!\w){re.escape(key)}(?!\w)", supplied_text)) or any(
         len(word) >= 5 and key.startswith(word) for word in re.findall(r"\w+", supplied_text)
@@ -1403,8 +1397,6 @@ def _merge_same_kind_replacement(
     replacement: TravelRequestGroup,
     extracted: ExtractedRequestGroup,
 ) -> TravelRequestGroup:
-    """Preserve omitted facts in each same-kind targeted correction."""
-
     return existing.model_copy(
         update={
             "query": replacement.query,
@@ -1489,7 +1481,6 @@ def _is_count_only_group_update(
 def _literal_count_target(
     groups: list[TravelRequestGroup], addition: TravelRequestGroup, message: str,
 ) -> int | None:
-    """Recover a plainly stated count correction when extraction rewords the query."""
     if addition.requested_count is None or not groups:
         return None
     text = " ".join(message.casefold().strip().rstrip(".! ").split())
@@ -1513,7 +1504,8 @@ def _literal_count_target(
     elif match := re.fullmatch(
         rf"{prefix}(?:(?:it\s+)?({quantity})\s+{noun}|{noun}\s+(?:to\s+)?({quantity}))(?:\s+please)?", text,
     ):
-        # The words only identify a kind. Do not trust a locality added by extraction.
+        # The words only identify a kind, so a place name added by the AI is not
+        # trusted.
         candidates = [i for i, group in enumerate(groups) if group.kind is addition.kind]
     elif locality and (match := re.fullmatch(
         rf"{prefix}(?:{noun}\s+in\s+{locality}|{locality}\s+{noun})"

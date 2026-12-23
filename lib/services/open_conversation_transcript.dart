@@ -1,8 +1,9 @@
+// Keeps a single live connection to the open chat.
+
 import 'dart:async';
 
 import 'package:trip_logic/services/conversation_store_service.dart';
 
-/// Owns the single transcript subscription for the selected account and chat.
 class OpenConversationTranscript {
   StreamSubscription<ConversationTranscriptSnapshot>? _subscription;
   (String, String)? _scope;

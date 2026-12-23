@@ -1,4 +1,4 @@
-"""Authenticated account-level travel preferences and their write boundary."""
+"""Saves each account's travel preferences in Firestore."""
 
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -22,7 +22,6 @@ def reference(db, uid):
 
 
 def _current_profile(stored):
-    """Unversioned event hashes cannot prove independent place provenance."""
     data = dict(stored or {})
     if data.get("placeSchema") is None:
         if "learning" in data:
@@ -102,7 +101,6 @@ def _same_fact(first: str, second: str) -> bool:
 
 
 def merge_memories(facts: list[str], updates: list, *, automatic: bool) -> list[str]:
-    """Apply only this turn's changes. Turning learning off stops automatic ones."""
     result = list(facts)
     for update in updates:
         if update.operation == "forgetAll":
@@ -136,7 +134,6 @@ def update_memories(db, uid, updates) -> list[str]:
 
 
 def stage_learning(transaction, db, uid, baseline, events):
-    """Read before the caller's first write, so one turn can commit atomically."""
     document = reference(db, uid)
     data = _current_profile(document.get(transaction=transaction).to_dict())
     if (not baseline.get("learningEnabled", True)

@@ -1,4 +1,4 @@
-"""Read compatibility for saved chats from before the final scope revision."""
+"""Keeps older saved chats readable after retired fields were removed."""
 
 import re
 

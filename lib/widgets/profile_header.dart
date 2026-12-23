@@ -1,3 +1,5 @@
+// Shows the illustrated top section of the profile page.
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,8 +8,6 @@ import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/profile_avatar_background.dart';
 
-/// Travel illustration behind the profile top bar: hills, a flight path, four
-/// travel stickers and the traveller's avatar.
 class ProfileHeaderArt extends StatelessWidget {
   const ProfileHeaderArt({
     super.key,
@@ -221,8 +221,6 @@ class _LandscapePainter extends CustomPainter {
   bool shouldRepaint(_LandscapePainter oldDelegate) => false;
 }
 
-/// Round-ended chips for the place types the traveller prefers, followed by a
-/// chip that opens travel preferences.
 class ProfilePreferenceChips extends StatelessWidget {
   const ProfilePreferenceChips({
     super.key,
@@ -279,7 +277,6 @@ class ProfilePreferenceChips extends StatelessWidget {
   }
 }
 
-/// Up to three recent chats as tilted cards, with the newest in the middle.
 class ProfileRecentTrips extends StatelessWidget {
   const ProfileRecentTrips({
     super.key,

@@ -1,4 +1,4 @@
-"""Reuse outgoing connections, so a lookup does not repeat the secure handshake."""
+"""Reuses outgoing connections so lookups skip repeated secure handshakes."""
 
 import asyncio
 from weakref import WeakKeyDictionary
@@ -10,8 +10,9 @@ CONNECTION_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=
 
 
 class _SharedTransport(httpx.AsyncBaseTransport):
-    """One pool per event loop that outlives the short-lived clients using it."""
-
+    """Keeps one pool for each event loop, so it outlives the short-lived clients
+    that use it.
+    """
     def __init__(self) -> None:
         self._pools: WeakKeyDictionary = WeakKeyDictionary()
 

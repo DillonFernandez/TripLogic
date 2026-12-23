@@ -1,4 +1,4 @@
-"""Recognize unambiguous combined requests without merging distinct categories."""
+"""Recognises clear requests for several place types in one message."""
 
 import re
 

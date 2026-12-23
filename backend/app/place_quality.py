@@ -1,4 +1,5 @@
-"""Withhold disputed attraction labels without rewriting the source or old chats."""
+"""Hides wrongly labelled places and recognises duplicate records."""
+
 import re
 import unicodedata
 from functools import lru_cache
@@ -39,27 +40,23 @@ SAME_BEACH_METERS = 3500
 
 
 def spelling_key(name):
-    """Fold the ways one Sri Lankan name is respelled, such as Negombo and Negambo.
-
-    Short words and numbers stay exact, so "JJ Villa" and "Cabin 5" keep their own keys.
-    Returns None where a name is too generic, or not in Latin letters, to compare.
+    """Short words and numbers stay exact, so "JJ Villa" and "Cabin 5" keep their own
+    keys.
     """
     words = _latin_words(name)
     if words is None or all(word in _GENERIC for word in words):
         return None
-    # "Bentota Beach, Sri Lanka" is Bentota Beach.
     words = re.sub(r"(?<=.) (?:sri lanka|srilanka)$", "", " ".join(words)).split()
     return "".join(_fold(word) if len(word) > 3 and word.isalpha() else word for word in words)
 
 
 def _latin_words(name):
-    """Lower-case words, or None where the name depends on another script."""
     text = "".join(c for c in unicodedata.normalize("NFKD", name.casefold().replace("&", " and "))
                    if not "\u0300" <= c <= "\u036f")
     text = re.sub(r"['\u2018\u2019`]", "", text)
     words = re.findall(r"[a-z0-9]+", text)
     if any(c.isalpha() and not c.isascii() for c in text) and all(word in _GENERIC for word in words):
-        return None  # "දියලගොඩ Beach" says nothing in Latin letters alone.
+        return None
     return words
 
 
@@ -170,7 +167,6 @@ def plain_name(name):
 
 
 def confirmed_names(name):
-    """Other names that were checked to be this same place."""
     return _CONFIRMED_NAMES.get(plain_name(name), frozenset())
 
 
@@ -180,7 +176,6 @@ def confirmed_metres(label):
 
 
 def without_town(name, towns):
-    """Split "KFC Batticaloa" into KFC and the town that the name ends with."""
     words = re.sub(r"(?<=.) (?:sri lanka|srilanka)$", "", plain_name(name)).split()
     end = len(words)
     while end > 1 and words[end - 1] in towns:
@@ -196,14 +191,12 @@ def without_town(name, towns):
 
 
 def repeated_name_metres(name, label):
-    """How far apart two pins of one name may be. Branches of a chain can be streets apart."""
     if spelling_key(name) is None:
         return 35  # Separate shrines can share a name such as Buddha Statue.
     return SAME_PLACE_METERS if _family(label)[0] == "eating" else 500
 
 
 def true_label(name, label):
-    """Some records file a beach as a historic site or attraction."""
     return "Beach" if label in _BROAD_LABELS and (_latin_words(name) or [""])[-1] == "beach" else label
 
 
@@ -226,7 +219,6 @@ def _family(label, words=()):
 
 @lru_cache(maxsize=50_000)
 def _name_parts(name, label, towns):
-    """The distinctive part of a name, with the type and town words that surround it."""
     words = re.sub(r"^(?:sri lanka|srilanka) (?=.)|(?<=.) (?:sri lanka|srilanka)$", "",
                    " ".join(_latin_words(name) or ())).split()
     family, types = _family(label, words)
@@ -253,7 +245,6 @@ def _name_parts(name, label, towns):
 
 
 def _edits(one, other):
-    """Changed, missing, extra or swapped letters between two words."""
     before, last, row = [], [], list(range(len(other) + 1))
     for i, a in enumerate(one, 1):
         before, last, row = last, row, [i]
@@ -266,7 +257,6 @@ def _edits(one, other):
 
 
 def _misspelled(exact, exact2, folded, folded2):
-    """One slip in a long name, or two in a very long one, beyond the usual respellings."""
     shortest = min(len(folded), len(folded2))
     allowed = 0 if shortest < 7 else 1 if shortest < 14 else 2
     return (min(len(exact), len(exact2)) >= 6 and folded[0] == folded2[0]
@@ -275,7 +265,6 @@ def _misspelled(exact, exact2, folded, folded2):
 
 
 def same_place(one, other, metres, towns=frozenset()):
-    """Whether two nearby (name, label) records are one place under slightly different names."""
     family, exact, folded, numbers, types, town, faiths, words = _name_parts(*one, towns)
     family2, exact2, folded2, numbers2, types2, town2, faiths2, words2 = _name_parts(*other, towns)
     if kept_apart(one[0], other[0]):

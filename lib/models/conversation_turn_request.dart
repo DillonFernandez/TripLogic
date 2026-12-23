@@ -1,3 +1,5 @@
+// Describes a chat message sent to the backend.
+
 enum ConversationTurnOperation { sendMessage, editMessage }
 
 class ConversationDeviceLocation {
@@ -103,21 +105,14 @@ class ConversationTurnRequest {
     );
   }
 
-  /// Unique idempotency identifier for this network operation.
   final String requestId;
 
   final ConversationTurnOperation operation;
 
-  /// Flutter creates the chat immediately after the traveller's first
-  /// answer, then sends that Firestore chat identifier to FastAPI.
   final String chatId;
 
-  /// For edits, this is the existing Firestore message document identifier.
-  /// The backend replaces that message and removes all later messages.
   final String travellerMessageId;
 
-  /// A fresh turn identifier is used for both new messages and edited
-  /// messages so the regenerated assistant response belongs to this turn.
   final String turnId;
 
   /// The existing sequence is retained when editing a message. It allows
@@ -131,8 +126,6 @@ class ConversationTurnRequest {
   /// message against an older travel-context revision.
   final int expectedContextRevision;
 
-  /// Included only when the traveller asks to use the device's current
-  /// location. Manual location text is resolved and verified by FastAPI.
   final ConversationDeviceLocation? deviceLocation;
 
   bool get isEdit {

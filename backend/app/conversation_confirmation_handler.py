@@ -1,3 +1,5 @@
+"""Marks a reviewed trip as confirmed by the traveller."""
+
 from __future__ import annotations
 
 from app.conversation_models import (

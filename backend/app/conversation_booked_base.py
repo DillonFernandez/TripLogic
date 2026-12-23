@@ -1,4 +1,5 @@
-"""Collect an externally arranged stay solely as a fixed planning location."""
+"""Records a stay booked elsewhere as a fixed point for planning."""
+
 import re
 from uuid import uuid4
 

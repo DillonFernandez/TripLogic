@@ -1,3 +1,5 @@
+"""Looks up Sri Lankan towns through Open-Meteo."""
+
 import math
 from typing import Any
 
@@ -10,7 +12,6 @@ OPEN_METEO_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
 
 def _is_number(value: Any) -> bool:
-    """Return true for integers and floats, excluding booleans."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
@@ -18,8 +19,6 @@ async def search_sri_lankan_locations(
     query: str,
     limit: int = 8,
 ) -> list[dict[str, Any]]:
-    """Search Open-Meteo for verified locations in Sri Lanka."""
-
     normalized_query = query.strip()
 
     if len(normalized_query) < 2:

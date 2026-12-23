@@ -1,3 +1,5 @@
+// Shows the welcome screen for signed-out travellers.
+
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 

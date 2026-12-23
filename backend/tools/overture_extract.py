@@ -1,4 +1,5 @@
-"""Read only published Parquet row groups intersecting Sri Lanka, with exact HTTP ranges."""
+"""Downloads only the Sri Lankan part of the Overture place data."""
+
 import io
 import sys
 import xml.etree.ElementTree as ET

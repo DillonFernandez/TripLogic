@@ -1,4 +1,4 @@
-"""Name a new conversation once, beside the reply rather than before it."""
+"""Names a new chat once, without delaying the reply."""
 
 import asyncio
 import logging
@@ -18,13 +18,11 @@ _running: dict[tuple[str, str], asyncio.Task] = {}
 
 
 def needs_title(chat: dict) -> bool:
-    """Whether nobody has named this chat. Absent flags mark older chats, which keep their titles."""
     return (chat.get("titleAutomaticallyAssigned") is False and chat.get("titleManuallyRenamed") is False
             and str(chat.get("title", "")).strip().casefold() in _PLACEHOLDERS)
 
 
 def clean_title(text: str) -> str:
-    """Title Case words without emojis, quotation marks or stray punctuation."""
     text = unicodedata.normalize("NFC", text).replace("&", " and ").replace("’", "'")
     kept = []
     for index, character in enumerate(text):
@@ -51,7 +49,6 @@ def valid_title(text: str) -> str | None:
 
 
 def start_chat_title(state, request) -> None:
-    """Begin naming the chat without making the reply wait."""
     key = (state.uid, request.chat_id)
     if (request.operation is not ConversationTurnOperation.SEND_MESSAGE or key in _running
             or not needs_title(state.chat_data)):

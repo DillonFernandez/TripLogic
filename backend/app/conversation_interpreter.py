@@ -1,3 +1,5 @@
+"""Sends messages to OpenAI and validates the structured replies."""
+
 from __future__ import annotations
 
 import json
@@ -750,10 +752,8 @@ def _token_counts(response) -> tuple:
 
 
 def _conversation_payload(recent_messages: Sequence[str]) -> list[str]:
-    """Keep recent turns in full and earlier traveller statements in brief.
-
-    Older assistant text is dropped because the structured context already
-    holds its outcome, while an early remark by the traveller may exist nowhere else.
+    """Older assistant text is dropped because the trip details already hold its
+    outcome. An early remark by the traveller may exist nowhere else.
     """
     kept = []
     recent_from = len(recent_messages) - 10
@@ -896,7 +896,6 @@ class ConversationInterpreter:
         self, *, traveller_message: str, evidence: dict, current_context: TravelContext,
         recent_messages: Sequence[str] = (), traveller_name: str | None = None,
     ) -> str | None:
-        """Phrase provider evidence naturally. None means use the plain rendering."""
         started_at = perf_counter()
         try:
             response = await self._client.with_options(
@@ -923,7 +922,6 @@ class ConversationInterpreter:
         return response.output_text.strip() or None
 
     async def suggest_chat_title(self, *, messages: Sequence[str]) -> str | None:
-        """Suggest a short name for a new conversation."""
         response = await self._client.with_options(timeout=WORDING_TIMEOUT_SECONDS).responses.create(
             model=self._model,
             reasoning={"effort": "low"},

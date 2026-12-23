@@ -1,4 +1,5 @@
-"""Prepare and publish historical edits without exposing unfinished cleanup."""
+"""Saves edits to earlier messages without showing a half-finished chat."""
+
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -77,7 +78,6 @@ def release_edit(edit: HistoricalEdit) -> None:
     try:
         _release_edit(store.firestore_db.transaction(), edit)
     except GoogleAPICallError:
-        # The lease expires even if cleanup is temporarily unavailable.
         pass
 
 
@@ -131,8 +131,8 @@ def _legacy_checkpoint(
         if doc.get("requestId") != previous.request_id or doc.get("sequence") != assistant.sequence:
             raise _unavailable_history()
 
-    # Legacy receipts describe previous context exactly, but did not capture the
-    # recommendation cursor or selected result payloads. Do not guess them.
+    # Older receipts do not hold the page position or selected results, so those are not
+    # guessed.
     prefix = chat.collection("messages").where(filter=FieldFilter("sequence", "<", sequence))
     for document in prefix.select(["data.recommendationGroups", "data.routeOverrun"]).stream():
         data = (document.to_dict() or {}).get("data") or {}
@@ -249,8 +249,8 @@ def _begin_edit(transaction: Any, edit: HistoricalEdit, request: ConversationTur
             or target.update_time != edit.message_update_time
             or not edit.claim_token or claim.get("token") != edit.claim_token):
         raise HTTPException(status_code=409, detail="The conversation changed. Reopen it before editing.")
-    # A durable plan is written before deleting anything. Only the server can
-    # resume it. The chat fence prevents sends and hides an unfinished cleanup.
+    # The plan is saved before anything is deleted, so the server can resume it. The
+    # chat stays locked until then.
     journal = chat.collection("editJournal").document(request.request_id)
     transaction.create(journal, {
         "request": request.model_dump(mode="json", by_alias=True),

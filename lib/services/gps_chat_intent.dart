@@ -1,3 +1,5 @@
+// Remembers a chat request that is waiting for the phone's location.
+
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';

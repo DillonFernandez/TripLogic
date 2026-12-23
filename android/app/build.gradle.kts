@@ -1,3 +1,5 @@
+// Configures how the Android app is built and signed.
+
 import java.util.Properties
 
 plugins {

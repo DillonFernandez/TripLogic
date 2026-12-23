@@ -1,11 +1,5 @@
-"""Hourly weather, looked up by the traveller's own phone.
+"""Gets hourly weather through the traveller's own phone."""
 
-The server never contacts the weather provider. While a chat turn runs it queues
-the places and dates it needs, the app collects them from /weather/relay, loads
-them itself and sends the numbers back. Everything received is untrusted: only
-expected numbers and timestamps are kept, and they are used and cached for that
-traveller alone.
-"""
 import asyncio
 import math
 import re
@@ -59,7 +53,6 @@ def forecast_conditions(codes: set[int]) -> list[str]:
 
 
 def _is_number(value: Any) -> bool:
-    """Return true for integer and float values, excluding booleans."""
     return isinstance(value, (int, float)) and not isinstance(
         value,
         bool,
@@ -107,8 +100,9 @@ def _validate_dates(first: date, last: date) -> None:
 
 
 class WeatherRelay:
-    """Lookups one chat turn is waiting for its own phone to load."""
-
+    """Everything the phone sends back is untrusted, so results are used only for the
+    traveller who sent them.
+    """
     def __init__(self, uid: str) -> None:
         self.uid = uid
         self.turns = 0
@@ -183,7 +177,6 @@ def _relay_for(uid: str, request_id: str) -> WeatherRelay:
 
 @contextmanager
 def weather_relay(uid: str, request_id: str, *, supported: bool) -> Iterator[None]:
-    """Let this turn ask the phone that sent it for weather."""
     if not supported:
         yield
         return
@@ -207,8 +200,6 @@ async def get_weather_forecast(
     visit_date: date,
     end_date: date | None = None,
 ) -> dict[str, Any]:
-    """Return hourly local weather for an inclusive, supported date range."""
-
     _validate_coordinates(latitude, longitude)
     last = end_date or visit_date
     _validate_dates(visit_date, last)
@@ -248,7 +239,6 @@ def _finite(value: Any) -> int | float | None:
 
 
 def _clean_weather(payload: Any, latitude: float, longitude: float, first: date, last: date) -> dict[str, Any] | None:
-    """Keep only the requested hours and the numbers this app understands."""
     if not isinstance(payload, dict) or payload.get("timezone") != "Asia/Colombo":
         return None
     hourly = payload.get("hourly")

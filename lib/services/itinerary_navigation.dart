@@ -1,3 +1,5 @@
+// Opens itinerary routes in Google Maps.
+
 import 'package:flutter/services.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 

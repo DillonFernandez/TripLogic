@@ -1,3 +1,5 @@
+"""Creates the FastAPI application and its public endpoints."""
+
 import logging
 import math
 import os
@@ -45,13 +47,11 @@ settings = get_settings()
 
 
 def _open_connections() -> None:
-    """Make the slow first connections before a traveller has to wait for them."""
     try:
         get_conversation_interpreter()
         firestore_db.collection("users").document("startup").get()
         prepare_place_names()
     except Exception as error:
-        # The first request opens whatever is missing.
         logging.getLogger(__name__).warning("TRIP_LOGIC_STARTUP outcome=%s", type(error).__name__)
 
 
@@ -76,9 +76,8 @@ app.include_router(weather_router)
 
 @app.exception_handler(RequestValidationError)
 async def coordinate_validation_error(request, error: RequestValidationError):
-    # Pydantic rejects non-finite coordinates, but FastAPI's default error
-    # response attempts to serialize the rejected infinity/NaN and returns 500.
-    # Keep normal validation handling; make coordinate errors JSON-safe only.
+    # FastAPI's default error reply fails on infinity and NaN, so those values are made
+    # safe here first.
     coordinate_fields = {"latitude", "longitude", "accuracyMetres", "accuracy_metres"}
     if not any(coordinate_fields.intersection(item["loc"]) for item in error.errors()):
         return await request_validation_exception_handler(request, error)

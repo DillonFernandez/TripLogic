@@ -1,4 +1,4 @@
-"""Offer alternatives using evidence from the current confirmed result pool."""
+"""Suggests alternatives from the results the traveller has already confirmed."""
 
 from dataclasses import dataclass
 from math import asin, cos, isfinite, radians, sin, sqrt

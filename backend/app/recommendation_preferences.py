@@ -1,4 +1,5 @@
-"""Evaluate traveller preferences against returned provider categories only."""
+"""Compares traveller preferences with the recorded place types."""
+
 from __future__ import annotations
 
 import re
@@ -57,12 +58,7 @@ def _words(value: str) -> list[str]:
 
 
 def _names_category(value: str, category: str) -> bool:
-    """Whether the preference only names this kind of place, such as "beaches" for Beach.
-
-    Any extra word, as in "quiet beaches", is a detail the category cannot show.
-    """
     wanted, actual = _words(value), _words(category)
-    # The app's own category labels for these everyday names.
     wanted = {"historic place": ["historic", "site"], "viewpoint": ["scenic", "lookout"],
               "view point": ["scenic", "lookout"]}.get(" ".join(wanted), wanted)
     return bool(wanted and actual) and wanted[-1] == actual[-1] and set(wanted) <= set(actual)

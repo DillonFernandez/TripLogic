@@ -1,4 +1,4 @@
-"""Prepare external navigation only from a finalized, trusted itinerary."""
+"""Prepares map directions from a finished itinerary."""
 
 from app.sri_lanka_boundary import is_supported_coordinate
 

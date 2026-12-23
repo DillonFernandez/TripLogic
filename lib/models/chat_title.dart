@@ -1,4 +1,5 @@
-/// Rules for chat titles, matching the backend's `conversation_titles.py`.
+// Applies the same chat title rules as the backend's conversation_titles.py.
+
 library;
 
 const chatTitleRule = 'Use 2 to 4 words for the chat name.';
@@ -30,7 +31,6 @@ final _kept = RegExp(
 );
 final _emojiMarks = RegExp('[\u{FE0E}\u{FE0F}\u{20E3}]');
 
-/// Title Case words without emojis, quotation marks or stray punctuation.
 String tidyChatTitle(String text) {
   final words = text
       .replaceAll('&', ' and ')
@@ -53,7 +53,6 @@ String tidyChatTitle(String text) {
   ].join(' ');
 }
 
-/// The tidied title, or null unless it has 2 to 4 words.
 String? validChatTitle(String text) {
   final title = tidyChatTitle(text);
   final words = title.isEmpty ? 0 : title.split(' ').length;

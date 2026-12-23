@@ -1,3 +1,5 @@
+// Reads and updates the traveller's chats in Firestore.
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:trip_logic/models/chat_title.dart';
 import 'package:trip_logic/models/conversation_message.dart';
@@ -490,8 +492,8 @@ class ConversationStoreService {
           'requestId': requestId,
         });
 
-        // Client-authored presentation state. Only the backend writes the
-        // result, structured context or terminal delivery outcome.
+        // The app only writes this placeholder. The backend alone writes the
+        // result and final status.
         transaction.set(loadingReference, {
           'turnId': turnId,
           'sequence': travellerSequence + 1,

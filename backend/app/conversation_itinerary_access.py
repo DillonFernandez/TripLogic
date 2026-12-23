@@ -1,4 +1,4 @@
-"""Apply independently verified venue access to the confirmed plan."""
+"""Adds checked accessibility information to the confirmed plan."""
 
 from datetime import date
 
@@ -38,7 +38,6 @@ def access_barrier(name: str, evidence: dict | None) -> str | None:
 
 
 def access_order_penalty(stops) -> int:
-    """Count lower-evidence visits put before stronger-evidence visits."""
     levels = [ACCESS_ORDER.get(stop["venueAccessibilityStatus"], 0) for stop in stops]
     return sum(prior > current for index, current in enumerate(levels) for prior in levels[:index])
 

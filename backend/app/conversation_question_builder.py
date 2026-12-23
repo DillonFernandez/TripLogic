@@ -1,3 +1,5 @@
+"""Chooses the next question to ask the traveller."""
+
 from __future__ import annotations
 
 import re
@@ -70,7 +72,6 @@ def build_next_question(
 
 
 def is_relevant_question(context: TravelContext, question: str | None) -> bool:
-    """Treat model wording as a proposal, never as evidence a fact is missing."""
     if not question or question.count("?") != 1 or not question.rstrip().endswith("?") or asks_for_headcount(question):
         return False
     text = question.casefold()
@@ -94,7 +95,8 @@ def is_relevant_question(context: TravelContext, question: str | None) -> bool:
         "attractionPreference": r"\b(?:kinds? of places|attraction|attractions|nature|history|temples|adventure)\b",
     }
     if not re.search(r"\b(?:what|which|who|where|when|how|would|will|do|does|did|are|is|can|could|should|shall|any)\b", text):
-        return True  # Asked in the traveller's own language, so English topics cannot apply.
+        # Asked in the traveller's own language, so English topics cannot apply.
+        return True
     topics = {key for key, pattern in patterns.items() if re.search(pattern, text)}
     # "What time ... start" must not also be treated as an origin question.
     if "time" in text:
@@ -117,9 +119,8 @@ def is_relevant_question(context: TravelContext, question: str | None) -> bool:
             needed.add("restaurantPreference")
         if group.kind.value == "attraction" and not group.preferences:
             needed.add("attractionPreference")
-    # One relevant supported topic only. Unknown/off-topic wording falls back safely.
-    # A conflicting fact takes precedence over a different missing fact.
+    # Accept one supported topic only. Unknown wording falls back to the standard
+    # question.
     relevant = uncertain_topics if context.uncertainties else needed
-    # Naming the requested place type or party in passing is natural wording.
     incidental = {"attractionPreference", "restaurantPreference", "travellerType", "requestGroups"}
     return bool(topics & relevant) and (len(topics) == 1 or topics - relevant <= incidental)

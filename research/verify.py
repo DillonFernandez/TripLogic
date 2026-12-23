@@ -1,4 +1,4 @@
-"""Check Colab export parity using only published features and the backend's fixed JSON scorer."""
+"""Checks that the backend scorer matches the published research results."""
 
 import csv
 from hashlib import sha256

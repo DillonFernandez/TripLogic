@@ -1,4 +1,4 @@
-"""Fixed pairwise utility for published attraction data, pending live transfer approval."""
+"""Scores attractions with fixed weights from published research data."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -16,7 +16,6 @@ class AttractionRanker:
     weights: tuple[float, ...]
 
     def utility(self, category: str, signal: float, frequency: float, cosine: float) -> float | None:
-        """Return a relative score, or abstain on unsupported inputs."""
         if type(category) is not str or category not in self.categories:
             return None
         for value in (signal, frequency, cosine):
@@ -32,7 +31,6 @@ class AttractionRanker:
         )
 
     def preference_delta(self, category: str, choice: str | None) -> float | None:
-        """Offline v2 contrast. Remove exposure and category bias at fixed history."""
         if choice is not None and (type(choice) is not str or choice not in ("like", "avoid")):
             return None
         neutral = self.utility(category, 0, 0, 0)
@@ -48,7 +46,6 @@ class AttractionRanker:
 
 
 def load_ranker(*, enabled: bool = False) -> AttractionRanker | None:
-    """Pin order, version and parameters to a reviewed source release."""
     if enabled is not True:
         return None
     try:

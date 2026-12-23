@@ -1,4 +1,4 @@
-"""Evidence-backed preference choices and bounded, account-scoped learning."""
+"""Learns travel preferences from repeated choices and applies them."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -63,7 +63,6 @@ def activated(learning: dict) -> dict[str, str]:
     for key in FACETS:
         choices = learning.get(key, {})
         like, avoid = (len(choices.get(polarity, [])) >= 2 for polarity in ("like", "avoid"))
-        # Contradictory signals are insufficient to apply a learned default.
         if like != avoid:
             result[key] = "like" if like else "avoid"
     return result
@@ -113,7 +112,6 @@ def usual_preferences(profile: dict, context, group) -> dict[str, str]:
 
 
 def preference_labels(profile: dict | None) -> list[str]:
-    """Readable account preferences. Manual choices replace learned ones."""
     if not profile:
         return []
     learned = activated(profile.get("learning", {})) if profile.get("learningEnabled", True) else {}

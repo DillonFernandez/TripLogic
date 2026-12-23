@@ -1,4 +1,5 @@
-"""Read-only, offline place retrieval. No network fallback or provider credentials."""
+"""Searches the offline place data for Sri Lanka."""
+
 import asyncio
 import math
 import re
@@ -61,7 +62,6 @@ def _parents(kind, label):
 
 
 def _beach_key(name):
-    """Fold common spellings, so Passikudah equals Pasikuda and Mt Lavinia equals Mount Lavinia."""
     text = re.sub(r"\bmt\b", "mount", _key(name).removesuffix(" sri lanka"))
     text = re.sub(r" beach$", "", text.strip())
     return re.sub(r"h\b", "", re.sub(r"(.)\1", r"\1", text))
@@ -91,7 +91,6 @@ def _mapped_beaches(name):
 
 
 async def mapped_beaches(name: str) -> list[dict]:
-    """Beaches in the place data with this name, one per physical beach."""
     try:
         return await asyncio.to_thread(_mapped_beaches, name)
     except (sqlite3.Error, OSError, ValueError):
@@ -100,7 +99,6 @@ async def mapped_beaches(name: str) -> list[dict]:
 
 @lru_cache(maxsize=1)
 def _town_words(*indexes):
-    """Words the place data uses as town names, which do not tell two places apart."""
     counts = Counter()
     for path in indexes:
         with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
@@ -111,9 +109,8 @@ def _town_words(*indexes):
 
 @lru_cache(maxsize=1)
 def _misplaced_copies(*indexes):
-    """Second records of a place that carry a rounded town position instead of its own.
-
-    Only a name used by exactly two records counts, so chains and common names stay.
+    """Only a name used by exactly two records counts, so chains and common names
+    stay.
     """
     names, spots = {}, Counter()
     for path in indexes:
@@ -136,10 +133,8 @@ _STREET_WORDS = {"road", "street", "mawatha", "lane", "lanka", "place", "main"}
 
 @lru_cache(maxsize=1)
 def _pinned_twice(*indexes):
-    """Names that two records in the whole country share, with how far apart they may be.
-
-    The same street address at both pins shows one place that was mapped twice. Different
-    addresses show two places. A restaurant without that proof may be a branch.
+    """The same street address at both pins shows one place mapped twice. Without
+    that proof, a second pin may be a branch.
     """
     towns, names = _town_words(*indexes), {}
     for path in indexes:
@@ -172,15 +167,12 @@ def prepare_place_names():
 
 
 class _KeptPlaces:
-    """Places already shown, to recognise another record of the same one."""
-
     def __init__(self, kind):
         indexes = get_settings().overture_index, get_settings().osm_index
         self._spelled, self._cells, self._names, self._bare = {}, {}, {}, {}
         self._kind, self._towns, self._twice = kind, _town_words(*indexes), _pinned_twice(*indexes)
 
     def _named_alike(self, name, label, y, x):
-        """The same name mapped twice, with and without its town, or confirmed as one place."""
         reach = {plain_name(name): self._twice.get((_key(name), self._kind), 0),
                  **dict.fromkeys(confirmed_names(name), confirmed_metres(label))}
         for other, metres in reach.items():
@@ -227,7 +219,6 @@ class _KeptPlaces:
 
 
 def without_repeats(places, kind):
-    """Drop later copies of a place that separate searches returned under other records."""
     kept, seen = [], _KeptPlaces(kind)
     for place in places:
         label = (place.get("categories") or [{}])[0].get("name") or ""
@@ -244,7 +235,6 @@ def without_repeats(places, kind):
 
 
 def share_places(rankings, kind):
-    """Give each place to one of several lists. The lists take turns, each with its best place left."""
     seen, shared = _KeptPlaces(kind), [[] for _ in rankings]
     waiting = [iter(places) for places in rankings]
     while waiting_lists := [i for i, places in enumerate(waiting) if places is not None]:

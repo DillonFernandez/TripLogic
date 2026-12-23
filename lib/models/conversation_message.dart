@@ -1,3 +1,5 @@
+// Describes a chat message and its saved form.
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:trip_logic/models/recommendation_group.dart';
 
@@ -222,11 +224,8 @@ class ConversationMessage {
   final String? requestId;
   final int? contextRevision;
 
-  /// Groups the traveller message and its related assistant response.
   final String turnId;
 
-  /// Provides stable transcript ordering and supports deleting all messages
-  /// after an edited traveller message.
   final int sequence;
 
   final ConversationMessageAuthor author;
@@ -239,8 +238,6 @@ class ConversationMessage {
 
   final ConversationMessageDeliveryStatus deliveryStatus;
 
-  /// Flexible payload for confirmation summaries, recommendation groups,
-  /// itineraries, warnings, attributions, routes, and other backend results.
   final Map<String, dynamic> data;
 
   String get displayText {

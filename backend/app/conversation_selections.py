@@ -1,4 +1,5 @@
-"""Resolve selection commands against confirmed, server-saved results."""
+"""Applies place choices to the results saved in the chat."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -68,7 +69,6 @@ def _commands(text: str, results: list[Result]) -> list[tuple[str, str]]:
     full = _COMMAND.fullmatch(text)
     if full and any(_normalize(full[2]) == _normalize(result.name) for result in results):
         return [(full[1].casefold(), full[2])]
-    # A comma or conjunction can carry forward the current operation.
     clauses = re.split(r'(?:,\s*|\s+but\s+|\s+and\s+)(?=(?:[^"]*"[^"]*")*[^"]*$)', text.strip(), flags=re.I)
     operation = ""
     commands = []
@@ -97,7 +97,6 @@ def _available_results(state: dict, groups: list[dict[str, Any]]) -> list[Result
 
 
 def displayed_cards(context: TravelContext, state: dict, groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Describe the visible cards using only stored provider facts."""
     by_id = {group.id: group for group in context.request_groups}
     cards = []
     for result in _available_results(state, groups):
@@ -124,7 +123,6 @@ def displayed_cards(context: TravelContext, state: dict, groups: list[dict[str, 
 
 
 def structured_command(actions: list) -> str | None:
-    """Express model-resolved card actions in the validated selection grammar."""
     clauses = []
     for item in actions:
         operation = {"select": "choose", "keep": "keep", "remove": "remove", "replace": "replace"}.get(item.action.value)
@@ -162,7 +160,6 @@ def accepted_recommendations(text: str, context: TravelContext, state: dict, gro
 def current_route_selections(
     context: TravelContext, state: dict, groups: list[dict[str, Any]],
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    """Resolve the persisted choices against the same displayed, server-owned result version."""
     displayed = {(result.group_id, result.identity): result.place
                  for result in _available_results(state, groups) if result.displayed}
     persisted = state.get("selectedResults", {})
@@ -252,8 +249,8 @@ def apply_selections(
     chosen = {}
     for group in context.request_groups:
         saved_ids = retained.get(group.id, {})
-        # Firestore map field order is immaterial. Preserve presentation order
-        # from the previous context while using protected state for membership.
+        # Firestore does not keep map order, so the display order comes from the
+        # previous trip details.
         chosen[group.id] = list(dict.fromkeys([
             *(identity for identity in group.selected_place_ids if identity in saved_ids),
             *saved_ids,

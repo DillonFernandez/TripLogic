@@ -1,3 +1,5 @@
+"""Generates recommendations for every confirmed request group."""
+
 from __future__ import annotations
 
 import asyncio
@@ -26,14 +28,6 @@ async def generate_conversation_recommendations(
     traveller_preferences: dict | None = None,
     fyp_demo: bool = False,
 ) -> list[dict[str, Any]]:
-    """
-    Generate recommendations for every confirmed request group.
-
-    OpenAI is not involved here. The trusted context is converted
-    into validated RecommendationRequest models before provider
-    services are called.
-    """
-
     tasks = build_recommendation_tasks(context)
     if context.use_usual_preferences and traveller_preferences:
         groups = {group.id: group for group in context.request_groups}
@@ -98,7 +92,6 @@ async def generate_conversation_recommendations(
 
 
 def _share_between_groups(tasks, results, sharing: list[int]) -> None:
-    """Show each place in one group only."""
     by_kind: dict[str, list[int]] = {}
     for index in sharing:
         if isinstance(results[index], dict):

@@ -1,3 +1,5 @@
+"""Loads and checks the backend settings from the environment."""
+
 from functools import lru_cache
 from pathlib import Path
 

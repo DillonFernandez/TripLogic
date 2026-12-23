@@ -1,8 +1,5 @@
-"""Overall trip-window arithmetic and the inclusive Sri Lankan planning period.
+"""Checks trip dates and times against the supported planning period."""
 
-This validates active requests, not historical deserialization. Clock-dependent
-rules must not make a saved chat unreadable after midnight or after its trip.
-"""
 from __future__ import annotations
 
 import re
@@ -40,7 +37,6 @@ def sri_lanka_now() -> datetime:
 
 
 def window_problem(data: Mapping[str, Any], *, now: datetime | None = None) -> str | None:
-    """Assess every supplied boundary, including optional hotel-only periods."""
     current = (now or sri_lanka_now()).astimezone(SRI_LANKA_TIMEZONE)
     first, last = current.date(), current.date() + timedelta(days=MAXIMUM_RECOMMENDATION_DAYS)
     start, end = data.get("trip_start_date"), data.get("trip_end_date")
@@ -69,10 +65,8 @@ def resolve_timing_details(
     data: dict[str, Any], *, previous: Mapping[str, Any], message: str, changed_fields: set[str],
     cleared_fields: set[str] | None = None, finding_places: bool = False,
 ) -> list[str]:
-    """Fill only a missing boundary supported by explicit duration and anchors.
-
-    Existing supplied boundaries win. Conflicts require clarification rather
-    than moving a valid end/start to satisfy a newly extracted assumption.
+    """Supplied dates and times always win. Conflicts are raised as a question
+    instead of being moved to fit.
     """
     issues: list[str] = []
     text = message.casefold()
@@ -128,14 +122,13 @@ def resolve_timing_details(
     explicit_end = bool(re.search(r"\b(?:end(?:ing|s)?|finish(?:es|ing)?|until|through)\b|\b\d{1,2}\s+to\s+\d{1,2}\b", text))
     spans_days = "weekend" in text or bool(re.search(r"\b\d{1,2}(?:st|nd|rd|th)?\s*(?:-|–|&|and|n|to|till?)\s*\d{1,2}", text))
     old_start, old_end = previous.get("trip_start_date"), previous.get("trip_end_date")
-    # "Change it to Sunday" moves the whole trip, keeping its length.
     moves_trip = (len(date_fields) == 2 and old_start is not None and old_end is not None
                   and data["trip_end_date"] - data["trip_start_date"] == old_end - old_start)
     one_named_day = data["trip_start_date"] == data["trip_end_date"] and not _OPEN_ENDED.search(text) if len(date_fields) == 2 else False
     if len(date_fields) == 2 and not one_named_day and not moves_trip and not single_day and not explicit_end and not spans_days and not _DAY_TOTAL.search(text) and len(DATE_REFERENCE.findall(text)) < 2:
         data["trip_end_date"] = previous.get("trip_end_date")
-    # A duration is not a clock anchor. In particular, an AM/PM-free "at 8"
-    # must not become 08:00 or 20:00 merely because the model chose one.
+    # A duration is not a clock time, and "at 8" must not become 08:00 or 20:00 just
+    # because the AI chose one.
     if not CLOCK_REFERENCE.search(text):
         for field in {"daily_start_time", "daily_end_time"} & changed:
             if data.get(field) is not None and not _bare_hour_is_clear(field, data, previous, text):
@@ -174,8 +167,8 @@ def resolve_timing_details(
         elif parse_duration_seconds(description) is not None and daily_wording and "daily" not in description.casefold():
             description += " daily"
         data["available_time_description"] = description
-    # Inspect the supplied wording too: a model must not turn "2 or 3 hours"
-    # into the exact description "2 hours".
+    # Check the traveller's own words too, so "2 or 3 hours" does not become exactly "2
+    # hours".
     duration_text = text if "available_time_description" in changed and re.search(r"\b(?:hours?|minutes?|seconds?|days?|nights?)\b", text) else description
     if is_ambiguous_duration(duration_text):
         if "available_time_description" in changed:
@@ -251,7 +244,6 @@ def _named_boundaries(text: str) -> set[str]:
 
 
 def _bare_hour_is_clear(field: str, data: Mapping[str, Any], previous: Mapping[str, Any], text: str) -> bool:
-    """Accept "9-5", or "start at 10" when only one half of the day fits the saved window."""
     value = _clock(data[field])
     start, end = _clock(data.get("daily_start_time")), _clock(data.get("daily_end_time"))
     for first, last in re.findall(r"(?<![\d:./])(\d{1,2})\s*(?:-|–|to|till?|until)\s*(\d{1,2})(?![\d:./])", text):
@@ -268,7 +260,6 @@ def _bare_hour_is_clear(field: str, data: Mapping[str, Any], previous: Mapping[s
 
 
 def timing_question(data: Mapping[str, Any], missing: list[str]) -> str | None:
-    """Prioritize only genuinely missing temporal anchors when timing was supplied."""
     if not any(data.get(field) is not None for field in TIMING_FIELDS):
         return None
     questions = {

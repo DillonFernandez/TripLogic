@@ -1,4 +1,5 @@
-"""Forecast evidence for confirmed trips, scheduled visits and weather questions."""
+"""Adds forecasts to trips and answers weather questions."""
+
 import asyncio
 import re
 from dataclasses import dataclass
@@ -169,7 +170,7 @@ def coverage_notice(coverage: list[dict], *, limit: int) -> str:
         lines.append(item["name"].split(",")[0])
         for day in days:
             if final and day["date"] > final and day["date"] in missing:
-                continue  # The line above already says the forecast stops here.
+                continue
             details = forecast_observation_text(day) or ("no forecast available" if day["date"] in missing else "no detailed forecast")
             if day["date"] in partial:
                 details += " · some hours missing"
@@ -196,7 +197,6 @@ def coverage_notice(coverage: list[dict], *, limit: int) -> str:
 
 
 def _forecast_reach(coverage: list[dict]) -> tuple[str, str | None]:
-    """Say plainly how much of the trip the weather covers, when it is not all of it."""
     available = [max(dates) for item in coverage if (dates := [day["date"] for day in item["days"] if day["availableHours"]])]
     ends = [item["days"][-1]["date"] for item in coverage if item["days"]]
     if not ends:
@@ -226,13 +226,11 @@ def _day_label(value: str) -> str:
 
 
 def _hourly_rain(payload: dict) -> dict[datetime, float]:
-    """Millimetres by the hour the rain falls in. The provider stamps the end of that hour."""
     return {datetime.fromisoformat(row["time"]) - timedelta(hours=1): row["precipitation"]
             for row in payload.get("hourly", []) if _number(row.get("precipitation"))}
 
 
 def spoken_dates(text: str) -> str:
-    """Write 2027-01-01 as 1 January, as a person would."""
     def spoken(match):
         try:
             day = date.fromisoformat(match[0])
@@ -246,7 +244,6 @@ _DAY_PARTS = (("morning", 6, 12), ("afternoon", 12, 18), ("evening", 18, 23))
 
 
 def trip_weather_locations(context: TravelContext) -> list[TravelLocation]:
-    """Places the traveller is already asking about, most specific first."""
     locations = [group.search_location for group in context.request_groups]
     if context.booked_planning_base is not None:
         locations.append(context.booked_planning_base.location)
@@ -256,7 +253,6 @@ def trip_weather_locations(context: TravelContext) -> list[TravelLocation]:
 
 
 async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -> dict:
-    """Collect only provider-returned facts for a question about the weather."""
     now = sri_lanka_now()
     today, last = now.date(), now.date() + timedelta(days=FORECAST_DAYS_AHEAD)
     start, end = query.start_date, query.end_date
@@ -363,7 +359,6 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
 
 
 def weather_fallback_text(evidence: dict) -> str:
-    """State the evidence plainly when generated wording is unavailable."""
     last = _day_label(evidence["forecastAvailableThrough"])
     problem = evidence.get("problem")
     if problem == "locationNeeded":
@@ -397,7 +392,6 @@ def weather_fallback_text(evidence: dict) -> str:
 
 
 async def current_conditions_notice(context: TravelContext) -> str:
-    """Offer today's real outlook when recommendations have no visit date yet."""
     places = trip_weather_locations(context)[:2]
     if context.trip_start_date is not None or not places:
         return ""

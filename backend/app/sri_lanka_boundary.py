@@ -1,4 +1,4 @@
-"""Offline country evidence; a bounding box is never proof of membership."""
+"""Checks that a location is inside Sri Lanka without using the network."""
 
 from __future__ import annotations
 
@@ -33,12 +33,8 @@ def _polygons() -> tuple:
 def is_supported_coordinate(
     latitude: object, longitude: object, *, uncertainty_metres: float = 0,
 ) -> bool:
-    """Require a point in Sri Lanka or within the allowance past its mapped coastline.
-
-    Uses the pinned full-resolution ADM0 polygon (including islands). No reverse
-    geocoder, nearest-city approximation, network request or rectangular fallback.
-    The whole uncertainty circle, such as a GPS accuracy, must stay inside that area.
-    Missing/corrupt boundary data cannot confer verification.
+    """The whole uncertainty circle, such as GPS accuracy, must fit inside the area.
+    Missing boundary data never counts as a match.
     """
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (latitude, longitude)):
         return False

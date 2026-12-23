@@ -1,9 +1,8 @@
+// Shows the shared photo background on the start-up screens.
+
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 
-/// Travel photograph with a forest-tinted overlay, shared by the start-up
-/// screens so that the splash, sign-in, registration and legal pages read as
-/// one continuous story.
 class StartupBackground extends StatelessWidget {
   const StartupBackground({
     super.key,
@@ -16,7 +15,6 @@ class StartupBackground extends StatelessWidget {
 
   final Alignment alignment;
 
-  /// Scales the darkening overlay; 1 suits text placed on the photo.
   final double overlayStrength;
 
   @override

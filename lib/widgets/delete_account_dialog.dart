@@ -1,11 +1,11 @@
+// Confirms the password before deleting the account.
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
-/// Asks for the account password, checks it with Firebase and then deletes the
-/// account. Closes with true once the account is gone.
 class DeleteAccountDialog extends StatefulWidget {
   const DeleteAccountDialog({super.key});
 
@@ -45,7 +45,6 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
 
     ApiService? api;
     try {
-      // Firebase rejects anything but the real password of this account.
       await user.reauthenticateWithCredential(
         EmailAuthProvider.credential(email: email, password: _password.text),
       );

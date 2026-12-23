@@ -1,3 +1,5 @@
+// Describes the trip details collected during a chat.
+
 enum TravelContextStage {
   collecting,
   awaitingConfirmation,
@@ -283,8 +285,6 @@ class TravelRequestGroup {
   final String id;
   final TravelRequestKind kind;
 
-  /// Keeps the traveller's intended request, such as "local seafood"
-  /// or "family-friendly museums".
   final String query;
 
   final List<String> preferences;
@@ -580,14 +580,10 @@ class TravelContext {
   final DateTime? tripStartDate;
   final DateTime? tripEndDate;
 
-  /// Stored as HH:mm:ss when available.
   final String? dailyStartTime;
 
-  /// Stored as HH:mm:ss when available.
   final String? dailyEndTime;
 
-  /// Preserves natural wording such as "two full days" or
-  /// "until Sunday afternoon".
   final String? availableTimeDescription;
 
   final String? travelPartyDescription;
@@ -598,12 +594,8 @@ class TravelContext {
   final bool? useUsualPreferences;
   final bool requiresCompleteItinerary;
 
-  /// Natural transport descriptions are preserved so the backend can map
-  /// them to supported route profiles for each segment.
   final List<String> travelModes;
 
-  /// One group per requested result type or intent, such as temples
-  /// and seafood restaurants.
   final List<TravelRequestGroup> requestGroups;
 
   final List<String> preferences;
@@ -611,16 +603,12 @@ class TravelContext {
   final List<String> avoidances;
   final List<Map<String, dynamic>> customConstraints;
 
-  /// Includes an already-booked hotel or any place the traveller requires.
   final List<FixedTravelPlace> fixedPlaces;
 
-  /// Place identifiers selected through natural-language messages.
   final List<String> selectedPlaceIds;
 
-  /// Backend-provided fields that still need to be collected.
   final List<String> missingFields;
 
-  /// Backend-provided details that need clarification.
   final List<String> uncertainties;
 
   final String? confirmationSummary;

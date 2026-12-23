@@ -1,3 +1,5 @@
+// Describes a set of recommended places and their details.
+
 import 'package:trip_logic/models/travel_context.dart';
 
 class RecommendationGroup {
@@ -102,7 +104,6 @@ class RecommendationResult {
   final List<PlaceRecommendation> moreRecommendations;
   final String? message;
 
-  /// The place that distances are measured from, such as "Weligama".
   final String? searchedPlace;
 
   List<PlaceRecommendation> get allRecommendations {

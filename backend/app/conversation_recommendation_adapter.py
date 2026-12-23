@@ -1,3 +1,5 @@
+"""Converts confirmed trip details into recommendation requests."""
+
 from __future__ import annotations
 
 import re
@@ -40,7 +42,7 @@ from app.trip_constraints import constraint_problem, matching_constraints
 
 SUPPORTED_TRAVEL_MODES = frozenset(get_args(TravelMode))
 
-MAXIMUM_CATEGORY_NAME_LENGTH = 80  # The place index accepts search text up to this length.
+MAXIMUM_CATEGORY_NAME_LENGTH = 80
 
 GENERIC_RESTAURANT_QUERIES = {
     "dining",
@@ -469,8 +471,6 @@ def _provider_search_query(
 def _restaurant_provider_search_query(
     group: TravelRequestGroup,
 ) -> str | None:
-    """Build positive discovery text without turning avoidances into matches."""
-
     avoidances = {food_exclusion_key(value) for value in group.food_avoidances}
 
     def is_avoided(value: str) -> bool:

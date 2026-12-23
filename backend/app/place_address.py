@@ -1,8 +1,5 @@
-"""Describe where a place is, using only what the place data records.
+"""Describes where a place is using only recorded place data."""
 
-Street addresses are shown as recorded. Many map records have neither an address nor a town.
-Those are described by the town that the addresses of the places around them name.
-"""
 import math
 import re
 import sqlite3
@@ -32,12 +29,10 @@ def _connect(path):
 
 
 def _town_key(text):
-    # "Colombo 03" and "Kandy 20000" name Colombo and Kandy.
     return re.sub(r"[\W\d_]+", " ", text.casefold()).strip()
 
 
 def _same_name(where, locality):
-    """Whether the area only repeats the recorded town, as in Katharagama and Kataragama."""
     known, recorded = spelling_key(where.removeprefix("Near ")), spelling_key(locality)
     return bool(known and recorded) and (known in recorded or recorded in known)
 
@@ -51,13 +46,11 @@ def _parts(address):
 
 
 def _is_rounded(lat, lon):
-    """Whole-minute positions stand for a town, not for the place itself."""
     return all(abs(value*60-round(value*60)) < .006 for value in (lat, lon))
 
 
 @lru_cache(maxsize=1)
 def town_names(*indexes):
-    """Towns that people write in addresses, with their usual spelling and middle point."""
     localities, written, spellings, points = Counter(), Counter(), defaultdict(Counter), defaultdict(list)
     for path in indexes:
         with _connect(path) as db:
@@ -84,7 +77,6 @@ def _named_towns(address, locality, towns):
 
 
 def _neighbours(lat, lon, indexes, towns, ignore):
-    """The nearest places whose own address or town is known, as (metres, towns)."""
     found = []
     for reach in (300, 1000, 3000):
         dy = reach/110000
@@ -105,7 +97,6 @@ def _neighbours(lat, lon, indexes, towns, ignore):
 
 @lru_cache(maxsize=20_000)
 def area(lat, lon, indexes, ignore=None):
-    """"Weligama" when the places around agree on it, otherwise how far the nearest town is."""
     towns = town_names(*indexes)
     around = _neighbours(lat, lon, indexes, towns, ignore)
     if len(around) >= 5:
@@ -124,7 +115,6 @@ def area(lat, lon, indexes, ignore=None):
 
 
 def display_address(address, locality, lat, lon, indexes, uid=None):
-    """The recorded address, completed with the area where the record names no known town."""
     address = "" if _is_garbled(address or "") else address or ""
     locality = "" if _is_garbled(locality or "") else (locality or "").strip(" .,-")
     if locality.islower():

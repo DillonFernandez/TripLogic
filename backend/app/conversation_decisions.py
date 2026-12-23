@@ -1,4 +1,5 @@
-"""Validate conversational decisions before any context mutation or dispatch."""
+"""Checks what the traveller decided before any trip detail changes."""
+
 from __future__ import annotations
 
 import re
@@ -44,7 +45,6 @@ def requests_wheelchair_mode(text: str) -> bool:
 
 
 def unresolved_mode_request(text: str, interpretation: ConversationInterpretation) -> str | None:
-    """Keep unsupported intent even if the model proposed a supported substitute."""
     normalized = text.casefold()
     # Capability questions do not change an already supplied mode.
     if is_mode_advice(text):
@@ -67,12 +67,11 @@ def unresolved_mode_request(text: str, interpretation: ConversationInterpretatio
     if len(text.split()) <= 2 and not unsupported and not modes and interpretation.unresolved_travel_mode and (
         interpretation.unresolved_travel_mode.casefold() not in normalized
     ):
-        return None  # "Whatever" does not repeat the earlier unsupported request.
+        return None
     return interpretation.unresolved_travel_mode
 
 
 def trip_decision(text: str, interpretation: ConversationInterpretation) -> str | None:
-    """A vague yes/no cannot answer a two-choice question or erase context."""
     normalized = " ".join(re.sub(r"[^a-z0-9 ]", " ", text.casefold()).split())
     new = bool(re.search(r"\b(?:new|another|different|fresh|separate) (?:one|trip|journey|itinerary|plan)\b|\bstart (?:over|afresh)\b", normalized))
     modify = bool(re.search(r"\b(?:modify|adjust|edit|change|tweak|keep|continue|current|existing|same)\b", normalized))
@@ -85,8 +84,8 @@ def trip_decision(text: str, interpretation: ConversationInterpretation) -> str 
         return "new"
     if modify and not new:
         return "modify"
-    # Natural replies with concrete corrections are sufficient, including short
-    # answers such as "make the start 9am", but not an ungrounded model reset.
+    # Short corrections such as "make the start 9am" are enough, but the AI may not
+    # reset the trip on its own.
     if not new and normalized not in {"yes", "no", "maybe", "okay", "ok", "sure", "not sure"} and interpretation.context_patch.model_dump(exclude_none=True):
         return "modify"
     return None
@@ -105,7 +104,6 @@ def validate_requested_action(
     saved_page_request: bool = False,
     saved_selection_request: bool = False,
 ) -> ActionValidation:
-    """Require verified handlers and direct traveller authorization where applicable."""
     action, patch = interpretation.action, interpretation.context_patch
     if saved_page_request and action is Action.SHOW_MORE and not patch.model_dump(exclude_none=True):
         return ActionValidation()

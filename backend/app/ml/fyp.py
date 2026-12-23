@@ -1,4 +1,5 @@
-"""Controlled forecast demonstration. The research artifact has no public release."""
+"""Runs the controlled category forecast for approved demonstration accounts."""
+
 import hashlib
 import json
 import logging
@@ -16,7 +17,6 @@ SUPPORTED = ("museums", "beaches", "parks")
 
 
 def authorized(claims):
-    """Only verified Firebase claims from the authenticated conversation route."""
     until = claims.get("tripLogicFypUntil")
     now = time.time()
     return (type(until) is int and now < until <= now + 8 * 3600
@@ -26,7 +26,6 @@ def authorized(claims):
 
 
 def predict(facet):
-    """One-hot logistic regression, including all five original softmax outcomes."""
     if facet not in SUPPORTED:
         raise ValueError("Unsupported category")
     with MODEL.open(encoding="ascii") as source:
@@ -46,7 +45,6 @@ def predict(facet):
 
 
 def apply_forecast(cards, request, tier):
-    """Reorder only otherwise equivalent, neutral open places. Never alter scores."""
     preferences = request.usual_preferences
     likes = [key for key in SUPPORTED if preferences.get(key) == "like"]
     if (len(likes) != 1 or request.custom_constraints or request.accessibility_needs

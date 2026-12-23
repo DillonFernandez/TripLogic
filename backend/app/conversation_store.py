@@ -1,3 +1,5 @@
+"""Reads and saves chats, messages and replies in Firestore."""
+
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -53,7 +55,6 @@ class ConversationState:
 
 
 def _read_together(transaction: Any, *references: Any) -> list[Any]:
-    """Read several documents in one trip, in the order they were asked for."""
     found = {snapshot.reference.path: snapshot for snapshot in transaction.get_all(list(references))}
     return [found[reference.path] for reference in references]
 
@@ -119,13 +120,6 @@ def get_processed_response(
     uid: str,
     request: ConversationTurnRequest,
 ) -> ConversationTurnResponse | None:
-    """
-    Return the stored response when the same requestId was already completed.
-
-    This check allows a Flutter retry to succeed even though the chat context
-    revision has already advanced after the original request.
-    """
-
     chat_reference = (
         firestore_db.collection("users")
         .document(uid)
@@ -174,13 +168,6 @@ def load_conversation_state(
     uid: str,
     request: ConversationTurnRequest,
 ) -> ConversationState:
-    """
-    Load and validate the authenticated traveller's chat state.
-
-    The request is rejected when the chat does not exist, belongs to another
-    user, contains invalid stored context, or has moved to a newer revision.
-    """
-
     chat_reference = (
         firestore_db.collection("users")
         .document(uid)
@@ -338,15 +325,6 @@ def validate_traveller_message(
     state: ConversationState,
     request: ConversationTurnRequest,
 ) -> dict[str, Any]:
-    """
-    Confirm that the referenced traveller message exists in Firestore.
-
-    New messages must match the client-written text and turn identifier.
-    Edit requests intentionally contain replacement text and a fresh turn
-    identifier, so only the existing document and stable sequence are checked
-    at this stage.
-    """
-
     message_reference = state.chat_reference.collection("messages").document(
         request.traveller_message_id
     )
@@ -456,7 +434,7 @@ def _write_failed_turn(transaction, chat, chat_data, traveller, loading, request
 
 
 def _recommendation_pages_reference(state: ConversationState) -> Any:
-    # This top-level collection is outside the client-accessible users tree.
+    # This collection sits outside the data that the app can read directly.
     return _pages_reference(state.uid, state.chat_id)
 
 
@@ -487,8 +465,8 @@ def _retire_chat(transaction: Any, chat: Any, uid: str) -> bool:
         _validate_chat_owner(chat_data=data, uid=uid)
         if data.get("pendingEdit"):
             raise HTTPException(status_code=409, detail="Finish saving the edit before deleting this chat.")
-        # Keep an empty marker to prevent reuse of an ID with in-flight turns.
-        # Omitting updatedAt also removes the chat from the saved-chat query.
+        # An empty marker stops the chat ID being reused while a message is still
+        # running. Without updatedAt it also leaves the saved chat list.
         transaction.set(chat, {"uid": uid, "deletedAt": firestore.SERVER_TIMESTAMP})
     return True
 
@@ -527,15 +505,6 @@ def persist_conversation_response(
     recommendation_pages: tuple[dict | None, dict] | None = None,
     learning_events: list | None = None,
 ) -> ConversationTurnResponse:
-    """
-    Atomically persist one trusted backend response.
-
-    The transaction rechecks the chat revision and traveller message before
-    updating the travel context, creating assistant messages, and recording an
-    idempotency document for the request. A repeated requestId returns the
-    response stored by the original successful transaction.
-    """
-
     _validate_response_matches_request(
         request=request,
         response=response,
@@ -715,9 +684,6 @@ def _persist_response_transaction(
     if managed_turn:
         transaction.delete(loading_reference)
 
-    # The client creates the traveller message as pending.
-    # Once the backend has successfully processed the turn,
-    # persist the delivered state as part of the same transaction.
     transaction.update(
         message_reference,
         {
@@ -799,7 +765,6 @@ def _persist_response_transaction(
 
 
 def save_generated_title(chat, title: str) -> bool:
-    """Name the chat unless it was renamed, already named or deleted meanwhile."""
     # A transaction would lock the chat and hold up the reply being saved to it.
     for attempt in range(TITLE_SAVE_ATTEMPTS):
         sleep(attempt * 0.25)
@@ -812,7 +777,7 @@ def save_generated_title(chat, title: str) -> bool:
                         option=firestore_db.write_option(last_update_time=snapshot.update_time))
             return True
         except (Aborted, FailedPrecondition, NotFound):
-            continue  # The chat changed after it was read.
+            continue
     raise TimeoutError("The chat kept changing while its title was being saved.")
 
 
@@ -1015,9 +980,8 @@ def _read_travel_context(
     try:
         context = TravelContext.model_validate(raw_context)
     except ValidationError as error:
-        # Before IB02, undated discovery could be confirmed even with a partial
-        # time window. Keep that saved chat readable and collect its missing
-        # anchors on the next turn; never migrate or mutate the stored record.
+        # Older chats could be confirmed with only part of a time window. Keep them
+        # readable and ask for the rest later.
         legacy_discovery = (
             raw_context.get("isConfirmed", raw_context.get("is_confirmed", False))
             and not raw_context.get("requiresCompleteItinerary", raw_context.get("requires_complete_itinerary", False))

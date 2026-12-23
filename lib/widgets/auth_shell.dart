@@ -1,3 +1,5 @@
+// Provides the shared layout and controls for the sign-in screens.
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -6,8 +8,6 @@ import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/startup_background.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
-/// System bar style for the start-up screens, whose heroes sit under a light
-/// status bar on top of photography.
 SystemUiOverlayStyle startupOverlayStyle(ColorScheme colors) =>
     SystemUiOverlayStyle(
       statusBarColor: AppColors.transparent,
@@ -22,7 +22,6 @@ SystemUiOverlayStyle startupOverlayStyle(ColorScheme colors) =>
       systemNavigationBarContrastEnforced: false,
     );
 
-/// Photo hero with a back button, a brand badge and a two-tone headline.
 class AuthHero extends StatelessWidget {
   const AuthHero({
     super.key,
@@ -131,7 +130,6 @@ class AuthHero extends StatelessWidget {
   }
 }
 
-/// Rounded sheet that rises over the hero and holds the form.
 class AuthSheet extends StatelessWidget {
   const AuthSheet({
     super.key,
@@ -188,7 +186,6 @@ class AuthSheet extends StatelessWidget {
   }
 }
 
-/// Title and supporting line at the top of a start-up sheet.
 class AuthSheetHeading extends StatelessWidget {
   const AuthSheetHeading({
     super.key,
@@ -218,7 +215,6 @@ class AuthSheetHeading extends StatelessWidget {
   }
 }
 
-/// Login and Register switch shown at the top of both forms.
 class AuthModeSwitch extends StatelessWidget {
   const AuthModeSwitch({
     super.key,
@@ -233,7 +229,6 @@ class AuthModeSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     return TripSegmentedControl<bool>(
       selected: loginSelected,
-      // In the dark theme the track matches the text fields.
       trackColor: Theme.of(context).brightness == Brightness.dark
           ? AppTheme.fieldFill(Theme.of(context).colorScheme)
           : null,
@@ -248,7 +243,6 @@ class AuthModeSwitch extends StatelessWidget {
   }
 }
 
-/// Input decoration for the start-up forms: a filled pill with an icon.
 InputDecoration authInputDecoration(
   BuildContext context, {
   required String hintText,
@@ -267,7 +261,6 @@ InputDecoration authInputDecoration(
   );
 }
 
-/// Full-width primary action with a trailing arrow disc.
 class AuthPrimaryButton extends StatelessWidget {
   const AuthPrimaryButton({
     super.key,
@@ -332,7 +325,6 @@ class AuthPrimaryButton extends StatelessWidget {
   }
 }
 
-/// Divider with a centred caption, used above the social sign-in options.
 class AuthDividerLabel extends StatelessWidget {
   const AuthDividerLabel({super.key, required this.label});
 
@@ -364,7 +356,6 @@ class AuthDividerLabel extends StatelessWidget {
   }
 }
 
-/// Google and Facebook options shown under the form.
 class AuthSocialOptions extends StatelessWidget {
   const AuthSocialOptions({super.key});
 

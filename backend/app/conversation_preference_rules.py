@@ -1,3 +1,5 @@
+"""Turns stated interests into the place types the app supports."""
+
 from __future__ import annotations
 
 import re
@@ -176,20 +178,17 @@ _MOOD_ONLY = re.compile(
 
 
 def activity_interests(group: TravelRequestGroup) -> list[str]:
-    """Keep explicit interests distinct from open-ended sightseeing requests."""
     values = provider_preferences(group)
     if not values:
         values = [group.query]
     return [
         value for value in values
         if _normalize_reply_text(strip_generic_attraction_signals(value)) not in _GENERIC_ACTIVITIES
-        # A mood describes the outing. It is not a type of place to search for.
         and (activity_presets((value,)) or not _MOOD_ONLY.fullmatch(_normalize_reply_text(value)))
     ]
 
 
 def activity_presets(values: tuple[str, ...]) -> tuple[str, ...]:
-    # Traveller wording can name an existing intent without using its provider alias.
     return resolve_attraction_intent_presets(tuple(
         re.sub(r"\bhistory\b", "historic places", value, flags=re.I)
         for value in values
@@ -216,11 +215,10 @@ def _activity_clarification(interest: str) -> str:
 def activity_clarification_patch(
     context: TravelContext, message: str, recent_messages: tuple[str, ...]
 ) -> dict | None:
-    """Apply an exact supported reply to the group named by the last prompt."""
     if not recent_messages or context.awaiting_trip_decision or context.is_confirmed:
         return None
-    # The app persists a traveller message before calling the backend. A
-    # repeated reply can therefore follow an identical, undelivered attempt.
+    # The app saves a message before sending it, so a repeated reply can follow an
+    # identical one that never arrived.
     previous_prompt = next(
         (entry for entry in reversed(recent_messages)
          if entry.strip().casefold() != f"Traveller: {message.strip()}".casefold()),

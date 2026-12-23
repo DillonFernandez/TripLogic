@@ -1,4 +1,4 @@
-"""Keep commercial and crowd requests outside the travel-planning state."""
+"""Keeps booking, price and crowd requests out of the trip details."""
 
 import re
 
@@ -60,7 +60,6 @@ def _contains_excluded(text: str) -> bool:
 
 
 def supported_planning_text(text: str) -> tuple[str, bool]:
-    """Keep supported clauses and ordinary text unchanged when no exclusion applies."""
     # Keep the original separator between adjacent retained clauses. In
     # particular, a venue name followed by its locality is still one input.
     if not _contains_excluded(text):

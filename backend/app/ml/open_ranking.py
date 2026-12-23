@@ -1,4 +1,4 @@
-"""Evaluate the frozen contrast only in an explicitly isolated Firebase project."""
+"""Tests the research ranking only inside an isolated Firebase project."""
 
 import os
 import re
@@ -24,7 +24,6 @@ def _isolated():
 
 
 def rank_open_peers(cards, request, tier):
-    """Keep unsupported slots, constraints, preference precedence and scores fixed."""
     if request.recommendation_type != "attraction" or not request.usual_preferences:
         return
     if getattr(request, "fyp_demo", False):

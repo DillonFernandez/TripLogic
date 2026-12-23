@@ -1,3 +1,5 @@
+// Limits each traveller to their own data in Firestore.
+
 rules_version = '2';
 
 service cloud.firestore {
@@ -72,8 +74,8 @@ service cloud.firestore {
       allow read, create, update: if ownsUserData(uid);
       allow delete: if false;
 
-      // The authenticated API owns this independent account document, including
-      // event identities. Returning the public view never exposes those IDs.
+      // Only the backend uses this document, because it holds internal event
+      // IDs.
       match /travelPreferences/{document} {
         allow read, write: if false;
       }

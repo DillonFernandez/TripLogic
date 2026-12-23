@@ -1,4 +1,4 @@
-"""Permanent deletion of the signed-in traveller's account and data."""
+"""Permanently deletes the signed-in traveller's account and data."""
 
 import logging
 import time
@@ -29,7 +29,6 @@ def delete_account(user: Owner):
         # Saved recommendation pages live outside the user's own documents.
         for chat in account.collection("chats").list_documents():
             _pages_reference(uid, chat.id).delete()
-        # Removes the profile, chats, messages and travel preferences.
         firestore_db.recursive_delete(account)
         # Last, so that a failure above can be retried by signing in again.
         auth.delete_user(uid, app=firebase_app)

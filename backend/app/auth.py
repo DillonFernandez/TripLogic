@@ -1,3 +1,5 @@
+"""Verifies the Firebase sign-in token sent with each request."""
+
 import logging
 from typing import Annotated, Any
 
@@ -20,8 +22,6 @@ async def get_current_user(
         Depends(bearer_security),
     ],
 ) -> dict[str, Any]:
-    """Verify a Firebase ID token and return its decoded claims."""
-
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

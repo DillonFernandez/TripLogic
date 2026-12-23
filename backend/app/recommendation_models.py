@@ -1,3 +1,5 @@
+"""Defines the recommendation request and result data."""
+
 import re
 from datetime import date, datetime, time, timedelta
 from typing import Literal
@@ -501,8 +503,6 @@ class RecommendationRequest(BaseModel):
     def provider_filters(
         self,
     ) -> tuple[PlaceFilter, ...]:
-        """Return backend-owned filters excluded from request serialization."""
-
         return self._provider_filters
 
     def attach_provider_filters(
@@ -510,29 +510,23 @@ class RecommendationRequest(BaseModel):
         provider_filters: list[PlaceFilter]
         | tuple[PlaceFilter, ...],
     ) -> None:
-        """Attach trusted backend filters after public request validation."""
-
         self._provider_filters = tuple(provider_filters)
 
     @property
     def route_origin(
         self,
     ) -> RecommendationLocation | None:
-        """Return the trusted route origin, separate from place discovery."""
-
         if self._route_origin_attached:
             return self._route_origin
 
-        # Preserve the legacy direct RecommendationRequest contract. The
-        # conversation adapter always attaches an explicit origin or None.
+        # Direct requests keep their earlier behaviour. The chat always supplies a
+        # starting point or None.
         return self.location
 
     def attach_route_origin(
         self,
         route_origin: RecommendationLocation | None,
     ) -> None:
-        """Attach a backend-owned route origin after public validation."""
-
         self._route_origin = route_origin
         self._route_origin_attached = True
 
@@ -553,8 +547,6 @@ class RecommendationRequest(BaseModel):
         food_avoidances: list[str] | tuple[str, ...] = (),
         meal_intents: list[str] | tuple[str, ...] = (),
     ) -> None:
-        """Attach structured traveller semantics outside the public payload."""
-
         self._restaurant_cuisine_preferences = tuple(cuisine_preferences)
         self._restaurant_dietary_requirements = tuple(dietary_requirements)
         self._restaurant_food_avoidances = tuple(food_avoidances)

@@ -1,4 +1,4 @@
-"""Translate verified accommodation selections into overnight planning anchors."""
+"""Turns chosen hotels into overnight points for multi-day plans."""
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta

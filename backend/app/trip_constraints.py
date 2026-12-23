@@ -1,4 +1,4 @@
-"""Traveller-supplied constraints and their backend evidence requirements."""
+"""Handles special trip requirements and the evidence each one needs."""
 
 from dataclasses import dataclass
 import math
@@ -116,7 +116,6 @@ def _clauses(message: str) -> list[str]:
 
 
 def literal_constraint_turn(message: str) -> list[str]:
-    """Recognize only standalone constraint edits without interpreting unrelated facts."""
     clauses = _clauses(message)
     if not clauses or "?" in message or len(clauses) > 10:
         return []

@@ -1,3 +1,5 @@
+// Lets the traveller edit a message they sent.
+
 import 'package:flutter/material.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';

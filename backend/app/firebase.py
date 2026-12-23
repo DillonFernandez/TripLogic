@@ -1,3 +1,5 @@
+"""Connects the backend to Firebase once."""
+
 import firebase_admin
 from firebase_admin import credentials, firestore
 
@@ -5,8 +7,6 @@ from app.config import get_settings
 
 
 def initialize_firebase() -> firebase_admin.App:
-    """Initialize Firebase Admin once and return the active app."""
-
     try:
         return firebase_admin.get_app()
     except ValueError:

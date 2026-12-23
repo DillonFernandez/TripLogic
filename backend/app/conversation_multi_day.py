@@ -1,4 +1,4 @@
-"""Build one confirmed itinerary across Sri Lankan calendar dates."""
+"""Builds one confirmed itinerary across several days."""
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta

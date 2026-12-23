@@ -1,3 +1,5 @@
+"""Builds a timed single-day itinerary from verified places and routes."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

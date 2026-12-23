@@ -1,3 +1,5 @@
+// Remembers the chosen avatar colour for each account.
+
 import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';

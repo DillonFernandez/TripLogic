@@ -1,3 +1,5 @@
+"""Gets travel times and distances from OpenRouteService."""
+
 import logging
 from typing import Any
 
@@ -162,13 +164,6 @@ async def get_route_matrix(
     locations: list[tuple[float, float]],
     travel_mode: str,
 ) -> dict[str, Any]:
-    """
-    Calculate durations and distances between every supplied location.
-
-    Each location tuple must contain:
-    (latitude, longitude)
-    """
-
     if len(locations) < 2:
         raise HTTPException(
             status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),

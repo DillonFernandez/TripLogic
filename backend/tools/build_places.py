@@ -1,4 +1,5 @@
-"""Build versioned Sri Lanka indexes. Requires pyarrow, osmium and shapely only at import time."""
+"""Builds the offline place indexes for Sri Lanka."""
+
 import collections
 import json
 import hashlib

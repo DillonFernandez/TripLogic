@@ -1,3 +1,5 @@
+// Lets the app open Google Maps and check the phone's location setting.
+
 package com.example.trip_logic
 
 import android.content.Context

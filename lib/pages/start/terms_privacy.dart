@@ -1,3 +1,5 @@
+// Shows the terms and the privacy policy.
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:trip_logic/theme/app_colors.dart';
@@ -280,7 +282,6 @@ class _DocumentPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return TripSegmentedControl<_LegalDocument>(
       selected: selectedDocument,
-      // In the dark theme the track matches the text fields.
       trackColor: Theme.of(context).brightness == Brightness.dark
           ? AppTheme.fieldFill(Theme.of(context).colorScheme)
           : null,
@@ -481,8 +482,8 @@ class _SectionContent extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var index = 0; index < section.paragraphs.length; index++) ...[
-          // SelectableText owns a Scrollable, so it needs a nested storage
-          // identity separate from the ExpansionTile's boolean state.
+          // Selectable text scrolls, so it needs a saved position separate from
+          // the open or closed section.
           SelectableText(
             section.paragraphs[index],
             key: PageStorageKey<String>(

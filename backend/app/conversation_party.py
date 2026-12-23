@@ -1,4 +1,5 @@
-"""Keep supplied travelling relationships and ages without headcounts."""
+"""Keeps who is travelling and their ages without storing headcounts."""
+
 from __future__ import annotations
 
 import re
@@ -37,7 +38,6 @@ PARTY_ISSUES = ("The supplied ages ", "Which traveller's age ")
 
 
 def composition_without_quantities(description: str) -> str | None:
-    """Drop count wording from a composed fact while preserving ages and roles."""
     cleaned = _QUANTIFIED_PARTY.sub("", _GROUP_SIZE.sub("group", description)).strip(" ,;")
     if not cleaned or _GENERIC_PARTY.fullmatch(cleaned):
         return None

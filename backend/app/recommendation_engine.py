@@ -1,3 +1,5 @@
+"""Finds, checks and ranks recommended places."""
+
 import asyncio
 import math
 import re
@@ -33,8 +35,8 @@ from app.traveller_preferences import FACETS, card_facets
 DEFAULT_RECOMMENDATION_RESULTS = 6
 TOP_RECOMMENDATION_RESULTS = 3
 
-# One matrix location is the traveller's origin. The remaining locations are
-# the largest candidate pool the unchanged ORS request can enrich safely.
+# The route service accepts a limited number of locations, and one of them is the
+# starting point.
 MAXIMUM_ROUTE_MATRIX_CANDIDATES = MAXIMUM_MATRIX_LOCATIONS - 1
 
 SEARCH_RADIUS_BY_TYPE = {
@@ -222,7 +224,6 @@ def _selected_visit_datetime(
             raise ValueError("Visit date is unavailable.")
 
         if request.start_time is None:
-            # No clock time was supplied, so assess the remaining daytime hours.
             now = datetime.now(SRI_LANKA_TIMEZONE).replace(tzinfo=None)
             morning = datetime.combine(request.visit_date, time(9))
             hour = now.replace(minute=0, second=0, microsecond=0)
@@ -700,8 +701,8 @@ def _conversation_party_evidence(
     if not (description or ages or request.travel_partner):
         return 0.0, ""
 
-    # An explicit meeting purpose may make a provider-labelled meeting venue
-    # relevant. A relationship or age alone implies no activities or needs.
+    # A stated meeting can make a meeting venue relevant. A relationship or age alone
+    # says nothing about needs.
     categories = candidate.get("categories")
     meeting_category = None
     if description and re.search(r"\b(?:conference|convention|business meetings?|corporate meetings?)\b", description, re.I):
@@ -1007,8 +1008,6 @@ def _provider_match(
 
 
 def _provider_search_result_limit(provider_search_count: int) -> int:
-    """Allocate the routable candidate capacity fairly across searches."""
-
     if provider_search_count < 1:
         return 1
 
@@ -1044,8 +1043,6 @@ def _provider_search_identity(
     radius: int,
     limit: int,
 ) -> tuple[Any, ...]:
-    """Identify requests that are equivalent at the Open Places boundary."""
-
     return (
         provider_filter.query,
         tuple(sorted(provider_filter.category_ids)),
@@ -1061,8 +1058,6 @@ def _provider_search_identity(
 def _fair_candidate_ids(
     search_place_ids: list[list[str]],
 ) -> list[str]:
-    """Round-robin provider results while preserving each search's rank."""
-
     candidate_ids: list[str] = []
     selected_ids: set[str] = set()
     maximum_search_size = max(
@@ -1386,9 +1381,8 @@ async def _load_route_information(
         if (request.travel_mode == "wheelchair" and len(routable_candidates) > 4
                 and any(item.kind in {"travelTimeLimit", "travelDistanceLimit"} for item in request.custom_constraints)
                 and "limit of visited nodes" in str(error.detail).casefold()):
-            # Discovery needs only the directed legs from the origin and to the
-            # endpoint. A dense wheelchair matrix can exceed the provider's
-            # searches even when the relevant short legs can be computed.
+            # Request only the journeys that are needed, because a full wheelchair
+            # matrix can exceed the provider's limits.
             matrix = await _wheelchair_constraint_legs(route_locations, routable_candidates, final_index)
             partial_matrix = True
     if matrix is None:
@@ -1823,8 +1817,6 @@ async def generate_recommendations(
     include_internal_route_matrix: bool = False,
     explicit_place_name: str | None = None,
 ) -> dict[str, Any]:
-    """Generate ranked and explainable travel recommendations."""
-
     if requested_count is not None and not (
         1 <= requested_count <= MAXIMUM_ROUTE_MATRIX_CANDIDATES
     ):

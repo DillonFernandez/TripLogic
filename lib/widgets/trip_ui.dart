@@ -1,31 +1,23 @@
+// Provides the shared buttons, cards and labels used across the app.
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 
-/// Shared presentation components for the Trip Logic design system.
-///
-/// Every screen builds on these pieces so buttons, cards, tags and headers
-/// keep the same shape, spacing and colour behaviour in both themes.
-
 const String tripAppIconAsset = 'lib/assets/images/startup/app_icon.png';
 
 enum TripCircleStyle {
-  /// Raised card colour, used on the page background.
   surface,
 
-  /// Frosted glass, used on top of photography.
   glass,
 
-  /// Brand green accent fill.
   accent,
 
-  /// Brand green primary fill.
   primary,
 }
 
-/// Circular icon button with a tooltip, used for back, menu and search.
 class TripCircleButton extends StatelessWidget {
   const TripCircleButton({
     super.key,
@@ -45,7 +37,6 @@ class TripCircleButton extends StatelessWidget {
   final double size;
   final double iconSize;
 
-  /// Optional content that replaces the icon, such as an avatar.
   final Widget? child;
 
   @override
@@ -104,8 +95,6 @@ class TripCircleButton extends StatelessWidget {
   }
 }
 
-/// Round brand mark: the Trip Logic icon on a brand green disc with a light
-/// brand-tint ring.
 class TripBrandMark extends StatelessWidget {
   const TripBrandMark({super.key, this.size = 40, this.ring = true});
 
@@ -136,7 +125,6 @@ class TripBrandMark extends StatelessWidget {
   }
 }
 
-/// Frosted pill that sits on top of photography, such as the brand badge.
 class TripGlassPill extends StatelessWidget {
   const TripGlassPill({
     super.key,
@@ -174,7 +162,6 @@ class TripGlassPill extends StatelessWidget {
   }
 }
 
-/// Brand badge shown on photo heroes: logo disc plus a short label.
 class TripBrandBadge extends StatelessWidget {
   const TripBrandBadge({
     super.key,
@@ -186,7 +173,6 @@ class TripBrandBadge extends StatelessWidget {
   final String label;
   final String semanticsLabel;
 
-  /// Optional icon shown instead of the brand logo.
   final IconData? icon;
 
   @override
@@ -224,8 +210,6 @@ class TripBrandBadge extends StatelessWidget {
   }
 }
 
-/// Headline where one phrase is picked out in the brand tint, used on photo
-/// heroes.
 class TripAccentHeadline extends StatelessWidget {
   const TripAccentHeadline({
     super.key,
@@ -265,7 +249,6 @@ class TripAccentHeadline extends StatelessWidget {
   }
 }
 
-/// Rounded square that holds an icon, used in rows, headers and dialogs.
 class TripIconTile extends StatelessWidget {
   const TripIconTile({
     super.key,
@@ -306,7 +289,6 @@ class TripIconTile extends StatelessWidget {
   }
 }
 
-/// Raised content card with an optional tap action.
 class TripCard extends StatelessWidget {
   const TripCard({
     super.key,
@@ -359,7 +341,6 @@ class TripCard extends StatelessWidget {
   }
 }
 
-/// Section heading used above groups of cards.
 class TripSectionTitle extends StatelessWidget {
   const TripSectionTitle({
     super.key,
@@ -401,7 +382,6 @@ class TripSectionTitle extends StatelessWidget {
 
 enum TripTagTone { neutral, accent, primary, success, warning, error }
 
-/// Small rounded label for statuses, counts and categories.
 class TripTag extends StatelessWidget {
   const TripTag({
     super.key,
@@ -483,10 +463,8 @@ class TripSegment<T> {
   final IconData? icon;
 }
 
-/// Pill-shaped segmented switch with a sliding indicator.
-///
-/// [onSelected] receives every tap, including taps on the selected segment, so
-/// callers decide which segments are actionable.
+/// Taps on the selected segment are reported too, so the caller decides what
+/// they do.
 class TripSegmentedControl<T> extends StatelessWidget {
   const TripSegmentedControl({
     super.key,
@@ -502,7 +480,6 @@ class TripSegmentedControl<T> extends StatelessWidget {
   final ValueChanged<T> onSelected;
   final double minHeight;
 
-  /// Background behind the segments. Defaults to the control surface.
   final Color? trackColor;
 
   @override
@@ -631,7 +608,6 @@ class _SegmentButton extends StatelessWidget {
   }
 }
 
-/// Icon tile and title used at the top of dialogs.
 class TripDialogHeader extends StatelessWidget {
   const TripDialogHeader({
     super.key,
@@ -643,7 +619,6 @@ class TripDialogHeader extends StatelessWidget {
   final IconData icon;
   final String title;
 
-  /// Optional colour for destructive or status dialogs.
   final Color? accentColor;
 
   @override
@@ -674,7 +649,6 @@ class TripDialogHeader extends StatelessWidget {
   }
 }
 
-/// Inline status message with an icon, used for chat-list feedback.
 class TripStatusBanner extends StatelessWidget {
   const TripStatusBanner({
     super.key,
@@ -719,7 +693,6 @@ class TripStatusBanner extends StatelessWidget {
   }
 }
 
-/// Floating snack bar coloured by status, shared by every screen.
 SnackBar tripStatusSnackBar(
   BuildContext context, {
   required String message,

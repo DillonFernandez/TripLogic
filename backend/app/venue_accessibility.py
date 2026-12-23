@@ -1,4 +1,4 @@
-"""Assess recorded venue attributes independently of place search and routing."""
+"""Assesses recorded accessibility information for a venue."""
 
 import json
 import math

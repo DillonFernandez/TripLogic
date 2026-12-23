@@ -1,3 +1,5 @@
+// Sends signed-in requests to the Trip Logic backend.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -198,7 +200,7 @@ class ApiService {
     var idToken = await _getFirebaseIdToken(ownerUid: ownerUid);
     var response = await _sendGet(uri: uri, idToken: idToken);
 
-    // Retry once with a newly refreshed Firebase token.
+    // The saved sign-in token may have expired, so retry once with a new one.
     if (response.statusCode == 401) {
       idToken = await _getFirebaseIdToken(
         forceRefresh: true,

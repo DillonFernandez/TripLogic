@@ -1,4 +1,4 @@
-"""Immutable Trip Logic search intents with local semantic identifiers."""
+"""Defines the place types and search wording the app understands."""
 
 from __future__ import annotations
 
@@ -29,8 +29,6 @@ class PlaceCategoryFamily(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class PlaceCategory:
-    """One verified Open Places category and its Trip Logic classification."""
-
     provider_category_id: str
     official_name: str
     family: PlaceCategoryFamily
@@ -51,7 +49,6 @@ RESTAURANT_CATEGORY = PlaceCategory(
 
 
 ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
-    # Museums
     PlaceCategory(
         "museum",
         "Museum",
@@ -73,7 +70,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Science Museum",
         PlaceCategoryFamily.MUSEUMS,
     ),
-    # Art and culture
     PlaceCategory(
         "artgallery",
         "Art Gallery",
@@ -137,7 +133,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Sculpture Garden",
         PlaceCategoryFamily.ART_AND_CULTURE,
     ),
-    # Heritage and landmarks
     PlaceCategory(
         "historicandprotectedsite",
         "Historic and Protected Site",
@@ -181,7 +176,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Fountain",
         PlaceCategoryFamily.HERITAGE,
     ),
-    # Spiritual places
     PlaceCategory(
         "spiritualcenter",
         "Spiritual Center",
@@ -238,7 +232,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Synagogue",
         PlaceCategoryFamily.SPIRITUAL,
     ),
-    # Scenic places. Mountain is classified as a natural feature below.
     PlaceCategory(
         "sceniclookout",
         "Scenic Lookout",
@@ -256,7 +249,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         PlaceCategoryFamily.SCENIC,
         generic_discovery=True,
     ),
-    # Parks and gardens
     PlaceCategory(
         "botanicalgarden",
         "Botanical Garden",
@@ -295,7 +287,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Urban Park",
         PlaceCategoryFamily.PARKS_AND_GARDENS,
     ),
-    # Natural features
     PlaceCategory(
         "mountain",
         "Mountain",
@@ -388,7 +379,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         PlaceCategoryFamily.WILDLIFE,
         generic_discovery=True,
     ),
-    # Trails and outdoor visitor activities
     PlaceCategory(
         "hikingtrail",
         "Hiking Trail",
@@ -420,7 +410,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Campground",
         PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
     ),
-    # Family attractions and activities
     PlaceCategory(
         "amusementpark",
         "Amusement Park",
@@ -458,7 +447,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Mini Golf Course",
         PlaceCategoryFamily.FAMILY,
     ),
-    # Educational visitor attractions
     PlaceCategory(
         "planetarium",
         "Planetarium",
@@ -815,8 +803,6 @@ if set(ATTRACTION_INTENT_ALIASES) != set(INTENT_CATEGORY_PRESETS):
 
 
 def normalize_attraction_intent_text(value: str) -> str:
-    """Normalize semantic text for deterministic whole-token matching."""
-
     normalized = value.casefold().replace("’", "'").replace("“", '"')
     normalized = normalized.replace("”", '"').replace("—", " ").replace("–", " ")
     normalized = normalized.replace("'", "")
@@ -830,8 +816,6 @@ def _contains_normalized_phrase(text: str, phrase: str) -> bool:
 
 
 def resolve_attraction_intent_presets(values: tuple[str, ...]) -> tuple[str, ...]:
-    """Resolve verified preset keys from already-extracted semantic text."""
-
     normalized_values = tuple(
         normalized
         for value in values
@@ -860,8 +844,6 @@ def resolve_attraction_intent_presets(values: tuple[str, ...]) -> tuple[str, ...
 
 
 def strip_generic_attraction_signals(value: str) -> str:
-    """Remove known no-preference wording without substring matching."""
-
     tokens = normalize_attraction_intent_text(value).split()
 
     for alias in sorted(

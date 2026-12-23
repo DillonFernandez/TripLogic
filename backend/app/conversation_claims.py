@@ -1,4 +1,5 @@
-"""Text from the interpreter is a proposal, not a source of travel facts."""
+"""Removes travel facts from AI wording when no trusted source supports them."""
+
 from __future__ import annotations
 
 import re
@@ -46,7 +47,7 @@ def _unsupported(sentence: str, evidence: str, *, strict: bool = False) -> bool:
     if _CAPABILITY.search(sentence) and not re.search(r"\b(?:not|can't|cannot|doesn't|unavailable|isn't|only)\b", sentence, re.I):
         return True
     if not strict and _ESTIMATE.search(sentence):
-        return False  # Labelled general guidance, not a verified figure.
+        return False
     known = _numbers(evidence)
     def supported(value: str) -> bool:
         number = float(value.replace(",", "."))
@@ -58,7 +59,6 @@ def _unsupported(sentence: str, evidence: str, *, strict: bool = False) -> bool:
 
 
 def supported_prose(text: str, evidence: str = "", *, strict: bool = False) -> str:
-    """Drop sentences that state facts no trusted source supplied."""
     lines = []
     for line in text.splitlines():
         sentences = re.split(r"(?<=[.!?])\s+", line.strip())
@@ -67,11 +67,9 @@ def supported_prose(text: str, evidence: str = "", *, strict: bool = False) -> s
 
 
 def safe_model_question(value: str | None) -> str | None:
-    """Keep one natural question that does not smuggle in a factual claim."""
     if not value:
         return None
     normalized = " ".join(value.split())
-    # An optional acknowledgement can be removed without changing the question.
     question = re.sub(r"^(?:okay|sure|got it)[.!]\s+", "", normalized, flags=re.I)
     if (len(question) > 400 or question.count("?") != 1 or not question.endswith("?")
             or _unsupported(question, question) or _PRESUPPOSED.search(question)):
@@ -93,10 +91,8 @@ def safe_model_uncertainties(values: list[str], question: str | None = None) -> 
 
 
 def grounded_reply(message: str, proposed: str | None, intent: str, evidence: str = "") -> str | None:
-    """Keep the model's answer, minus any claim that needs evidence it was not given."""
     if proposed:
         kept = supported_prose(proposed, f"{evidence} {message}")
-        # A short remnant of a longer answer no longer answers the question.
         if kept and (kept == proposed.strip() or len(kept) >= max(40, len(proposed) * 0.4)):
             return kept
     if intent not in _ANSWER_INTENTS:

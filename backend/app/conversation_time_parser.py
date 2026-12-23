@@ -1,3 +1,5 @@
+"""Reads clock times and durations written in everyday language."""
+
 from __future__ import annotations
 
 import re

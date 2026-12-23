@@ -1,4 +1,4 @@
-"""Bind a traveller's explicit acceptance to a saved, verified route warning."""
+"""Records when a traveller accepts a route that runs over their time."""
 
 import re
 from typing import Any

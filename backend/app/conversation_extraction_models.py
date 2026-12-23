@@ -1,3 +1,5 @@
+"""Defines the structured data the AI may extract from a message."""
+
 from __future__ import annotations
 
 from datetime import date
@@ -501,7 +503,7 @@ class ExtractedRecommendationAction(CamelModel):
                 )
 
         if self.action is RecommendationActionKind.SHOW_MORE:
-            pass  # The backend asks which group when several could be meant.
+            pass
 
         if self.action is RecommendationActionKind.REPLACE:
             has_target = bool(

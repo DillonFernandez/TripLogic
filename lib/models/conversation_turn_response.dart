@@ -1,3 +1,5 @@
+// Describes the backend's reply to a chat message.
+
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/travel_context.dart';
 
@@ -105,23 +107,14 @@ class ConversationTurnResponse {
   final String chatId;
   final String turnId;
 
-  /// Identifies the local traveller message that the backend accepted.
-  /// Flutter can use this to change its delivery status from pending
-  /// to delivered.
   final String acceptedTravellerMessageId;
 
-  /// Must increase whenever the backend changes the structured context.
   final int contextRevision;
 
-  /// Describes what the traveller is expected to do next. The wording of
-  /// the actual question remains inside the assistant message.
   final ConversationNextAction nextAction;
 
-  /// The validated and merged context returned by FastAPI.
   final TravelContext context;
 
-  /// One response may include several transcript items, such as a warning
-  /// followed by a question or several recommendation groups.
   final List<ConversationMessage> assistantMessages;
 
   /// The backend may suggest a title after the first completed request.
@@ -130,7 +123,6 @@ class ConversationTurnResponse {
 
   final DateTime createdAt;
 
-  /// Optional trace, diagnostics, provider attribution, or pagination data.
   final Map<String, dynamic> metadata;
 
   void _validate() {

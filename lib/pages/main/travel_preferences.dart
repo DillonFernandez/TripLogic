@@ -1,3 +1,5 @@
+// Lets the traveller review and change saved preferences.
+
 import 'package:flutter/material.dart';
 import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/theme/app_theme.dart';

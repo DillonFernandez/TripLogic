@@ -1,3 +1,5 @@
+"""Handles each chat message from the traveller's request to the saved reply."""
+
 import asyncio
 import json
 import logging
@@ -261,7 +263,6 @@ class PendingLocationVerification:
 
 
 def _known_location(query: str, known: list[TravelLocation]) -> TravelLocation | None:
-    """Reuse the verified place a repeated town name already refers to."""
     name, *qualifiers = [part.strip().casefold() for part in query.split(",") if part.strip()] or [""]
     matches = {
         (place.latitude, place.longitude): place for place in known if place.is_route_ready
@@ -275,7 +276,6 @@ def _known_location(query: str, known: list[TravelLocation]) -> TravelLocation |
 
 
 def _named_town_only(resolution: LocationResolution, traveller_text: str) -> LocationResolution:
-    """Use the town in the traveller's own message to separate venues sharing a name."""
     words = f" {re.sub(r'[^a-z0-9]+', ' ', traveller_text.casefold())} "
     matches = [place for place in resolution.candidate_locations
                if place.locality_name and f" {place.locality_name.casefold()} " in words]
@@ -287,7 +287,6 @@ def _named_town_only(resolution: LocationResolution, traveller_text: str) -> Loc
 async def _verify_context_locations(
     context: TravelContext, known: list[TravelLocation] = [], traveller_text: str = "",
 ) -> tuple[TravelContext, PendingLocationVerification | None]:
-    """Verify every supplied role; retain ambiguous candidates across turns."""
     data = context.model_dump(mode="python")
     cache: dict[tuple, LocationResolution | BaseException] = {}
     pending = None
@@ -376,13 +375,12 @@ def _apply_saved_location_choice(context: TravelContext, text: str) -> TravelCon
         if not location.verification_candidates:
             continue
         choice = choose_location_candidate(location, text)
-        if choice is None and _is_simple_confirmation(text):  # The summary shows the first match for correction.
+        if choice is None and _is_simple_confirmation(text):
             choice = location.verification_candidates[0]
         if choice is None:
             return None
         data = context.model_dump(mode="python")
         for other_path, _, _, other in _context_location_roles(context):
-            # One answer settles every role waiting on the same question.
             if other_path == path or other.verification_candidates == location.verification_candidates:
                 _set_location_path(data, other_path, choice)
         data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
@@ -422,7 +420,7 @@ def _has_unverified_context_location(context: TravelContext) -> bool:
 
 def _is_simple_confirmation(text: str) -> bool:
     if re.fullmatch(r"(?:[\U0001F44D\U0001F44C\u2705\u2714][\U0001F3FB-\U0001F3FF\uFE0F]*\s*)+", text.strip()):
-        return True  # Thumbs up, OK hand or a tick.
+        return True
     normalized = text.casefold().replace("’", "'")
     normalized = normalized.replace("—", " ").replace("–", " ").replace("-", " ")
     normalized = normalized.replace("'", "")
@@ -448,8 +446,6 @@ def _is_simple_confirmation(text: str) -> bool:
 def _confirmation_fact_snapshot(
     context: TravelContext,
 ) -> dict[str, Any]:
-    """Return only traveller facts relevant to confirmation review."""
-
     snapshot = context.model_dump(
         mode="json",
     )
@@ -477,7 +473,6 @@ def _has_current_confirmation_summary(context: TravelContext) -> bool:
 
 
 def _leaves_it_open(text: str) -> bool:
-    """A reply that answers an open question without adding a preference."""
     return _is_simple_confirmation(text) or bool(re.fullmatch(
         r"(?:idk[ ,]+)?(?:idk|dunno|i don'?t (?:know|mind|care)|any(?:thing|time|where)?|whatever|whenever|wherever|either|you (?:choose|decide|pick)|"
         r"u (?:choose|decide|pick)|up to (?:you|u)|not sure|no idea|doesn'?t matter|surprise me|yeah|yep|yup|sure|go on(?: then)?)"
@@ -489,7 +484,6 @@ _ACCEPTED_SUMMARY_TEXT = "Your trip details are confirmed. Your recommendations 
 
 
 def _is_natural_summary_acceptance(text: str) -> bool:
-    """A short unqualified reply the interpreter already read as acceptance."""
     normalized = " ".join(re.sub(r"[^\w\s]", " ", text.casefold().replace("'", "").replace("’", "")).split())
     return bool(normalized) and "?" not in text and len(normalized.split()) <= 12 and not re.search(
         r"\b(?:no|nah|nope|not|never|dont|doesnt|isnt|wrong|reject|cancel|wait|hold|maybe|perhaps|unsure|uncertain|"
@@ -540,8 +534,8 @@ def _is_explicit_summary_acceptance(text: str) -> bool:
 def _has_recorded_summary_acceptance(
     context: TravelContext, recent_messages: tuple[str, ...],
 ) -> bool:
-    # The former bypass could persist is_confirmed=True without a user reply.
-    # Reuse it only with a recorded review/acceptance pair; otherwise re-review.
+    # An older version could save a confirmation without a reply, so it only counts with
+    # a recorded review and acceptance.
     shown = False
     for message in recent_messages:
         if message.startswith("Assistant: ") and context.confirmation_summary and (
@@ -550,7 +544,7 @@ def _has_recorded_summary_acceptance(
         ):
             shown = True
         elif shown and message.startswith(f"Assistant: {_ACCEPTED_SUMMARY_TEXT}"):
-            return True  # The backend only writes this after a validated acceptance.
+            return True
         elif shown and message.startswith("Traveller: "):
             if _is_explicit_summary_acceptance(message.removeprefix("Traveller: ")):
                 return True
@@ -567,7 +561,6 @@ def _apply_conversation_punctuation_style(
         time_colon_token,
         text,
     )
-    # Lists keep their markers and compound words or URLs keep their characters.
     styled = re.sub(r"(?m)^\s*[-*]\s+", "• ", styled)
     styled = styled.replace("**", "")
     styled = re.sub(r"(?<=\w)-(?=\w)", "\ue001", styled)
@@ -674,8 +667,8 @@ async def conversation_turn_endpoint(
         origin = traceback.extract_tb(error.__traceback__)[-1]
         logger.warning("TRIP_LOGIC_TURN_FAILED type=%s at=%s:%s", type(error).__name__,
                        origin.name, origin.lineno)
-        # Unverified requests cannot write transcript outcomes. The store
-        # validates the owner, request identity and existing reserved slot.
+        # A request that failed its checks must not change the chat. The store confirms
+        # the owner and the reserved message.
         try:
             await run_in_threadpool(
                 persist_conversation_failure,
@@ -684,7 +677,7 @@ async def conversation_turn_endpoint(
                 status_code=error.status_code if isinstance(error, HTTPException) else 500,
             )
         except Exception:
-            # A failed failure write must not replace the original response.
+            # Failing to save the error must not replace the original response.
             pass
         raise
 
@@ -719,15 +712,6 @@ async def _process_conversation_turn(
     *,
     edit: HistoricalEdit | None = None,
 ) -> ConversationTurnResponse:
-    """
-    Interpret, validate, update, and persist one conversation turn.
-
-    OpenAI interprets natural language into a restricted schema.
-    Deterministic backend logic applies the context patch, calculates
-    missing fields, chooses the next question, and persists the trusted
-    result.
-    """
-
     request_started_at = perf_counter()
 
     load_state_seconds = 0.0
@@ -808,7 +792,7 @@ async def _process_conversation_turn(
         page_target = None  # "Next month?" is about dates, not another page of cards.
     alternatives = alternative_request(planning_text, state.recent_messages) if evidence_notice is None else None
     if alternatives is not None:
-        page_target = ""  # Read the same confirmed, versioned result pool as pagination.
+        page_target = ""
     selection_text = selection_command(planning_text) if page_target is None and evidence_notice is None else None
     extend_time = _EXTEND_ROUTE_TIME.fullmatch(planning_text.strip()) if page_target is None and evidence_notice is None else None
     route_time_context, route_time_reply = None, None
@@ -842,8 +826,8 @@ async def _process_conversation_turn(
     interpret_started_at = perf_counter()
     saved_results = None
     if selection_text is not None and edit is None:
-        # Use the literal shortcut only when it names a displayed card. Otherwise
-        # "swap to Galle" or "pick the closest one" needs to be interpreted.
+        # Use the shortcut only when it names a card on screen. Wording such as "pick
+        # the closest one" needs the AI.
         if state.context.is_confirmed and _has_current_confirmation_summary(state.context):
             saved_results = await run_in_threadpool(load_recommendation_pages, state)
         try:
@@ -865,8 +849,8 @@ async def _process_conversation_turn(
         )
 
     try:
-        # Edits always re-enter the configured interpreter. Deterministic
-        # confirmation and action checks still govern the actual dispatch.
+        # Edits always go back through the AI, and the normal confirmation checks still
+        # apply.
         edited_interpretation = (
             await interpret_message()
             if edit is not None and planning_text else None
@@ -926,7 +910,6 @@ async def _process_conversation_turn(
         ):
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CORRECT_INFORMATION)
         elif unresolved_location_reply:
-            # Acceptance/rejection of a question cannot identify a candidate.
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
         elif _is_simple_confirmation(request.text) and window_problem(state.context.model_dump(mode="python")) is not None:
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
@@ -935,8 +918,7 @@ async def _process_conversation_turn(
                 action=ConversationInterpretationAction.CONFIRM_SUMMARY,
             )
         elif confirmation_review_fast_path:
-            # Q5 requires the complete summary to be shown before a clean
-            # acceptance can dispatch any external recommendation work.
+            # The full summary must be shown before an acceptance can start any search.
             interpretation = ConversationInterpretation(
                 action=(
                     ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST
@@ -1004,7 +986,6 @@ async def _process_conversation_turn(
         if group_patch and group_patch.operation in {PatchOperation.ADD, PatchOperation.REPLACE}:
             groups = [group for group in group_patch.groups if group.kind.value != "hotel"]
             if len(groups) != len(group_patch.groups):
-                # Positional replacements require aligned groups and targets.
                 if group_patch.operation is PatchOperation.REPLACE and group_patch.targets:
                     group_patch = None
                 else:
@@ -1040,16 +1021,14 @@ async def _process_conversation_turn(
             and interpretation.context_patch.request_groups is not None
             and booked_base.name.casefold() in supplied
             and trip_decision(planning_text, interpretation) != "new"):
-        # The traveller is adding the first places around the same verified stay.
         interpretation = interpretation.model_copy(update={"action": ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST})
 
     if (
         interpretation.action is ConversationInterpretationAction.CONFIRM_SUMMARY
         and interpretation.context_patch.model_dump(exclude_none=True)
     ):
-        # A supplied detail is a correction/review, even when its extracted
-        # value equals the stored value. Only acceptance of the whole summary
-        # may dispatch recommendations; never infer it from a targeted update.
+        # A supplied detail means the summary needs review, even when it matches the
+        # saved value. Only accepting the whole summary may start a search.
         interpretation = interpretation.model_copy(update={
             "action": ConversationInterpretationAction.CORRECT_INFORMATION,
         })
@@ -1066,8 +1045,8 @@ async def _process_conversation_turn(
     if (selection_text is None and page_target is None and evidence_notice is None
             and not interpretation.requires_clarification
             and not interpretation.context_patch.model_dump(exclude_none=True)):
-        # The interpreter resolved a natural reference to the displayed cards.
-        # The saved-result handlers below still verify every identity.
+        # The AI worked out which card was meant. The handlers below still check every
+        # place.
         card_actions = interpretation.recommendation_actions
         kinds = {item.action.value for item in card_actions} or {interpretation.action.value}
         if kinds <= {"showMore", "rejectResults", "reject"}:
@@ -1077,7 +1056,6 @@ async def _process_conversation_turn(
             if kinds != {"showMore"}:
                 rejected_group = page_target
         elif card_actions and saved_results is not None:
-            # Literal wording is tried first, then the interpreter's reading of it.
             resolved_selection = structured_command(card_actions)
             selection_text = selection_command(planning_text, explicit_action=True) or resolved_selection
         if page_target is not None or selection_text is not None:
@@ -1114,8 +1092,8 @@ async def _process_conversation_turn(
                                   else "I'll keep the current trip details. What would you like to change?")
 
     if action_validation.explanation is not None:
-        # Fail atomically: unsupported actions cannot smuggle context mutations
-        # or provider work through an otherwise valid patch.
+        # Reject everything together, so an unsupported action cannot slip changes in
+        # through a valid update.
         interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
         location_choice_context = None
 
@@ -1142,7 +1120,6 @@ async def _process_conversation_turn(
             interpretation=interpretation,
             traveller_message=planning_text,
             device_location=request.device_location,
-            # "Yes" to "Did you mean 1 January?" states that date.
             confirmed_question=(
                 state.recent_messages[-1].removeprefix("Assistant: ").rsplit("\n", 1)[-1]
                 if _is_simple_confirmation(planning_text) and state.recent_messages
@@ -1150,8 +1127,8 @@ async def _process_conversation_turn(
             ),
         ))
     except ContextPatchClarificationRequired as error:
-        # Reject an ambiguous patch atomically. Preserve all facts, but suspend
-        # confirmation while an uncertainty prevents safe action dispatch.
+        # Reject an unclear update as a whole. Keep the known facts, but pause
+        # confirmation until it is resolved.
         patched_data = state.context.model_dump(mode="python")
         patched_data["uncertainties"] = [str(error)]
         patched_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
@@ -1177,8 +1154,8 @@ async def _process_conversation_turn(
             or not state.context.request_groups
             or interpretation.action is ConversationInterpretationAction.START_NEW_TRIP
         ):
-            # A structured update already identifies its affected groups. The
-            # broad short-answer fallback must not change unrelated groups too.
+            # The update already names its groups, so the broad short-answer rule must
+            # not change others.
             patched_context = apply_no_specific_preference_reply(
                 patched_context,
                 planning_text,
@@ -1210,7 +1187,6 @@ async def _process_conversation_turn(
         )]}))
 
     if any(group.kind.value == "attraction" and NO_SPECIFIC_PREFERENCE in group.preferences and len(group.preferences) > 1 for group in patched_context.request_groups):
-        # A stated interest replaces an earlier "anything".
         patched_context = patched_context.model_copy(update={"request_groups": [
             group.model_copy(update={"preferences": [value for value in group.preferences if value != NO_SPECIFIC_PREFERENCE]
                                      or [NO_SPECIFIC_PREFERENCE]}) if group.kind.value == "attraction" else group
@@ -1281,8 +1257,7 @@ async def _process_conversation_turn(
         and not patched_context.uncertainties
         and patched_context.stage is not TravelContextStage.AWAITING_CONFIRMATION
     ):
-        # A redundant extraction patch must not lose the authoritative
-        # confirmation state when no traveller fact actually changed.
+        # Repeating a known fact must not undo an existing confirmation.
         restored_context_data = patched_context.model_dump(mode="python")
         restored_context_data["stage"] = TravelContextStage.AWAITING_CONFIRMATION
         restored_context_data["is_confirmed"] = False
@@ -1310,7 +1285,8 @@ async def _process_conversation_turn(
             and not _has_recorded_summary_acceptance(updated_context, state.recent_messages)
         )
     ):
-        # A legacy/stale flag alone cannot prove the current facts were reviewed.
+        # An old confirmation flag alone does not prove that the current details were
+        # reviewed.
         updated_context = updated_context.model_copy(update={
             "stage": TravelContextStage.COLLECTING,
             "is_confirmed": False,
@@ -1358,7 +1334,7 @@ async def _process_conversation_turn(
             reply, answers_message = unverified_notice, True
         elif (answers_message and updated_context.request_groups and build_next_question(updated_context) is not None
                 and all(part.endswith("?") for part in re.split(r"(?<=[.!?])\s+", reply))):
-            answers_message = False  # A bare question is not an answer. The plan's own next question applies.
+            answers_message = False
     memory_reply = None
     if re.search(r"\b(?:what|which|do|did|can)\b.*\b(?:remember|know|saved?)\b", planning_text, re.I) and not re.search(
         r"\b(?:forget|delete|erase|clear|wipe|remove)\b", planning_text, re.I,
@@ -1379,7 +1355,6 @@ async def _process_conversation_turn(
             if any(item.explicit or item.operation != "remember" for item in interpretation.memory_updates):
                 reply = None
         if any(item.explicit or item.operation != "remember" for item in interpretation.memory_updates):
-            # Always say what happened to a stored memory, even mid-question.
             reply, answers_message = reply or memory_reply, True
     model_question = interpretation.proposed_next_question or safe_model_question(interpretation.assistant_reply)
     model_question_is_relevant = is_relevant_question(updated_context, model_question)
@@ -1669,7 +1644,6 @@ async def _process_conversation_turn(
         )
 
     elif question_only and answers_message and action_validation.explanation is None and decision_reply is None:
-        # An open planning question must not displace the answer to this message.
         assistant_text = reply
         message_type = ConversationMessageType.TEXT
         next_action = (
@@ -1801,9 +1775,7 @@ async def _process_conversation_turn(
         and next_question is None
         and not updated_context.is_confirmed
     ):
-        # The deterministic backend owns required-information decisions.
-        # Once a request is complete and there is no canonical next question,
-        # an optional GPT question must not delay the required Q5 summary.
+        # When nothing is missing, an optional AI question must not delay the summary.
         confirmation_summary = build_confirmation_summary(updated_context)
 
         context_data = updated_context.model_dump(
@@ -1819,8 +1791,8 @@ async def _process_conversation_turn(
         next_action = ConversationNextAction.REQUEST_CONFIRMATION
 
     elif next_question is not None:
-        # The backend owns which fact is relevant next. A fluent GPT reply
-        # must not replace that deterministic question with an unrelated one.
+        # The backend decides which detail is needed next, so an unrelated AI question
+        # must not replace it.
         assistant_text = next_question
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.ASK_QUESTION

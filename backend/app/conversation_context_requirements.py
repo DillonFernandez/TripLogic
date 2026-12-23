@@ -1,3 +1,5 @@
+"""Works out which trip details are still missing."""
+
 from __future__ import annotations
 import re
 
@@ -56,7 +58,6 @@ def compute_missing_fields(
         if not has_start_time:
             missing_fields.append(MISSING_DAILY_START_TIME)
 
-        # "Dinner at 7pm" needs no finish time. A route or time allowance does.
         if not has_end_time and (context.requires_complete_itinerary or clock_duration):
             missing_fields.append(MISSING_DAILY_END_TIME)
 

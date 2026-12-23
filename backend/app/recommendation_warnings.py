@@ -1,8 +1,6 @@
-"""Requests that a place does not meet or that could not be confirmed, with the evidence."""
-
+"""Lists traveller requests that a place does not meet or cannot confirm."""
 
 def has_conflict(place):
-    """Whether something rules the place out, including bad weather, which is not a card warning."""
     return ((place.get("weatherSuitability") or {}).get("status") == "unsuitable"
             or any(item["status"] == "conflict" for item in place.get("suitabilityWarnings", [])))
 

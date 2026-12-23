@@ -1,11 +1,11 @@
+// Lets the traveller change their account name.
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
-/// Changes the account name in Firebase Auth and in the profile document.
-/// Closes with the new name once both are saved.
 class ChangeNameDialog extends StatefulWidget {
   const ChangeNameDialog({super.key, required this.currentName});
 

@@ -1,13 +1,7 @@
+// Defines every colour used in the app.
+
 import 'package:flutter/material.dart';
 
-/// Trip Logic colour tokens.
-///
-/// Every colour the app paints comes from here. The brand green carries
-/// primary actions, highlights and the traveller's own messages in both themes.
-/// Every accent is the same green or a tint of it with the same hue, and calm
-/// neutrals keep long
-/// conversations easy to read: soft mint in the light theme and near-black
-/// greys in the dark theme.
 class AppColors {
   const AppColors._();
 
@@ -15,18 +9,14 @@ class AppColors {
   /// launch screen. White text on it meets WCAG AA (5.3:1).
   static const Color primary = Color(0xFF1F7A5A);
 
-  /// Deep forest green used for brand panels such as the profile hero.
   static const Color primaryVariant = Color(0xFF173D2E);
 
-  /// Mid forest green for links and accents on light surfaces.
   static const Color primaryLight = Color(0xFF1D6A4C);
 
-  /// Near-black forest ink used for text and dark accent fills.
   static const Color forestInk = Color(0xFF0D1F16);
 
-  /// Clear, lighter tint of the brand green (same hue). Used for
-  /// brand-coloured text and icons on dark surfaces, where the brand green
-  /// itself is too dark to read. 8.6:1 on the dark background.
+  /// Lighter tint of the brand green for dark surfaces, where the brand green
+  /// is too dark to read.
   static const Color brandTint = Color(0xFF55C39D);
 
   static const Color lightSurface = Color(0xFFF3F6F1);
@@ -55,8 +45,6 @@ class AppColors {
   static const Color darkOutline = Color(0xFF7F8A83);
   static const Color darkOutlineVariant = Color(0xFF353A37);
 
-  /// Light brand tint for links, focus rings and accents drawn as text or
-  /// icons on dark surfaces, where the brand green itself is too dark to read.
   static const Color darkAccent = brandTint;
   static const Color onDarkAccent = Color(0xFF0B2A1E);
 

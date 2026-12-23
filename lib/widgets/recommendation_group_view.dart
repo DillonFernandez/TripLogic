@@ -1,3 +1,5 @@
+// Shows recommended places as cards in the chat.
+
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';

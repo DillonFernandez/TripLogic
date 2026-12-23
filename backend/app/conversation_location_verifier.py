@@ -1,3 +1,5 @@
+"""Matches place names to verified locations in Sri Lanka."""
+
 from __future__ import annotations
 
 import math
@@ -71,7 +73,6 @@ async def resolve_sri_lankan_location(
 
     towns = resolution.candidate_locations
     if re.search(r"\bbeach$", query.strip(), re.I):
-        # "Unawatuna Beach" cannot mean the inland Unawatuna.
         coastal = ([town for town in towns if any(beside(town, beach) for beach in beaches)] or beaches
                    or [town for town in towns if is_near_coast(town.latitude, town.longitude, 2000)])
         if len(coastal) == 1:
@@ -89,7 +90,6 @@ async def resolve_sri_lankan_location(
 async def _resolve_town(
     query: str,
 ) -> LocationResolution:
-    # "Galle, Galle District" adds nothing to the town's own name.
     normalized_query = re.sub(r"^([^,]+?),\s*\1 district$", r"\1", query.strip(), flags=re.I)
 
     if len(normalized_query) < 2:
@@ -107,7 +107,6 @@ async def _resolve_town(
         results=results,
     )
     if resolution.status is LocationResolutionStatus.NOT_FOUND:
-        # "Mirissa Beach" and "Galle town" name the locality they belong to.
         name, comma, qualifiers = normalized_query.partition(",")
         town = re.sub(r"\s+(?:beach|town|city|area|village|side)$", "", name.strip(), flags=re.I)
         if town != name.strip():
@@ -128,8 +127,8 @@ async def resolve_sri_lankan_venue(query: str, *, hotel: bool = False) -> Locati
         pools = [await search_places(query=name, latitude=anchor.latitude, longitude=anchor.longitude,
                                     radius=10000, limit=12)]
     else:
-        # The established provider API bounds a search to 100 km. Search
-        # overlapping Sri Lankan regions without assuming a venue's locality.
+        # One search covers at most 100 km, so overlapping regions are searched without
+        # assuming where the venue is.
         pools = await asyncio.gather(*(search_places(query=name, latitude=lat, longitude=lon,
             radius=100000, limit=12) for lat, lon in ((7.2906, 80.6337), (6.9271, 79.8612),
                 (6.0535, 80.2210), (8.3114, 80.4037), (8.5874, 81.2152), (9.6615, 80.0255),
@@ -138,7 +137,6 @@ async def resolve_sri_lankan_venue(query: str, *, hotel: bool = False) -> Locati
 
 
 def _road_name(address: object) -> str:
-    """The street without its house number, so "77 Galle Rd" equals "Galle Road"."""
     text = _normalize_location_text(str(address or "")).split(",")
     road = next((part.strip() for part in text if re.search(r"[a-z]", part)), "")
     return re.sub(r"\brd\b", "road", re.sub(r"^[\d/ ]+[a-z]?\s+", "", road)).strip()
@@ -173,7 +171,7 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
                and max(abs(known.latitude - place["latitude"]), abs(known.longitude - place["longitude"]))
                < (0.01 if road and road in _normalize_location_text(known.display_name) else 0.004)
                for known in matches.values()):
-            continue  # Several source records describe the same building.
+            continue
         locality = _optional_text(address.get("locality"))
         street = _optional_text(address.get("address"))
         label = ", ".join(dict.fromkeys(filter(None, (venue_name, street.rstrip(", ") if street else None, locality))))
@@ -404,7 +402,6 @@ def _same_locality(first: dict, second: dict) -> bool:
 
 
 def choose_location_candidate(location: TravelLocation, text: str) -> TravelLocation | None:
-    """Resolve only an explicit unique reference to the saved, displayed set."""
     candidates = location.verification_candidates
     if not candidates:
         return None

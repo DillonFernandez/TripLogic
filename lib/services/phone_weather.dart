@@ -1,12 +1,12 @@
+// Loads weather on the phone for places the backend asks about.
+
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// Loads weather on this phone for the places the server asks about.
-///
 /// Open-Meteo counts free use by network address. Hosted servers share one with
-/// strangers, so each phone loads its own weather, up to 14 days ahead.
+/// strangers, so each phone loads its own weather.
 class PhoneWeather {
   const PhoneWeather(this._client);
 
@@ -24,7 +24,6 @@ class PhoneWeather {
       'precipitation,rain,showers,weather_code,cloud_cover,visibility,'
       'wind_speed_10m,wind_gusts_10m';
 
-  /// Answers every lookup. A place that could not be loaded has null weather.
   Future<List<Map<String, dynamic>>> load(List<Object?> lookups) async {
     final groups = <(String, String), List<Map<String, dynamic>>>{};
     for (final lookup in lookups.whereType<Map<String, dynamic>>()) {

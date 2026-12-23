@@ -1,3 +1,5 @@
+// Starts the app and shows the right first screen for the signed-in state.
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';

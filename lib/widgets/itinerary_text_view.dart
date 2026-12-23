@@ -1,14 +1,10 @@
+// Shows a plain-text itinerary as a readable timeline.
+
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 
-/// Lays out an itinerary message as a readable timeline.
-///
-/// The backend sends the itinerary as plain lines such as
-/// `08:58 to 09:33 Temple One (estimated visit)`. This view keeps every word
-/// of that text and only changes how it is shown: timed steps become a
-/// timeline, day headers become labels, and the summary lines after the
-/// schedule are grouped as trip notes. Opening-hours lines in older saved
-/// itineraries are left out, and their waiting time is shown as a plain wait.
+/// The backend sends plain lines, so only their layout changes. Opening-hours
+/// lines in older chats are left out.
 class ItineraryTextView extends StatelessWidget {
   const ItineraryTextView({super.key, required this.text});
 
@@ -136,7 +132,6 @@ class _ItineraryStep {
           : Icons.directions_car_outlined,
   };
 
-  /// Visit lines end with a note in brackets, such as `(estimated visit)`.
   (String, String?) get titleAndNote {
     final match = RegExp(r'^(.*\S) \(([^()]*)\)$').firstMatch(label);
     if (kind != _StepKind.visit || match == null) return (label, null);

@@ -1,4 +1,5 @@
-"""Select pages from the previously ranked, confirmed conversation results."""
+"""Shows more saved results without searching again."""
+
 from __future__ import annotations
 
 from hashlib import sha256
@@ -49,8 +50,8 @@ def pagination_target(text: str, recent_messages: tuple[str, ...]) -> str | None
     match = _MORE.fullmatch(normalized)
     if match:
         target = match[1] or ""
-        # Keep composite commands and new discovery requirements in the normal
-        # action validator rather than treating them as a saved-results read.
+        # Combined commands and new requirements need the full message check, not a read
+        # of saved results.
         if not re.search(r"\b(?:and|or|but|instead|cheaper|quieter|closer|nearby|replace|remove|add|with|without)\b", target):
             return target
     if recent_messages and recent_messages[-1].startswith(f"Assistant: {GROUP_QUESTION}"):
@@ -88,7 +89,7 @@ def _context_facts(context: TravelContext) -> dict:
         "confirmation_summary", "is_confirmed",
     })
     for group in facts["request_groups"]:
-        # Empty legacy selection fields are part of existing IB08 digests.
+        # Older saved results included these empty fields in their check value.
         group["selected_place_ids"] = []
     facts["selected_place_ids"] = []
     return facts
@@ -99,7 +100,6 @@ def context_key(context: TravelContext) -> str:
 
 
 def restore_page_context(paging: dict, context: TravelContext, saved_context: dict | None) -> dict | None:
-    """Rekey a verified legacy page without rebuilding its ranked results."""
     current_key = context_key(context)
     old_key = paging.get("contextKey")
     if old_key == current_key:

@@ -1,4 +1,5 @@
-"""Ground current-location patches in the traveller's explicit GPS request."""
+"""Uses the current location only when the traveller asks for it."""
+
 import re
 
 from app.conversation_extraction_models import (

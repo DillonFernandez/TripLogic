@@ -1,3 +1,5 @@
+"""Writes the trip summary that the traveller is asked to confirm."""
+
 from __future__ import annotations
 
 from datetime import date, time

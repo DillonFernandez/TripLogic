@@ -1,3 +1,5 @@
+"""Defines the chat messages, trip details and responses shared with the app."""
+
 from __future__ import annotations
 
 from datetime import date
@@ -50,9 +52,8 @@ ShortText = Annotated[
     ),
 ]
 
-# The current recommendation pipeline can enrich at most 19 candidates
-# because one of 20 ORS matrix locations is reserved for the route origin.
-# This is not a Open Places provider limit.
+# The route service accepts 20 locations and one is the starting point, which leaves 19
+# places.
 MAXIMUM_REQUESTED_RECOMMENDATIONS = 19
 MAXIMUM_REQUEST_GROUPS = 20
 
@@ -246,8 +247,8 @@ class TravelLocation(CamelModel):
     @model_serializer(mode="wrap")
     def serialize_location(self, handler):
         result = handler(self)
-        # Historical recommendation digests include serialized location facts.
-        # A location without a GPS capture must keep its previous shape.
+        # Saved result checks include the location, so one without GPS must keep its
+        # earlier shape.
         for key in ("gps_accuracy_metres", "gps_captured_at", "gps_approximate",
                     "provider_venue_name", "provider_venue_categories"):
             if getattr(self, key) is None or (key == "provider_venue_categories" and not self.provider_venue_categories):
@@ -419,7 +420,9 @@ class TravelContext(CamelModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_planning_scope(cls, data: Any) -> Any:
-        """Ignore obsolete constraints without rewriting historical documents."""
+        """Retired limits are ignored here, so older saved chats still load without
+        being rewritten.
+        """
         if not isinstance(data, dict):
             return data
 
@@ -433,7 +436,7 @@ class TravelContext(CamelModel):
             if isinstance(cleaned.get(key), list):
                 cleaned[key] = [TravelRequestGroup.normalize_planning_constraints(group) for group in cleaned[key]]
         summary = cleaned.get("confirmationSummary", cleaned.get("confirmation_summary"))
-        # An approval of an obsolete summary cannot authorize a new plan.
+        # Approving an outdated summary must not authorise a new plan.
         if cleaned != data or (isinstance(summary, str) and supported_planning_text(summary)[1]):
             for field in ("is_confirmed", "confirmation_summary"):
                 cleaned.pop(to_camel(field), None)
@@ -675,8 +678,6 @@ class TravelContext(CamelModel):
 
     @property
     def requires_trip_period(self) -> bool:
-        """Whether the current request needs dated visit or itinerary planning."""
-
         return (
             self.requires_complete_itinerary
             or not self.request_groups
