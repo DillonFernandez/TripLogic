@@ -126,7 +126,7 @@ class _RegisterPageState extends State<RegisterPage> {
         _showError(
           error.plugin == 'cloud_firestore'
               ? 'Your account profile could not be saved. Please try registering again.'
-              : error.message ?? 'A Firebase error occurred.',
+              : 'Unable to create your account. Please try again.',
         );
       } else {
         _showError('Something went wrong. Please try again.');
@@ -140,10 +140,10 @@ class _RegisterPageState extends State<RegisterPage> {
     'email-already-in-use' => 'An account already exists with this email.',
     'invalid-email' => 'Enter a valid email address.',
     'weak-password' => 'Choose a stronger password.',
-    'operation-not-allowed' => 'Email registration is not enabled in Firebase.',
+    'operation-not-allowed' => 'Email registration is not currently available.',
     'network-request-failed' => 'Check your internet connection and try again.',
     'too-many-requests' => 'Too many attempts. Please try again later.',
-    _ => error.message ?? 'Unable to create your account.',
+    _ => 'Unable to create your account.',
   };
 
   void _showSnackBar(

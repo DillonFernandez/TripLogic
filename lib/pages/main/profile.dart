@@ -9,6 +9,7 @@ import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/main/travel_preferences.dart';
 import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/services/conversation_store_service.dart';
+import 'package:trip_logic/services/failure_log.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/change_name_dialog.dart';
@@ -124,7 +125,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       });
     } catch (error) {
       // The chips are optional, so the page works without them.
-      debugPrint('Unable to load preference chips: $error');
+      logFailure('Unable to load preference chips', error);
     } finally {
       api?.close();
     }
@@ -329,7 +330,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
       if (mounted) {
         _showMessage(
-          error.message ?? 'Unable to finish changing your email.',
+          'Unable to finish changing your email.',
           isError: true,
         );
       }
@@ -340,7 +341,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
       if (mounted) {
         _showMessage(
-          error.message ?? 'Unable to update your Firestore profile.',
+          'Unable to update your profile.',
           isError: true,
         );
       }
@@ -479,9 +480,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       });
 
       _showMessage(
-        error is FirebaseException
-            ? error.message ?? 'Unable to load your profile information.'
-            : 'Unable to load your profile information.',
+        'Unable to load your profile information.',
         isError: true,
       );
     }
@@ -680,9 +679,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       });
 
       _showMessage(
-        error is FirebaseException
-            ? error.message ?? 'Unable to save your profile.'
-            : 'Something went wrong while saving your profile.',
+        'Unable to save your profile.',
         isError: true,
       );
     }
@@ -958,7 +955,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         'network-request-failed' =>
           'Check your internet connection and try again.',
         'operation-not-allowed' => 'Email changes are not currently available.',
-        _ => error.message ?? 'Unable to change your email.',
+        _ => 'Unable to change your email.',
       };
 
   Future<void> _showPasswordResetDialog() async {
@@ -1090,7 +1087,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         'network-request-failed' =>
           'Check your internet connection and try again.',
         'operation-not-allowed' => 'Password reset is not currently available.',
-        _ => error.message ?? 'Unable to send the password reset email.',
+        _ => 'Unable to send the password reset email.',
       };
 
   Future<void> _showLogoutDialog() async {

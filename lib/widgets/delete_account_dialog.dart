@@ -57,7 +57,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
         'wrong-password' || 'invalid-credential' => 'Incorrect password.',
         'too-many-requests' => 'Too many attempts. Please try again later.',
         'network-request-failed' => 'Check your internet connection.',
-        _ => error.message ?? 'Unable to check your password.',
+        _ => 'Unable to check your password.',
       });
       return;
     } on ApiException catch (error) {

@@ -14,6 +14,7 @@ import 'package:trip_logic/pages/main/profile.dart';
 import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/services/conversation_store_service.dart';
 import 'package:trip_logic/services/device_location_service.dart';
+import 'package:trip_logic/services/failure_log.dart';
 import 'package:trip_logic/services/gps_chat_intent.dart';
 import 'package:trip_logic/services/itinerary_navigation.dart';
 import 'package:trip_logic/services/open_conversation_transcript.dart';
@@ -87,7 +88,6 @@ class _HomePageState extends State<HomePage> {
   late final AppLifecycleListener _appLifecycle;
   late final ScrollController _scrollController;
   late final TextEditingController _messageController;
-  bool _hasScrolled = false;
   Timer? _drawerFeedbackTimer;
   String? _drawerFeedbackMessage;
   AppStatus? _drawerFeedbackStatus;
@@ -100,7 +100,7 @@ class _HomePageState extends State<HomePage> {
     _apiService = ApiService();
     _conversationStoreService = ConversationStoreService();
 
-    _scrollController = ScrollController()..addListener(_handleScroll);
+    _scrollController = ScrollController();
     _messageController = TextEditingController();
     _appLifecycle = AppLifecycleListener(
       onResume: () {
@@ -125,7 +125,6 @@ class _HomePageState extends State<HomePage> {
     _drawerFeedbackTimer?.cancel();
     _apiService.close();
 
-    _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _messageController.dispose();
     super.dispose();
@@ -147,8 +146,7 @@ class _HomePageState extends State<HomePage> {
             }
           },
           onError: (Object error, StackTrace stackTrace) {
-            debugPrint('Unable to watch saved chats: $error');
-            debugPrintStack(stackTrace: stackTrace);
+            logFailure('Unable to watch saved chats', error, stackTrace);
           },
         );
   }
@@ -214,15 +212,6 @@ class _HomePageState extends State<HomePage> {
         wasPendingEdit != _selectedChat.pendingEdit) {
       _watchSelectedTranscript();
     }
-  }
-
-  void _handleScroll() {
-    final scrolled =
-        _scrollController.hasClients && _scrollController.offset > 0;
-    if (scrolled == _hasScrolled) return;
-    setState(() {
-      _hasScrolled = scrolled;
-    });
   }
 
   void _scrollToLatestMessage() {
@@ -486,7 +475,7 @@ class _HomePageState extends State<HomePage> {
         if (mounted) {
           setState(
             () => entry.gpsExplanation =
-                'Unable to save the location recovery state.',
+                'Unable to save this location request.',
           );
         }
       }
@@ -1147,8 +1136,7 @@ class _HomePageState extends State<HomePage> {
       try {
         await _apiService.deleteConversation(chatId);
       } catch (error, stackTrace) {
-        debugPrint('Unable to delete saved chat: $error');
-        debugPrintStack(stackTrace: stackTrace);
+        logFailure('Unable to delete saved chat', error, stackTrace);
 
         if (!mounted) {
           return;
@@ -1407,8 +1395,7 @@ class _HomePageState extends State<HomePage> {
         pinned: newPinnedValue,
       );
     } catch (error, stackTrace) {
-      debugPrint('Unable to update chat pin: $error');
-      debugPrintStack(stackTrace: stackTrace);
+      logFailure('Unable to update chat pin', error, stackTrace);
 
       updateLocalPinnedValue(previousPinnedValue);
 
@@ -1566,8 +1553,7 @@ class _HomePageState extends State<HomePage> {
 
       _showSuccessMessage('Conversation renamed.', inDrawer: fromDrawer);
     } catch (error, stackTrace) {
-      debugPrint('Unable to rename saved chat: $error');
-      debugPrintStack(stackTrace: stackTrace);
+      logFailure('Unable to rename saved chat', error, stackTrace);
 
       if (!mounted) {
         return;
@@ -1912,18 +1898,6 @@ class _HomePageState extends State<HomePage> {
     final showWelcome =
         _selectedMessages.isEmpty && _selectedChat.id == null;
 
-    final visibleDrawerChats = _chatHistory
-        .where((entry) => entry.id != null || _hasMeaningfulChatTitle(entry))
-        .toList();
-
-    final pinnedDrawerChats = visibleDrawerChats
-        .where((entry) => entry.pinned)
-        .toList();
-
-    final recentDrawerChats = visibleDrawerChats
-        .where((entry) => !entry.pinned)
-        .toList();
-
     Widget drawerSectionLabel(String label) => Padding(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
       child: Text(
@@ -2012,128 +1986,145 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       backgroundColor: colorScheme.surface,
       key: _scaffoldKey,
-      drawer: Drawer(
-        width: (screenWidth * .86).clamp(0.0, 340.0),
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.horizontal(
-            right: Radius.circular(AppRadii.extraLarge),
-          ),
-        ),
-        backgroundColor: colorScheme.surface,
-        child: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 16, 16),
-                child: Row(
-                  children: [
-                    const TripBrandMark(size: 44),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Trip Logic',
-                        style: theme.textTheme.headlineSmall,
-                      ),
-                    ),
-                    TripCircleButton(
-                      icon: Icons.search_rounded,
-                      tooltip: 'Search chats',
-                      onPressed: _openSearch,
-                    ),
-                  ],
-                ),
+      // Built when it opens, so a long chat list costs nothing before that.
+      drawer: Builder(
+        builder: (context) {
+          final visibleDrawerChats = _chatHistory
+              .where((entry) => entry.id != null || _hasMeaningfulChatTitle(entry))
+              .toList();
+
+          final pinnedDrawerChats = visibleDrawerChats
+              .where((entry) => entry.pinned)
+              .toList();
+
+          final recentDrawerChats = visibleDrawerChats
+              .where((entry) => !entry.pinned)
+              .toList();
+
+          return Drawer(
+            width: (screenWidth * .86).clamp(0.0, 340.0),
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.horizontal(
+                right: Radius.circular(AppRadii.extraLarge),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.accent,
-                    foregroundColor: AppTheme.onAccent,
-                    minimumSize: const Size.fromHeight(52),
-                  ),
-                  onPressed: _startNewChat,
-                  icon: const Icon(Icons.add_rounded, size: 22),
-                  label: const Text('New chat'),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  children: [
-                    if (pinnedDrawerChats.isNotEmpty) ...[
-                      drawerSectionLabel('Pinned'),
-                      ...pinnedDrawerChats.map(buildDrawerChatTile),
-                      const SizedBox(height: 6),
-                    ],
-                    drawerSectionLabel('Recents'),
-                    if (recentDrawerChats.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 4, 24, 14),
-                        child: Text(
-                          'No recent chats yet',
-                          style: theme.textTheme.bodySmall,
+            ),
+            backgroundColor: colorScheme.surface,
+            child: SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 16, 16),
+                    child: Row(
+                      children: [
+                        const TripBrandMark(size: 44),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Trip Logic',
+                            style: theme.textTheme.headlineSmall,
+                          ),
                         ),
-                      )
-                    else
-                      ...recentDrawerChats.map(buildDrawerChatTile),
-                  ],
-                ),
-              ),
-              if (_drawerFeedbackMessage != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: TripStatusBanner(
-                    message: _drawerFeedbackMessage!,
-                    status: _drawerFeedbackStatus ?? AppStatus.success,
-                    icon: _drawerFeedbackIcon ?? Icons.info_outline_rounded,
+                        TripCircleButton(
+                          icon: Icons.search_rounded,
+                          tooltip: 'Search chats',
+                          onPressed: _openSearch,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: TripCard(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
-                  radius: AppRadii.large,
-                  onTap: _openProfile,
-                  child: Row(
-                    children: [
-                      _buildAvatar(theme, 42),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              displayName != null && displayName.isNotEmpty
-                                  ? displayName
-                                  : 'Your profile',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.accent,
+                        foregroundColor: AppTheme.onAccent,
+                        minimumSize: const Size.fromHeight(52),
+                      ),
+                      onPressed: _startNewChat,
+                      icon: const Icon(Icons.add_rounded, size: 22),
+                      label: const Text('New chat'),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      children: [
+                        if (pinnedDrawerChats.isNotEmpty) ...[
+                          drawerSectionLabel('Pinned'),
+                          ...pinnedDrawerChats.map(buildDrawerChatTile),
+                          const SizedBox(height: 6),
+                        ],
+                        drawerSectionLabel('Recents'),
+                        if (recentDrawerChats.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 4, 24, 14),
+                            child: Text(
+                              'No recent chats yet',
+                              style: theme.textTheme.bodySmall,
                             ),
-                            if (user?.email case final email?
-                                when email.isNotEmpty)
-                              Text(
-                                email,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall,
-                              ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ],
+                          )
+                        else
+                          ...recentDrawerChats.map(buildDrawerChatTile),
+                      ],
+                    ),
                   ),
-                ),
+                  if (_drawerFeedbackMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: TripStatusBanner(
+                        message: _drawerFeedbackMessage!,
+                        status: _drawerFeedbackStatus ?? AppStatus.success,
+                        icon: _drawerFeedbackIcon ?? Icons.info_outline_rounded,
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: TripCard(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+                      radius: AppRadii.large,
+                      onTap: _openProfile,
+                      child: Row(
+                        children: [
+                          _buildAvatar(theme, 42),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  displayName != null && displayName.isNotEmpty
+                                      ? displayName
+                                      : 'Your profile',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                                if (user?.email case final email?
+                                    when email.isNotEmpty)
+                                  Text(
+                                    email,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: _chatOverlayStyle(colorScheme),
@@ -2150,7 +2141,7 @@ class _HomePageState extends State<HomePage> {
                             topPadding: messagesTopPadding,
                             firstName: _firstName,
                           )
-                        : ListView(
+                        : ListView.builder(
                             controller: _scrollController,
                             padding: EdgeInsets.fromLTRB(
                               14,
@@ -2158,10 +2149,21 @@ class _HomePageState extends State<HomePage> {
                               14,
                               8,
                             ),
-                            children: [
-                              for (final message in _selectedMessages)
-                                _buildMessage(message, theme, screenWidth),
-                            ],
+                            itemCount: _selectedMessages.length,
+                            // Keeps a message's state when others are added
+                            // or removed around it.
+                            findChildIndexCallback: (key) {
+                              final id = (key as ValueKey<String>).value;
+                              final index = _selectedMessages.indexWhere(
+                                (message) => message.id == id,
+                              );
+                              return index < 0 ? null : index;
+                            },
+                            itemBuilder: (_, index) => _buildMessage(
+                              _selectedMessages[index],
+                              theme,
+                              screenWidth,
+                            ),
                           ),
                   ),
                   if (_selectedChat.pendingEdit ||
@@ -2237,7 +2239,6 @@ class _HomePageState extends State<HomePage> {
                                 controller: _messageController,
                                 style: theme.textTheme.bodyMedium,
                                 textInputAction: TextInputAction.send,
-                                onChanged: (_) => setState(() {}),
                                 onSubmitted: (_) => _handleSendPressed(),
                                 decoration: const InputDecoration(
                                   hintText: 'Type a message...',
@@ -2256,27 +2257,32 @@ class _HomePageState extends State<HomePage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              height: 48,
-                              width: 48,
-                              decoration: BoxDecoration(
-                                color: _canSendMessage
-                                    ? AppTheme.accent
-                                    : colorScheme.surfaceContainerHigh,
-                                shape: BoxShape.circle,
-                              ),
-                              child: IconButton(
-                                tooltip: 'Send message',
-                                icon: const Icon(
-                                  Icons.arrow_upward_rounded,
-                                  size: 22,
+                            // Only the button follows each keystroke, not
+                            // the whole conversation.
+                            ListenableBuilder(
+                              listenable: _messageController,
+                              builder: (context, _) => AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                height: 48,
+                                width: 48,
+                                decoration: BoxDecoration(
+                                  color: _canSendMessage
+                                      ? AppTheme.accent
+                                      : colorScheme.surfaceContainerHigh,
+                                  shape: BoxShape.circle,
                                 ),
-                                color: AppTheme.onAccent,
-                                onPressed: _canSendMessage
-                                    ? _handleSendPressed
-                                    : null,
-                                padding: EdgeInsets.zero,
+                                child: IconButton(
+                                  tooltip: 'Send message',
+                                  icon: const Icon(
+                                    Icons.arrow_upward_rounded,
+                                    size: 22,
+                                  ),
+                                  color: AppTheme.onAccent,
+                                  onPressed: _canSendMessage
+                                      ? _handleSendPressed
+                                      : null,
+                                  padding: EdgeInsets.zero,
+                                ),
                               ),
                             ),
                           ],

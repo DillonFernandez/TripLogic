@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 import httpx
@@ -6,6 +7,8 @@ from fastapi import HTTPException, status
 from app.config import get_settings
 from app.http_connections import shared_transport
 from app.sri_lanka_boundary import is_supported_coordinate
+
+logger = logging.getLogger(__name__)
 
 OPENROUTESERVICE_BASE_URL = "https://api.heigit.org/openrouteservice"
 
@@ -262,9 +265,10 @@ async def get_route_matrix(
         401,
         403,
     }:
+        logger.error("The route service rejected the configured API key.")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=("The route service rejected the " "configured API key."),
+            detail="The route service is currently unavailable.",
         )
 
     if response.status_code == 429:
@@ -274,13 +278,13 @@ async def get_route_matrix(
         )
 
     if response.status_code < 200 or response.status_code >= 300:
-        provider_message = _extract_error_message(
-            response,
+        logger.warning(
+            "Route service error %s: %s", response.status_code, _extract_error_message(response),
         )
 
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=(provider_message or "The route service returned an error."),
+            detail="The route service returned an error.",
         )
 
     try:

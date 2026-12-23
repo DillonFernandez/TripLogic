@@ -60,7 +60,7 @@ class _ChangeNameDialogState extends State<ChangeNameDialog> {
       _fail(
         error.code == 'network-request-failed'
             ? 'Check your internet connection.'
-            : error.message ?? 'Unable to change your name.',
+            : 'Unable to change your name.',
       );
       return;
     } catch (_) {

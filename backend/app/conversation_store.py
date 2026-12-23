@@ -853,7 +853,7 @@ def _read_stored_response(
     if not isinstance(raw_response, dict):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The stored conversation response is invalid.",
+            detail="This saved conversation could not be read. Please start a new chat.",
         )
 
     try:
@@ -861,7 +861,7 @@ def _read_stored_response(
     except ValidationError as error:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=("The stored conversation response could not be validated."),
+            detail=("This saved conversation could not be read. Please start a new chat."),
         ) from error
 
 
@@ -925,7 +925,7 @@ def _validate_traveller_message_data(
     if message_data.get("author") != "traveller":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="The referenced message is not a traveller message.",
+            detail="This message changed. Reopen the chat and try again.",
         )
 
     stored_sequence = message_data.get("sequence")
@@ -937,37 +937,37 @@ def _validate_traveller_message_data(
     ):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The stored traveller message sequence is invalid.",
+            detail="This saved conversation could not be read. Please start a new chat.",
         )
 
     if stored_sequence != request.traveller_message_sequence:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="The traveller message sequence no longer matches.",
+            detail="This message changed. Reopen the chat and try again.",
         )
 
     if request.operation is ConversationTurnOperation.SEND_MESSAGE:
         stored_turn_id = message_data.get("turnId")
         stored_text = message_data.get("text")
         if message_data.get("requestId") not in (None, request.request_id):
-            raise HTTPException(status_code=409, detail="The traveller message request no longer matches.")
+            raise HTTPException(status_code=409, detail="This message changed. Reopen the chat and try again.")
 
         if stored_turn_id != request.turn_id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="The traveller message turn no longer matches.",
+                detail="This message changed. Reopen the chat and try again.",
             )
 
         if not isinstance(stored_text, str):
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="The stored traveller message text is invalid.",
+                detail="This saved conversation could not be read. Please start a new chat.",
             )
 
         if stored_text.strip() != request.text.strip():
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="The traveller message text no longer matches.",
+                detail="This message changed. Reopen the chat and try again.",
             )
 
 
@@ -983,7 +983,7 @@ def _read_context_revision(
     ):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The stored conversation revision is invalid.",
+            detail="This saved conversation could not be read. Please start a new chat.",
         )
 
     return raw_revision
@@ -1009,7 +1009,7 @@ def _read_travel_context(
     if not isinstance(raw_context, dict):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The stored travel context is invalid.",
+            detail="This saved conversation could not be read. Please start a new chat.",
         )
 
     try:
@@ -1038,20 +1038,17 @@ def _read_travel_context(
             try:
                 context = refresh_missing_fields(TravelContext.model_validate(review))
             except ValidationError:
-                raise HTTPException(status_code=500, detail="The stored travel context could not be validated.") from error
+                raise HTTPException(status_code=500, detail="This saved conversation could not be read. Please start a new chat.") from error
         else:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="The stored travel context could not be validated.",
+                detail="This saved conversation could not be read. Please start a new chat.",
             ) from error
 
     if context.revision != context_revision:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "The stored travel context revision does not match "
-                "the conversation revision."
-            ),
+            detail="This saved conversation could not be read. Please start a new chat.",
         )
 
     return context

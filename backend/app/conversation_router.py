@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import re
+import traceback
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta, timezone
 from time import perf_counter
@@ -669,6 +670,10 @@ async def conversation_turn_endpoint(
     except ConversationInProgress:
         raise
     except Exception as error:
+        # The traveller sees a plain sentence, so the place it failed is kept here.
+        origin = traceback.extract_tb(error.__traceback__)[-1]
+        logger.warning("TRIP_LOGIC_TURN_FAILED type=%s at=%s:%s", type(error).__name__,
+                       origin.name, origin.lineno)
         # Unverified requests cannot write transcript outcomes. The store
         # validates the owner, request identity and existing reserved slot.
         try:
@@ -1577,7 +1582,7 @@ async def _process_conversation_turn(
             except ConversationRecommendationAdapterError as error:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="The confirmed trip details could not be converted into recommendation requests.",
+                    detail="These trip details could not be used to find places. Please check them and try again.",
                 ) from error
             recommendation_seconds += perf_counter() - recommendation_started_at
             notices = list(dict.fromkeys(

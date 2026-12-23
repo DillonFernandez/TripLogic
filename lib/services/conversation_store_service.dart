@@ -4,6 +4,7 @@ import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/conversation_turn_request.dart';
 import 'package:trip_logic/models/conversation_turn_response.dart';
 import 'package:trip_logic/models/travel_context.dart';
+import 'package:trip_logic/services/failure_log.dart';
 
 class ConversationStoreException implements Exception {
   const ConversationStoreException(this.message);
@@ -301,9 +302,8 @@ class ConversationStoreService {
             'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
           });
     } on FirebaseException catch (error) {
-      throw ConversationStoreException(
-        error.message ?? 'Unable to rename the conversation.',
-      );
+      logFailure('Unable to rename the conversation.', error);
+      throw const ConversationStoreException('Unable to rename the conversation.');
     }
   }
 
@@ -338,9 +338,8 @@ class ConversationStoreService {
             'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
           });
     } on FirebaseException catch (error) {
-      throw ConversationStoreException(
-        error.message ?? 'Unable to update the conversation pin.',
-      );
+      logFailure('Unable to update the conversation pin.', error);
+      throw const ConversationStoreException('Unable to update the conversation pin.');
     }
   }
 
@@ -520,9 +519,8 @@ class ConversationStoreService {
     } on ConversationStoreException {
       rethrow;
     } on FirebaseException catch (error) {
-      throw ConversationStoreException(
-        error.message ?? 'Unable to prepare the conversation message.',
-      );
+      logFailure('Unable to prepare the conversation message.', error);
+      throw const ConversationStoreException('Unable to prepare the conversation message.');
     }
   }
 }

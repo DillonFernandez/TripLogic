@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:trip_logic/models/conversation_turn_request.dart';
 import 'package:trip_logic/models/conversation_turn_response.dart';
+import 'package:trip_logic/services/failure_log.dart';
 import 'package:trip_logic/services/phone_weather.dart';
 
 class ApiException implements Exception {
@@ -36,6 +37,22 @@ class ApiService {
   );
 
   static const Duration _requestTimeout = Duration(seconds: 90);
+
+  static const _offline = 'Check your internet connection and try again.';
+  static const _serverFailed = 'Something went wrong. Please try again.';
+  static const _unreadableReply =
+      'The reply could not be read. Reopen this chat to check for it.';
+  static const _signInUnconfirmed =
+      'Your sign-in could not be confirmed. Log in again if this continues.';
+
+  static ApiException _failure(int statusCode, Object? detail) => ApiException(
+    statusCode == 401
+        ? _signInUnconfirmed
+        : detail is String && detail.trim().isNotEmpty
+        ? detail.trim()
+        : _serverFailed,
+    statusCode: statusCode,
+  );
 
   final FirebaseAuth _firebaseAuth;
   final http.Client _client;
@@ -86,7 +103,7 @@ class ApiService {
     ConversationTurnRequest request,
   ) async {
     if (!request.isValid) {
-      throw const ApiException('The conversation request is invalid.');
+      throw const ApiException('This message could not be sent. Please try again.');
     }
 
     final turn = _postJson(
@@ -102,40 +119,33 @@ class ApiService {
     try {
       response = ConversationTurnResponse.fromJson(responseData);
     } on FormatException catch (error) {
-      throw ApiException(
-        'The server returned an invalid conversation response: '
-        '${error.message}',
-      );
+      logFailure('Unreadable conversation response', error);
+      throw const ApiException(_unreadableReply);
     }
 
     if (response.requestId != request.requestId) {
-      throw const ApiException(
-        'The conversation response used an unexpected request ID.',
-      );
+      logFailure('Rejected reply', 'The conversation response used an unexpected request ID.');
+      throw const ApiException(_unreadableReply);
     }
 
     if (response.chatId != request.chatId) {
-      throw const ApiException(
-        'The conversation response used an unexpected chat ID.',
-      );
+      logFailure('Rejected reply', 'The conversation response used an unexpected chat ID.');
+      throw const ApiException(_unreadableReply);
     }
 
     if (response.turnId != request.turnId) {
-      throw const ApiException(
-        'The conversation response used an unexpected turn ID.',
-      );
+      logFailure('Rejected reply', 'The conversation response used an unexpected turn ID.');
+      throw const ApiException(_unreadableReply);
     }
 
     if (response.acceptedTravellerMessageId != request.travellerMessageId) {
-      throw const ApiException(
-        'The server accepted an unexpected traveller message.',
-      );
+      logFailure('Rejected reply', 'The server accepted an unexpected traveller message.');
+      throw const ApiException(_unreadableReply);
     }
 
     if (response.contextRevision < request.expectedContextRevision) {
-      throw const ApiException(
-        'The server returned an outdated travel context.',
-      );
+      logFailure('Rejected reply', 'The server returned an outdated travel context.');
+      throw const ApiException(_unreadableReply);
     }
 
     return response;
@@ -201,14 +211,7 @@ class ApiService {
     final responseData = _decodeResponse(response);
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final detail = responseData['detail'];
-
-      throw ApiException(
-        detail is String && detail.trim().isNotEmpty
-            ? detail.trim()
-            : 'The server returned an error.',
-        statusCode: response.statusCode,
-      );
+      throw _failure(response.statusCode, responseData['detail']);
     }
 
     return responseData;
@@ -248,14 +251,7 @@ class ApiService {
     final responseData = _decodeResponse(response);
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final detail = responseData['detail'];
-
-      throw ApiException(
-        detail is String && detail.trim().isNotEmpty
-            ? detail.trim()
-            : 'The server returned an error.',
-        statusCode: response.statusCode,
-      );
+      throw _failure(response.statusCode, responseData['detail']);
     }
 
     return responseData;
@@ -276,12 +272,10 @@ class ApiService {
           )
           .timeout(_requestTimeout);
     } on TimeoutException {
-      throw const ApiException('The server took too long to respond.');
+      throw const ApiException('This is taking too long. Please try again.');
     } on http.ClientException catch (error) {
-      throw ApiException(
-        'Unable to connect to the server: '
-        '${error.message}',
-      );
+      logFailure('Unable to reach the server', error);
+      throw const ApiException(_offline);
     }
   }
 
@@ -305,12 +299,10 @@ class ApiService {
           )
           .timeout(_requestTimeout);
     } on TimeoutException {
-      throw const ApiException('The server took too long to respond.');
+      throw const ApiException('This is taking too long. Please try again.');
     } on http.ClientException catch (error) {
-      throw ApiException(
-        'Unable to connect to the server: '
-        '${error.message}',
-      );
+      logFailure('Unable to reach the server', error);
+      throw const ApiException(_offline);
     }
   }
 
@@ -344,15 +336,16 @@ class ApiService {
 
       if (idToken == null || idToken.trim().isEmpty) {
         throw const ApiException(
-          'Unable to create an authentication token.',
+          _signInUnconfirmed,
           statusCode: 401,
         );
       }
 
       return idToken.trim();
     } on FirebaseAuthException catch (error) {
+      logFailure('Unable to refresh the sign-in', error);
       throw ApiException(
-        error.message ?? 'Unable to authenticate your account.',
+        error.code == 'network-request-failed' ? _offline : _signInUnconfirmed,
         statusCode: 401,
       );
     }
@@ -374,13 +367,13 @@ class ApiService {
         return Map<String, dynamic>.from(decodedData);
       }
 
-      throw const ApiException('The server returned an unexpected response.');
+      throw const ApiException(_unreadableReply);
     } on FormatException {
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        return {'detail': 'The server returned an invalid response.'};
+        return {'detail': _serverFailed};
       }
 
-      throw const ApiException('The server returned invalid JSON.');
+      throw const ApiException(_unreadableReply);
     }
   }
 

@@ -267,7 +267,7 @@ class _LoginPageState extends State<LoginPage> {
     'user-disabled' => 'This account has been disabled.',
     'too-many-requests' => 'Too many login attempts. Please try again later.',
     'network-request-failed' => 'Check your internet connection and try again.',
-    _ => error.message ?? 'Unable to log in. Please try again.',
+    _ => 'Unable to log in. Please try again.',
   };
 
   static String _passwordResetErrorMessage(FirebaseAuthException error) =>
@@ -279,7 +279,7 @@ class _LoginPageState extends State<LoginPage> {
         'network-request-failed' =>
           'Check your internet connection and try again.',
         'operation-not-allowed' => 'Password reset is not currently available.',
-        _ => error.message ?? 'Unable to send the password reset email.',
+        _ => 'Unable to send the password reset email.',
       };
 
   void _showSnackBar(
