@@ -104,69 +104,6 @@ class RecommendationLocation(BaseModel):
     )
 
 
-class RecommendationOpeningInterval(BaseModel):
-    """One verified Open Places regular-hours interval."""
-
-    day: int = Field(
-        ge=1,
-        le=7,
-        description="Provider weekday number where Monday is 1 and Sunday is 7.",
-    )
-    opening_time: str = Field(
-        alias="openingTime",
-        pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$",
-    )
-    closing_time: str = Field(
-        alias="closingTime",
-        pattern=r"^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$",
-    )
-    overnight: bool = False
-    all_day: bool = Field(
-        default=False,
-        alias="allDay",
-    )
-
-    model_config = ConfigDict(
-        populate_by_name=True,
-        extra="forbid",
-    )
-
-
-class RecommendationOpeningHours(BaseModel):
-    """Verified provider hours without inferring future availability."""
-
-    regular: tuple[RecommendationOpeningInterval, ...] = ()
-    open_now: bool | None = Field(
-        default=None,
-        alias="openNow",
-        description="Provider current-status value, not future opening proof.",
-    )
-    is_local_holiday: bool | None = Field(
-        default=None,
-        alias="isLocalHoliday",
-    )
-    display: str | None = Field(
-        default=None,
-    )
-
-    model_config = ConfigDict(
-        populate_by_name=True,
-        extra="forbid",
-        str_strip_whitespace=True,
-    )
-
-
-class RecommendationPlaceMetadata(BaseModel):
-    """Optional Open Places metadata exposed with a recommendation place."""
-
-    hours: RecommendationOpeningHours | None = None
-
-    model_config = ConfigDict(
-        populate_by_name=True,
-        extra="forbid",
-    )
-
-
 class RecommendationCategory(BaseModel):
     id: str | None = Field(
         default=None,

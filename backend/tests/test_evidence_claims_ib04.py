@@ -95,7 +95,7 @@ class ConversationEvidenceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fabricated_availability_or_accessibility_is_replaced(self):
         for query, expected in (
-            ("Is the temple open?", "current opening hours"),
+            ("Is the temple open?", "can't check that here"),
             ("Is it wheelchair accessible?", "can't verify that requirement"),
         ):
             with self.subTest(query=query):

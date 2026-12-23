@@ -1,6 +1,5 @@
-"""Selection-gated routes, opening hours, and directed matrix optimization."""
+"""Selection-gated routes and directed matrix optimization."""
 
-from datetime import timedelta
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
@@ -11,11 +10,6 @@ import test_selected_routes_ib11 as fixtures
 
 MATRIX = fixtures.MATRIX
 selected_fixture = fixtures.selected_fixture
-
-
-def hours(day, opens, closes, *, overnight=False):
-    return {"regular": [{"day": day, "openingTime": opens, "closingTime": closes, "overnight": overnight}],
-            "openNow": False}
 
 
 class ConstrainedItineraryTests(IsolatedAsyncioTestCase):
@@ -40,42 +34,12 @@ class ConstrainedItineraryTests(IsolatedAsyncioTestCase):
         self.assertEqual(route["travelSeconds"], 420)
         self.assertEqual(route["endpoint"]["name"], "Peradeniya")
 
-    async def test_opening_interval_reorders_and_current_open_flag_is_not_used(self):
-        context, page, _ = selected_fixture("12:00:00")
-        first = page["selectedResults"]["temple"]["temple-1"]
-        first["hours"] = hours(context.trip_start_date.isoweekday(), "08:00", "08:55")
-        second = page["selectedResults"]["temple"]["temple-2"]
-        second["hours"] = {"openNow": True}
-        text, route = await self.build(context, page)
-        self.assertEqual([stop["id"] for stop in route["stops"]], ["temple-1", "temple-2"])
-        self.assertEqual([stop["openingStatus"] for stop in route["stops"]], ["fitsListedHours", "unknown"])
-        self.assertIn("Opening hours are unverified for Temple Two", text)
-
-    async def test_previous_day_overnight_window_and_current_day_wait(self):
-        context, page, _ = selected_fixture("12:00:00")
-        first = page["selectedResults"]["temple"]["temple-1"]
-        second = page["selectedResults"]["temple"]["temple-2"]
-        previous_day = (context.trip_start_date - timedelta(days=1)).isoweekday()
-        first["hours"] = hours(previous_day, "22:00", "09:00", overnight=True)
-        second["hours"] = hours(context.trip_start_date.isoweekday(), "10:00", "11:00")
-        _, route = await self.build(context, page)
-        self.assertEqual(route["stops"][0]["id"], "temple-1")
-        self.assertEqual(route["stops"][1]["visitStart"][-8:], "10:00:00")
-        self.assertGreater(route["openingWaitSeconds"], 0)
-        self.assertEqual(route["totalDurationSeconds"], sum(route[key] for key in (
-            "travelSeconds", "visitSeconds", "reservedBufferSeconds", "openingWaitSeconds",
-        )))
-
-    async def test_missing_distance_or_unavailable_opening_has_no_route(self):
+    async def test_missing_distance_has_no_route(self):
         context, page, _ = selected_fixture("12:00:00")
         matrix = {**MATRIX, "distancesMeters": [[0, 2100, 900, 1100], [700, 0, None, 1900],
                                                [950, None, 0, 1200], [1250, 1700, 1900, 0]]}
         with self.assertRaisesRegex(builder.ItineraryNotFeasible, "unavailable for a complete route"):
             await self.build(context, page, matrix)
-        wrong_day = (context.trip_start_date + timedelta(days=1)).isoweekday()
-        page["selectedResults"]["temple"]["temple-1"]["hours"] = hours(wrong_day, "08:00", "09:00")
-        with self.assertRaisesRegex(builder.ItineraryNotFeasible, "listed opening hours"):
-            await self.build(context, page)
 
     async def test_legacy_or_hidden_selection_is_rejected_before_route(self):
         context, page, groups = selected_fixture("12:00:00")

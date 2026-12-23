@@ -1,9 +1,5 @@
 """Material suitability findings with the evidence needed to interpret them."""
 
-from datetime import datetime, timedelta
-
-from app.conversation_itinerary_opening import next_visit_start, opening_windows
-
 
 def suitability_warnings(place, request=None, unverified_preferences=()):
     if request is None and "suitabilityWarnings" in place:
@@ -49,25 +45,6 @@ def suitability_warnings(place, request=None, unverified_preferences=()):
     if unverified_preferences:
         add("unknown", f"Could not verify: {', '.join(unverified_preferences)}.",
             "Search matches do not establish venue facilities or ingredients")
-
-    if request is not None and request.visit_date is not None:
-        windows = opening_windows(place.get("hours"), request.visit_date)
-        if windows is None:
-            add("unknown", "Opening hours for the proposed day are unverified.", "Published regular hours unavailable")
-        elif not windows:
-            add("conflict", f"No published opening interval on {request.visit_date.isoformat()}.", "Published regular hours, Sri Lanka time")
-        elif request.start_time is not None and route.get("outboundDurationSeconds") is not None and route.get("plannedVisitSeconds") is not None:
-            arrival = datetime.combine(request.visit_date, request.start_time) + timedelta(seconds=route["outboundDurationSeconds"])
-            visit = route["plannedVisitSeconds"]
-            if next_visit_start(arrival, visit, windows) is None:
-                add("conflict", "The proposed visit does not fit the published opening hours for that day.",
-                    "Published regular hours and estimated arrival and visit duration")
-            elif not any(opens <= arrival and arrival + timedelta(seconds=visit) <= closes for opens, closes in windows):
-                add("caution", "The estimated arrival is outside a usable opening window. A later visit may fit.",
-                    "Published regular hours and estimated arrival and visit duration")
-        else:
-            add("unknown", "Opening hours are listed, but the proposed arrival or visit length is unverified.",
-                "Published regular hours with incomplete route or visit evidence")
 
     order = {"conflict": 0, "caution": 1, "unknown": 2}
     return sorted(warnings, key=lambda item: order[item["status"]])

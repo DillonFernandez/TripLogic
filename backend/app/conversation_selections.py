@@ -353,7 +353,7 @@ def apply_selections(
         if ids:
             by_group[key] = {
                 identity: {k: value for k, value in lookup[key, identity].items()
-                           if k in {"name", "latitude", "longitude", "location", "weatherSuitability", "categories", "hours",
+                           if k in {"name", "latitude", "longitude", "location", "weatherSuitability", "categories",
                                     "suitabilityWarnings", "constraintEvidence", "venueAccessibility", "route"}}
                 for identity in ids
             }

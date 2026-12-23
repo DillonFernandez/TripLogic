@@ -18,31 +18,11 @@ MAXIMUM_SEARCH_RESULTS = 50
 ATTRIBUTION = ("Overture Maps Foundation · © OpenStreetMap contributors · "
                "https://www.openstreetmap.org/copyright · "
                "https://github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222")
-DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
 
 
 def create_search_client():
     # The existing caller scopes a batch of searches with an async context.
     return nullcontext()
-
-
-def _hours(raw):
-    if not raw:
-        return None
-    regular = []
-    # Only translate unambiguous weekly intervals. Do not infer holiday exceptions.
-    for rule in ("Mo-Su 00:00-24:00" if raw == "24/7" else raw).split(";"):
-        match = re.fullmatch(r"([A-Z][a-z])(?:-([A-Z][a-z]))? ([0-2]\d:[0-5]\d)-([0-2]\d:[0-5]\d)", rule.strip())
-        if not match:
-            return None
-        start, end, opens, closes = match.groups()
-        end = end or start
-        if start not in DAYS or end not in DAYS or opens >= "24:00" or closes > "24:00" or opens == closes:
-            return None
-        for n in range((DAYS.index(end) - DAYS.index(start)) % 7 + 1):
-            regular.append(dict(day=(DAYS.index(start)+n)%7+1, openingTime=opens, closingTime=closes,
-                                overnight=closes < opens, allDay=opens == "00:00" and closes == "24:00"))
-    return {"regular": regular, "display": raw, "openNow": None, "isLocalHoliday": None}
 
 
 def _key(value):
@@ -89,7 +69,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 SELECT p.* FROM spatial s JOIN places p ON p.rowid=s.id
                 WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=?
             """, (lon+dx,lon-dx,lat+dy,lat-dy)):
-                uid,name,kind,label,x,y,locality,address,hours,cuisine,access,sources = row
+                uid,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
                 if kind == "attraction" and disputed_attraction(uid, name, label):
                     continue
                 if ids and not ids.intersection(_parents(kind,label)):
@@ -111,7 +91,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
     seen = {}
     unique = []
     for priority, relevance, dist, uid, identity, row in sorted(rows):
-        _,name,kind,label,x,y,locality,address,hours,cuisine,access,sources = row
+        _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
         nearby = seen.setdefault((identity,kind), [])
         if any(_distance(y,x,a,b) <= 35 for a,b in nearby):
             continue
@@ -119,7 +99,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
         unique.append((relevance, dist, priority, uid, row))
     results = []
     for _,dist,priority,uid,row in sorted(unique)[:limit]:
-        _,name,kind,label,x,y,locality,address,hours,cuisine,access,sources = row
+        _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
         labels = [label]
         if kind == "restaurant":
             labels.extend(part.replace("_"," ").title()+" Restaurant" for part in cuisine.split(";")
@@ -128,7 +108,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                         displayAddress=", ".join(dict.fromkeys(filter(None,(address,locality,"Sri Lanka")))))
         results.append(dict(id=uid,name=name,latitude=y,longitude=x,distanceMeters=round(dist),
                             categories=[dict(id=_category(c) or None,name=c) for c in dict.fromkeys(labels)],
-                            location=location, telephone=None, website=None, hours=_hours(hours),
+                            location=location, telephone=None, website=None,
                             source="OpenStreetMap" if priority else "Overture Maps", attribution=ATTRIBUTION))
     return results
 

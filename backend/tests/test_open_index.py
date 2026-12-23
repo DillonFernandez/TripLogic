@@ -9,22 +9,12 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app.config import get_settings
-from app.open_places import _hours, _distance, _has_conflicting_locality, search_places
+from app.open_places import _distance, _has_conflicting_locality, search_places
 from app.recommendation_engine import generate_recommendations
 from app.recommendation_models import RecommendationRequest, PlaceFilter
 
 
 class OpenIndexTests(IsolatedAsyncioTestCase):
-    def test_hours(self):
-        self.assertIsNone(_hours("Mo-Fr 08:30-18:00; PH off"))
-        self.assertIsNone(_hours("Mo 28:00-06:00"))
-        self.assertIsNone(_hours(""))
-        self.assertEqual(len(_hours("24/7")["regular"]), 7)
-        self.assertTrue(all(t["allDay"] for t in _hours("24/7")["regular"]))
-        self.assertEqual([r["day"] for r in _hours("Sa-Mo 08:00-17:00")["regular"]], [6, 7, 1])
-        self.assertTrue(_hours("Mo 20:00-02:00")["regular"][0]["overnight"])
-        self.assertEqual(len(_hours("Mo 09:00-12:00; Mo 13:00-18:00")["regular"]), 2)
-
     def test_locality(self):
         for actual, conflict in [("Kandy", False), ("Kandy City", False), ("Matale", True),
                                  ("", False), ("මහනුවර", False)]:
@@ -69,7 +59,7 @@ class OpenIndexTests(IsolatedAsyncioTestCase):
                                              near="Kandy, Sri Lanka", radius=500, sort="DISTANCE")
                 self.assertEqual([r["id"] for r in result], ["00","03","13"])
                 self.assertIsNone(result[-1]["location"]["locality"])
-                self.assertIsNone(result[-1]["hours"])
+                self.assertNotIn("hours", result[-1])
                 self.assertEqual(await search_places(query="' OR 1=1",latitude=7.29,longitude=80.63), [])
 
 

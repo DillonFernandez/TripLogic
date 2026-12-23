@@ -10,7 +10,6 @@ from app.conversation_models import FixedTravelPlace
 from app.conversation_weather import ForecastHour
 from app.recommendation_models import SRI_LANKA_TIMEZONE
 from test_selected_routes_ib11 import selected_fixture
-from test_single_day_constraints_ib19 import hours
 
 TODAY = date(2026, 12, 14)
 CLOCK = datetime(2026, 12, 14, 6, tzinfo=SRI_LANKA_TIMEZONE)
@@ -48,7 +47,7 @@ class MultiDayScheduleTests(IsolatedAsyncioTestCase):
         return result
 
     def reconcile(self, itinerary):
-        keys = ("travelSeconds", "visitSeconds", "restSeconds", "reservedBufferSeconds", "openingWaitSeconds",
+        keys = ("travelSeconds", "visitSeconds", "restSeconds", "reservedBufferSeconds", 
                 "mealWaitSeconds", "accommodationSeconds", "stayWaitSeconds")
         for day in itinerary["days"]:
             start = datetime.fromisoformat(day["startTime"])
@@ -63,21 +62,6 @@ class MultiDayScheduleTests(IsolatedAsyncioTestCase):
             self.assertEqual(cursor, finish)
         for key in (*keys, "totalDurationSeconds"):
             self.assertEqual(itinerary[key], sum(day[key] for day in itinerary["days"]))
-
-    async def test_two_day_allocation_obeys_openings_and_uses_directed_travel(self):
-        context, page = context_for(2)
-        for i, place in enumerate(page["selectedResults"]["temple"].values()):
-            day = TODAY + timedelta(days=i)
-            place["hours"] = hours(day.isoweekday(), "11:00", "14:00")
-        text, itinerary = await self.schedule(context, page)
-        self.assertIn("multi-day itinerary", text)
-        self.assertEqual([[stop["id"] for stop in day["stops"]] for day in itinerary["days"]],
-                         [["temple-1"], ["temple-2"]])
-        self.assertEqual([day["base"]["name"] for day in itinerary["days"]], ["Kandy", "Kandy"])
-        self.assertEqual(itinerary["days"][-1]["endpoint"]["name"], "Peradeniya")
-        self.assertGreater(itinerary["openingWaitSeconds"], 0)
-        self.assertEqual(itinerary["days"][0]["travelSeconds"], 288)
-        self.reconcile(itinerary)
 
     async def test_three_days_and_fourteen_days_reconcile_exactly(self):
         for days in (3, 14):
@@ -115,8 +99,6 @@ class MultiDayScheduleTests(IsolatedAsyncioTestCase):
         context, page = context_for(2)
         group = context.request_groups[0].model_copy(update={"preferences": ["180-minute visit"]})
         context = context.model_copy(update={"request_groups": [group]})
-        for place in page["selectedResults"]["temple"].values():
-            place["hours"] = hours(TODAY.isoweekday(), "08:00", "17:00")
         _, route = await self.schedule(context, page, seconds=700)
         self.assertGreater(route["restSeconds"], 0)
         self.assertGreater(route["reservedBufferSeconds"], 0)

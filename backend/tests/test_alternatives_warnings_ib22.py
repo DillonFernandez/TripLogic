@@ -105,7 +105,7 @@ class AlternativesTests(TestCase):
 
 
 class WarningsTests(TestCase):
-    def test_material_issues_are_separate_and_do_not_use_open_now_as_future_proof(self):
+    def test_material_issues_are_separate_and_say_nothing_about_opening_hours(self):
         place = {
             "route": route(600, timeFeasible=False),
             "weatherSuitability": {"status": "caution", "message": "Rain could affect the visit."},
@@ -119,9 +119,9 @@ class WarningsTests(TestCase):
         }
         request = SimpleNamespace(visit_date=date(2026, 12, 17), start_time=time(9))
         warnings = suitability_warnings(place, request, ("allergen separation",))
-        self.assertEqual(len(warnings), 6)
+        self.assertEqual(len(warnings), 5)
         self.assertIn("Venue operator (2026-12-01)", [warn["evidence"] for warn in warnings])
-        self.assertTrue(any(warn["status"] == "unknown" and "Opening hours" in warn["message"] for warn in warnings))
+        self.assertFalse(any("opening" in warn["message"].casefold() for warn in warnings))
         self.assertTrue(any(warn["status"] == "unknown" and "allergen separation" in warn["message"] for warn in warnings))
 
     def test_selection_keeps_warned_stop_and_preserves_all_evidence(self):
@@ -130,10 +130,10 @@ class WarningsTests(TestCase):
         place = pool[0]["result"]["topRecommendations"][0]
         place["suitabilityWarnings"] = [
             {"status": "conflict", "message": "Does not fit available time.", "evidence": "Routed estimate"},
-            {"status": "unknown", "message": "Opening hours unverified.", "evidence": "No published hours"},
+            {"status": "unknown", "message": "Parking unverified.", "evidence": "No parking evidence"},
         ]
         updated, text, selected = apply_selections("Select temples 1", context, new_state(context, "seed", pool), pool)
         self.assertIn("Routed estimate", text)
-        self.assertIn("No published hours", text)
+        self.assertIn("No parking evidence", text)
         self.assertEqual(updated.selected_place_ids, ["t-1"])
         self.assertEqual(selected["selectedResults"]["t"]["t-1"]["suitabilityWarnings"], place["suitabilityWarnings"])

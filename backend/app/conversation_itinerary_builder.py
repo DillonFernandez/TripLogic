@@ -13,7 +13,6 @@ from app.conversation_models import (
 )
 from app.conversation_trip_window import sri_lanka_now
 from app.conversation_itinerary_access import access_barrier, access_notices, access_order_penalty, fixed_place_access
-from app.conversation_itinerary_opening import next_visit_start, opening_windows
 from app.conversation_itinerary_timing import (
     STOP_BUFFER_SECONDS,
     leg_buffer_seconds,
@@ -52,7 +51,7 @@ class SelectedRouteOverrun(ItineraryNotFeasible):
         self.itinerary_data = itinerary_data
         summary = (
             f"The selected route needs at least {_format_duration(required_seconds)} including travel, "
-            f"visits, extra time for delays and any wait for opening. Available time is {_format_duration(available_seconds)}. "
+            f"visits and extra time for delays. Available time is {_format_duration(available_seconds)}. "
             f"You need {_format_duration(self.additional_seconds)} more."
         )
         if suggestions:
@@ -60,9 +59,8 @@ class SelectedRouteOverrun(ItineraryNotFeasible):
                 f"Remove {' and '.join(option['stopNames'])} to save {_format_duration(option['secondsSaved'])}. "
                 f"The best remaining order needs {_format_duration(option['requiredSeconds'])}, including "
                 f"{_format_duration(option['travelSeconds'])} travel, "
-                f"{_format_duration(option['visitSeconds'])} visits, "
-                f"{_format_duration(option['bufferSeconds'])} extra time for delays and "
-                f"{_format_duration(option['openingWaitSeconds'])} waiting."
+                f"{_format_duration(option['visitSeconds'])} visits and "
+                f"{_format_duration(option['bufferSeconds'])} extra time for delays."
                 for option in suggestions
             ]
             summary += "\n\nRemoval options\n" + "\n".join(lines)
@@ -189,14 +187,13 @@ async def build_conversation_itinerary(
 
     schedule_args = (start, base_name, endpoint[0], travel_mode, candidates)
     positions = tuple(range(1, len(candidates) + 1))
-    hours = [opening_windows(candidate.get("hours"), start.date()) for candidate in candidates]
-    options = _route_options(schedule_args, positions, metrics, endpoint_index, hours, allowance)
+    options = _route_options(schedule_args, positions, metrics, endpoint_index, allowance)
     if not options:
         if not any(_route_legs(metrics[0], order, endpoint_index) is not None
                    and _route_legs(metrics[1], order, endpoint_index, rounded=False) is not None
                    for order in permutations(positions)):
             raise ItineraryNotFeasible("Route durations or distances are unavailable for a complete route through every selected and required stop.")
-        raise ItineraryNotFeasible("I could not place every selected and required visit within its listed opening hours and the same Sri Lankan day. Your choices are unchanged.")
+        raise ItineraryNotFeasible("I could not place every selected and required visit within the same Sri Lankan day. Your choices are unchanged.")
     shortest, route = options[0]
     overrun = shortest.seconds > allowance
     forecasts = await load_confirmed_forecasts(context, [locations[index] for index in positions])
@@ -237,16 +234,11 @@ async def build_conversation_itinerary(
         f"\nPlanned time: {_format_duration(total)} "
         f"({_format_duration(sum(legs))} travel, {_format_duration(sum(visits))} visits, "
         f"{_format_duration(buffer_seconds)} extra time for delays"
-        + (f", {_format_duration(route.wait_seconds)} waiting for opening" if route.wait_seconds else "")
-        + ")."
+        ")."
     )
     if not overrun:
         text += f"\nTime remaining before {_format_time(deadline)}: {_format_duration(allowance - total)}."
     text += f"\nRoute distance: {route.distance / 1000:.2f} km."
-    if unknown_hours := [stop["name"] for stop in stops if stop["openingStatus"] == "unknown"]:
-        text += "\nOpening hours are unverified for " + ", ".join(unknown_hours) + "."
-    if any(stop["openingStatus"] == "fitsListedHours" for stop in stops):
-        text += "\nScheduled visits use listed regular hours where available. Confirm date-specific changes with each place."
     for notice in access_notices([*stops, *base_access]):
         text += f"\n{notice}"
     if access_reordered:
@@ -279,7 +271,6 @@ async def build_conversation_itinerary(
         "arrivalTime": finish.isoformat(),
         "travelSeconds": sum(legs),
         "routeDistanceMeters": round(route.distance, 3),
-        "openingWaitSeconds": route.wait_seconds,
         "timezone": "Asia/Colombo",
         "visitSeconds": sum(visits),
         "reservedBufferSeconds": buffer_seconds,
@@ -300,7 +291,7 @@ async def build_conversation_itinerary(
         ],
     }
     if overrun:
-        suggestions = _removal_suggestions(schedule_args, shortest, positions, metrics, endpoint_index, hours, allowance)
+        suggestions = _removal_suggestions(schedule_args, shortest, positions, metrics, endpoint_index, allowance)
         raise SelectedRouteOverrun(total, allowance, suggestions, text, itinerary)
     return text, itinerary
 
@@ -315,7 +306,7 @@ def _route_legs(matrix: list, order: tuple[int, ...], endpoint: int, *, rounded:
     return legs
 
 
-def _route_options(schedule_args, positions, metrics, endpoint, hours, allowance):
+def _route_options(schedule_args, positions, metrics, endpoint, allowance):
     durations, distances = metrics
     candidates = schedule_args[-1]
     options = []
@@ -325,12 +316,12 @@ def _route_options(schedule_args, positions, metrics, endpoint, hours, allowance
         if legs is None or metres is None:
             continue
         minimum_visits = [candidates[index - 1]["visit"].minimum for index in order]
-        minimum = _build_schedule(*schedule_args, order, minimum_visits, legs, metres, hours)
+        minimum = _build_schedule(*schedule_args, order, minimum_visits, legs, metres)
         if minimum is None:
             continue
-        available_for_visits = allowance - sum(legs) - minimum.buffer_seconds - minimum.wait_seconds
+        available_for_visits = allowance - sum(legs) - minimum.buffer_seconds
         visits = _allocate_visit_time(candidates, order, available_for_visits)
-        preferred = (_build_schedule(*schedule_args, order, visits, legs, metres, hours)
+        preferred = (_build_schedule(*schedule_args, order, visits, legs, metres)
                      if visits != minimum_visits else minimum)
         if preferred is None or preferred.seconds > allowance:
             preferred = minimum
@@ -338,7 +329,7 @@ def _route_options(schedule_args, positions, metrics, endpoint, hours, allowance
     return sorted(options, key=lambda option: (option[0].seconds, option[0].distance, option[0].order))
 
 
-def _removal_suggestions(schedule_args, original, positions, metrics, endpoint, hours, allowance):
+def _removal_suggestions(schedule_args, original, positions, metrics, endpoint, allowance):
     candidates = schedule_args[-1]
     removable = tuple(i for i in positions if not candidates[i - 1].get("required"))
     for count in range(1, len(removable) + 1):
@@ -347,7 +338,7 @@ def _removal_suggestions(schedule_args, original, positions, metrics, endpoint, 
             retained = tuple(i for i in positions if i not in dropped)
             if not any(candidates[i - 1]["requestGroupId"] is not None for i in retained):
                 continue
-            options = _route_options(schedule_args, retained, metrics, endpoint, hours, allowance)
+            options = _route_options(schedule_args, retained, metrics, endpoint, allowance)
             if not options or options[0][0].seconds > allowance:
                 continue
             revised = options[0][0]
@@ -360,7 +351,6 @@ def _removal_suggestions(schedule_args, original, positions, metrics, endpoint, 
                 "travelSeconds": sum(revised.legs),
                 "visitSeconds": sum(revised.visits),
                 "bufferSeconds": revised.buffer_seconds,
-                "openingWaitSeconds": revised.wait_seconds,
             })
         if suggestions:
             return sorted(suggestions, key=lambda option: (-option["secondsSaved"], option["stopIds"]))[:3]
@@ -477,7 +467,6 @@ def _explicit_candidates(
                 "requestGroupId": group.id, "explanation": None,
                 "categories": [entry["name"] for entry in place.get("categories", [])
                                if isinstance(entry, dict) and isinstance(entry.get("name"), str)],
-                "hours": place.get("hours"),
                 "venueAccessibility": access.payload() if access is not None else None,
                 "constraintAccess": constraint_access.payload() if constraint_access is not None else None,
             })
@@ -728,11 +717,10 @@ class ScheduledRoute:
     distances: list[float]
     leg_buffers: list[int]
     visits: list[int]
-    wait_seconds: int
 
     @property
     def seconds(self) -> int:
-        return sum(self.legs) + sum(self.visits) + self.buffer_seconds + self.wait_seconds
+        return sum(self.legs) + sum(self.visits) + self.buffer_seconds
 
     @property
     def buffer_seconds(self) -> int:
@@ -743,11 +731,10 @@ class ScheduledRoute:
         return sum(self.distances)
 
 
-def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, legs, distances, hours):
+def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, legs, distances):
     cursor = start
     lines = [f"Your itinerary for {start.strftime('%d %b %Y')}", f"{_format_time(start)} Start at {origin}"]
     stops = []
-    wait_seconds = 0
     buffers = [leg_buffer_seconds(seconds) for seconds in legs]
     for position, (seconds, buffer) in enumerate(zip(legs, buffers, strict=True)):
         index = order[position] - 1 if position < len(order) else None
@@ -762,17 +749,10 @@ def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, le
         if candidate is None:
             lines.append(f"{_format_time(cursor)} Finish at {endpoint}")
             break
-        earliest_start = arrival + timedelta(seconds=STOP_BUFFER_SECONDS)
-        visit_start = next_visit_start(earliest_start, visits[position], hours[index])
-        if visit_start is None:
-            return None
+        visit_start = arrival + timedelta(seconds=STOP_BUFFER_SECONDS)
         visit_end = visit_start + timedelta(seconds=visits[position])
-        wait = int((visit_start - earliest_start).total_seconds())
-        wait_seconds += wait
         basis = "your specified duration" if candidate["visit"].supplied else "estimated visit"
-        lines.append(f"{_format_time(arrival)} to {_format_time(earliest_start)} Extra time for delays")
-        if wait:
-            lines.append(f"{_format_time(earliest_start)} to {_format_time(visit_start)} Wait for listed opening")
+        lines.append(f"{_format_time(arrival)} to {_format_time(visit_start)} Extra time for delays")
         lines.append(f"{_format_time(visit_start)} to {_format_time(visit_end)} {destination} ({basis})")
         stops.append({
             **{key: candidate[key] for key in ("id", "name", "recommendationType", "latitude", "longitude", "explanation")},
@@ -788,8 +768,6 @@ def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, le
             "travelDistanceMeters": distances[position],
             "legBufferSeconds": buffer,
             "stopBufferSeconds": STOP_BUFFER_SECONDS,
-            "openingWaitSeconds": wait,
-            "openingStatus": "unknown" if hours[index] is None else "fitsListedHours",
             "venueAccessibilityStatus": (candidate.get("venueAccessibility") or {}).get("status"),
             **({"venueAccessibility": candidate["venueAccessibility"]} if candidate.get("venueAccessibility") else {}),
             "visitDurationSource": "traveller" if candidate["visit"].supplied else "estimate",
@@ -797,7 +775,7 @@ def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, le
         cursor = visit_end
     if cursor.date() != start.date():
         return None
-    return ScheduledRoute(order, "\n".join(lines), stops, cursor, legs, distances, buffers, visits, wait_seconds)
+    return ScheduledRoute(order, "\n".join(lines), stops, cursor, legs, distances, buffers, visits)
 
 
 def _format_duration(value: int) -> str:

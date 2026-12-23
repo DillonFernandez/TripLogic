@@ -12,7 +12,6 @@ from app.conversation_itinerary_builder import (
     _route_anchor, _route_endpoint, _verify_itinerary_constraints,
 )
 from app.conversation_itinerary_access import access_notices, access_order_penalty
-from app.conversation_itinerary_opening import next_visit_start, opening_windows
 from app.conversation_itinerary_stays import Stay, accommodation_plan
 from app.conversation_itinerary_timing import (
     STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, scheduled_travel_seconds,
@@ -174,35 +173,26 @@ class Schedule:
         if route.work_seconds and route.work_seconds + STOP_BUFFER_SECONDS + duration > _REST_AFTER:
             route = self._append(route, "rest", _REST_SECONDS)
         route = self._append(route, "buffer", STOP_BUFFER_SECONDS)
-        windows = opening_windows(candidate.get("hours"), day.start.date())
-        meal = None
+        visit, meal = route.finish, None
         if candidate["recommendationType"] == "restaurant":
             used = {stop.get("meal") for stop in route.visits}
             options = []
-            for label, (opening, closing) in _MEALS.items():
+            for label, (earliest, latest) in _MEALS.items():
                 if label in used or label not in candidate["mealOptions"]:
                     continue
-                left = datetime.combine(day.start.date(), opening)
-                right = datetime.combine(day.start.date(), closing)
-                slots = [(left, right)] if windows is None else [
-                    (max(start, left), min(end, right)) for start, end in windows
-                    if start < right and left < end
-                ]
-                if (slot := next_visit_start(route.finish, duration, slots)) is not None:
+                slot = max(route.finish, datetime.combine(day.start.date(), earliest))
+                if slot + timedelta(seconds=duration) <= datetime.combine(day.start.date(), latest):
                     options.append((slot, label))
-            visit, meal = min(options) if options else (None, None)
-        else:
-            visit = next_visit_start(route.finish, duration, windows)
-        if visit is None:
-            return None
-        route = self._append(route, "mealWait" if meal else "openingWait", int((visit - route.finish).total_seconds()))
+            if not options:
+                return None
+            visit, meal = min(options)
+            route = self._append(route, "mealWait", int((visit - route.finish).total_seconds()))
         route = self._append(route, "visit", duration, name=candidate["name"], id=candidate["id"], meal=meal,
                              visitDurationSource="traveller" if candidate["visit"].supplied else "estimate")
         if route.finish > day.deadline:
             return None
         stop = {key: candidate[key] for key in ("id", "name", "latitude", "longitude", "recommendationType")}
         stop.update(visitStart=visit.isoformat(), visitEnd=route.finish.isoformat(), visitSeconds=duration,
-                    openingStatus="unknown" if windows is None else "fitsListedHours",
                     visitDurationSource="traveller" if candidate["visit"].supplied else "estimate",
                     venueAccessibilityStatus=(candidate.get("venueAccessibility") or {}).get("status"),
                     meal=meal)
@@ -294,7 +284,7 @@ class Schedule:
 def _day_data(day: Day, route: Route) -> dict:
     totals = {key: sum(event["seconds"] for event in route.events if event["type"] == category)
               for key, category in (("travelSeconds", "travel"), ("visitSeconds", "visit"), ("restSeconds", "rest"),
-                                    ("reservedBufferSeconds", "buffer"), ("openingWaitSeconds", "openingWait"),
+                                    ("reservedBufferSeconds", "buffer"),
                                     ("accommodationSeconds", "accommodation"), ("stayWaitSeconds", "waiting"),
                                     ("mealWaitSeconds", "mealWait"))}
     return {"date": day.start.date().isoformat(), "startTime": day.start.isoformat(),
@@ -314,7 +304,7 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
             kind = event["type"]
             label = event.get("name") or {
                 "rest": "Rest", "buffer": "Extra time for delays", "waiting": "Wait for planned accommodation time",
-                "mealWait": "Wait for meal window", "openingWait": "Wait for listed opening",
+                "mealWait": "Wait for meal window",
                 "travel": f"Travel to {event.get('destination')}",
             }.get(kind, kind)
             if meal := event.get("meal"):
@@ -338,16 +328,11 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
                      f"{_format_duration(totals['visitSeconds'])} visits · "
                      f"{_format_duration(totals['restSeconds'])} rest · "
                      f"{_format_duration(totals['reservedBufferSeconds'])} extra time for delays · "
-                     f"{_format_duration(totals['openingWaitSeconds'] + totals['stayWaitSeconds'] + totals['mealWaitSeconds'])} wait"
+                     f"{_format_duration(totals['stayWaitSeconds'] + totals['mealWaitSeconds'])} wait"
                      + (f" · {_format_duration(totals['accommodationSeconds'])} accommodation"
                         if totals["accommodationSeconds"] else ""))
     elapsed = sum((route.finish - day.start).total_seconds() for day, route in zip(days, routes, strict=True))
     lines.append(f"\nTotal scheduled time across {len(days)} days: {_format_duration(int(elapsed))}.")
-    unknown = [stop["name"] for route in routes for stop in route.visits if stop["openingStatus"] == "unknown"]
-    if unknown:
-        lines.append("Opening hours are unverified for " + ", ".join(unknown) + ".")
-    if any(stop["openingStatus"] == "fitsListedHours" for route in routes for stop in route.visits):
-        lines.append("The itinerary uses listed regular hours. Confirm date-specific changes with each venue.")
     if notices := access_notices([*(stop for route in routes for stop in route.visits), *bases]):
         lines.extend(["", *notices])
     if mode == "wheelchair":
@@ -446,7 +431,7 @@ async def build_multi_day_itinerary(
         )
         evidence = "Some directed route estimates are unavailable. " if some_missing else ""
         raise ItineraryNotFeasible(
-            evidence + "I could not find a complete multi-day schedule using the verified route legs, listed hours and daily limits. "
+            evidence + "I could not find a complete multi-day schedule using the verified route legs and daily limits. "
             "All selections are unchanged. Would you like to adjust the trip window, remove a stop, or clarify a location?"
         )
     scheduler.forecasts = await load_confirmed_forecasts(context, points)
@@ -462,7 +447,7 @@ async def build_multi_day_itinerary(
             stop["visitWeather"] = scheduler.conditions(stop)
     totals = {key: sum(day[key] for day in daily) for key in (
         "travelSeconds", "visitSeconds", "restSeconds", "reservedBufferSeconds",
-        "openingWaitSeconds", "accommodationSeconds", "stayWaitSeconds", "mealWaitSeconds",
+        "accommodationSeconds", "stayWaitSeconds", "mealWaitSeconds",
         "totalDurationSeconds", "routeDistanceMeters",
     )}
     totals["routeDistanceMeters"] = round(totals["routeDistanceMeters"], 3)

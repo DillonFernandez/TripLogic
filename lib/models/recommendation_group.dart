@@ -122,7 +122,6 @@ class PlaceRecommendation {
     this.latitude,
     this.longitude,
     this.distanceMeters,
-    this.hours,
     this.telephone,
     this.website,
     this.route,
@@ -173,11 +172,6 @@ class PlaceRecommendation {
 
     final scoreBreakdownMap = _mapValue(json['scoreBreakdown']);
 
-    final hoursMap = _mapValue(json['hours']);
-    final parsedHours = hoursMap == null
-        ? null
-        : RecommendationOpeningHours.fromJson(hoursMap);
-
     return PlaceRecommendation(
       id: _stringValue(json['id']) ?? '',
       name: _stringValue(json['name']) ?? '',
@@ -188,7 +182,6 @@ class PlaceRecommendation {
       latitude: _doubleValue(json['latitude']),
       longitude: _doubleValue(json['longitude']),
       distanceMeters: _integerValue(json['distanceMeters']),
-      hours: parsedHours?.hasVerifiedData == true ? parsedHours : null,
       telephone: _stringValue(json['telephone']),
       website: _stringValue(json['website']),
       route: routeMap == null ? null : RecommendationRoute.fromJson(routeMap),
@@ -233,7 +226,6 @@ class PlaceRecommendation {
   final double? latitude;
   final double? longitude;
   final int? distanceMeters;
-  final RecommendationOpeningHours? hours;
 
   final String? telephone;
   final String? website;
@@ -290,97 +282,6 @@ class RecommendationConstraintCheck {
   final String? kind;
   final String? strength;
   final String? status;
-}
-
-class RecommendationOpeningHours {
-  RecommendationOpeningHours({
-    required List<RecommendationOpeningInterval> regular,
-    this.openNow,
-    this.isLocalHoliday,
-    this.display,
-  }) : regular = List<RecommendationOpeningInterval>.unmodifiable(regular);
-
-  factory RecommendationOpeningHours.fromJson(Map<String, dynamic> json) {
-    final regular = <RecommendationOpeningInterval>[];
-    final rawRegular = json['regular'];
-
-    if (rawRegular is List) {
-      for (final rawInterval in rawRegular) {
-        final intervalMap = _mapValue(rawInterval);
-
-        if (intervalMap == null) {
-          continue;
-        }
-
-        final interval = RecommendationOpeningInterval.fromJson(intervalMap);
-
-        if (interval != null) {
-          regular.add(interval);
-        }
-      }
-    }
-
-    return RecommendationOpeningHours(
-      regular: regular,
-      openNow: json['openNow'] is bool ? json['openNow'] as bool : null,
-      isLocalHoliday: json['isLocalHoliday'] is bool
-          ? json['isLocalHoliday'] as bool
-          : null,
-      display: _stringValue(json['display']),
-    );
-  }
-
-  final List<RecommendationOpeningInterval> regular;
-  final bool? openNow;
-  final bool? isLocalHoliday;
-  final String? display;
-
-  bool get hasVerifiedData {
-    return regular.isNotEmpty ||
-        openNow != null ||
-        isLocalHoliday != null ||
-        display != null;
-  }
-}
-
-class RecommendationOpeningInterval {
-  const RecommendationOpeningInterval({
-    required this.day,
-    required this.openingTime,
-    required this.closingTime,
-    this.overnight,
-    this.allDay,
-  });
-
-  static RecommendationOpeningInterval? fromJson(Map<String, dynamic> json) {
-    final day = _integerValue(json['day']);
-    final openingTime = _stringValue(json['openingTime']);
-    final closingTime = _stringValue(json['closingTime']);
-
-    if (day == null ||
-        day < 1 ||
-        day > 7 ||
-        openingTime == null ||
-        !_isHoursTime(openingTime, allow24: false) ||
-        closingTime == null ||
-        !_isHoursTime(closingTime, allow24: true)) {
-      return null;
-    }
-
-    return RecommendationOpeningInterval(
-      day: day,
-      openingTime: openingTime,
-      closingTime: closingTime,
-      overnight: json['overnight'] is bool ? json['overnight'] as bool : null,
-      allDay: json['allDay'] is bool ? json['allDay'] as bool : null,
-    );
-  }
-
-  final int day;
-  final String openingTime;
-  final String closingTime;
-  final bool? overnight;
-  final bool? allDay;
 }
 
 class RecommendationPlaceCategory {
@@ -646,14 +547,6 @@ double? _doubleValue(dynamic value) {
   }
 
   return null;
-}
-
-bool _isHoursTime(String value, {required bool allow24}) {
-  if (allow24 && value == '24:00') {
-    return true;
-  }
-
-  return RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$').hasMatch(value);
 }
 
 Map<String, dynamic>? _mapValue(dynamic value) {

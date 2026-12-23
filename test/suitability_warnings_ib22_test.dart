@@ -33,8 +33,8 @@ void main() {
             'suitabilityWarnings': [
               {
                 'status': 'conflict',
-                'message': 'The visit does not fit the published hours.',
-                'evidence': 'Published regular hours and estimated arrival',
+                'message': 'The visit does not fit the available time.',
+                'evidence': 'Directed route estimate and trip timing',
               },
               {
                 'status': 'unknown',

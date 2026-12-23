@@ -753,7 +753,7 @@ const _termsSections = <_LegalSectionData>[
     number: '2',
     title: 'Recommendations and Guidance',
     paragraphs: [
-      'Recommendations are provided for general guidance. Place details, opening hours, and weather conditions can change.',
+      'Recommendations are provided for general guidance. Place details and weather conditions can change.',
       'You should verify important information with the relevant venue or official service before travelling.',
     ],
   ),

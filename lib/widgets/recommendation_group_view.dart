@@ -189,10 +189,6 @@ class _PlaceRecommendationCard extends StatelessWidget {
           text: recommendation.location!.displayAddress!,
         ),
       _InformationRow(
-        icon: Icons.access_time_rounded,
-        text: _hoursDescription(recommendation.hours),
-      ),
-      _InformationRow(
         icon: Icons.straighten_rounded,
         text: _distanceDescription(recommendation),
       ),
@@ -603,61 +599,6 @@ String _routeDescription(RecommendationRoute route) {
   }
 
   return parts.join(' · ');
-}
-
-String _hoursDescription(RecommendationOpeningHours? hours) {
-  if (hours == null) {
-    return 'Hours: Not available';
-  }
-
-  final display = hours.display;
-
-  if (display != null) {
-    return 'Hours: $display';
-  }
-
-  if (hours.regular.isEmpty) {
-    return 'Hours: Not available';
-  }
-
-  final intervalsByDay = <int, List<RecommendationOpeningInterval>>{};
-
-  for (final interval in hours.regular) {
-    intervalsByDay.putIfAbsent(interval.day, () => []).add(interval);
-  }
-
-  final daySchedules = <String>[];
-
-  for (final day in intervalsByDay.keys.toList()..sort()) {
-    final intervals = intervalsByDay[day]!;
-    final schedule = intervals.map(_openingIntervalDescription).join(', ');
-    daySchedules.add('${_weekdayName(day)} $schedule');
-  }
-
-  return 'Hours: ${daySchedules.join('; ')}';
-}
-
-String _openingIntervalDescription(RecommendationOpeningInterval interval) {
-  if (interval.allDay == true) {
-    return 'Open 24 hours';
-  }
-
-  final overnightLabel = interval.overnight == true ? ' (next day)' : '';
-
-  return '${interval.openingTime}–${interval.closingTime}$overnightLabel';
-}
-
-String _weekdayName(int day) {
-  return switch (day) {
-    1 => 'Mon',
-    2 => 'Tue',
-    3 => 'Wed',
-    4 => 'Thu',
-    5 => 'Fri',
-    6 => 'Sat',
-    7 => 'Sun',
-    _ => '',
-  };
 }
 
 String _distanceDescription(PlaceRecommendation recommendation) {

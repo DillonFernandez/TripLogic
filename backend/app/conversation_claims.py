@@ -130,7 +130,7 @@ def unverified_information_reply(message: str) -> str | None:
     if re.match(r"^\s*(?:(?:can|could) you\s+)?(?:find|show|recommend|plan|build|create|change|add|look for)\b", text):
         return None
     if re.search(r"\b(?:open(?:ing)?|clos(?:ed|es|ing))\b", text):
-        return "I can't verify current opening hours from this chat. Check the venue directly before visiting."
+        return "I can't check that here. Please contact the venue directly before you visit."
     if re.search(r"\b(?:allerg\w*|vegetarian|vegan|halal|gluten|wheelchair|accessib\w*|suitab\w*|facilit\w*|amenit\w*|parking)\b", text):
         return "I can't verify that requirement from the available information. Search matches can help find options, and the venue can confirm the details."
     return None
