@@ -186,6 +186,11 @@ def next_page(
         if all(_KIND[word] == kind for word in generic_kinds) and terms - generic_kinds <= label_terms:
             candidates.append((group, request_group))
 
+    if len(candidates) > 1 and not generic:
+        # "Mirissa, Weligama, Matara District" also names Weligama, so prefer the group's own town.
+        own_town = [pair for pair in candidates if (place := pair[1].search_location) is not None
+                    and (town := _terms(place.locality_name or place.display_name.split(",")[0])) and town <= terms]
+        candidates = own_town or candidates
     if len(candidates) != 1:
         return (_REJECTION_GROUP_QUESTION if rejection else GROUP_QUESTION), [], None
     group, request_group = candidates[0]

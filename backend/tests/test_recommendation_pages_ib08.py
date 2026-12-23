@@ -316,6 +316,21 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         route.assert_not_called()
 
 
+class TownPageTests(unittest.TestCase):
+    def test_a_town_named_inside_another_groups_address_still_picks_one_group(self):
+        towns = {"w": ("Weligama", "Weligama, Matara District"), "m": ("Mirissa", "Mirissa, Weligama, Matara District")}
+        context = TravelContext(requestGroups=[
+            {**group(key, "beaches"), "searchLocation": {**KANDY, "localityName": town, "displayName": address}}
+            for key, (town, address) in towns.items()])
+        pool = ranked_groups([ranked(key, "beaches") for key in towns])
+        state = router.new_recommendation_page_state(context, "m1", pool)
+        for target, expected in (("Weligama beaches", "w"), ("Mirissa beaches", "m")):
+            with self.subTest(target=target):
+                _, [page], _ = next_page(target, context, state, pool)
+                self.assertEqual(page["requestGroupId"], expected)
+        self.assertEqual(next_page("beaches", context, state, pool)[0], GROUP_QUESTION)
+
+
 class FirestorePageTests(unittest.TestCase):
     def test_restart_resolves_saved_pool_without_rewriting_original_document(self):
         fixture = saved_chat_fixture.LifecycleTests()
