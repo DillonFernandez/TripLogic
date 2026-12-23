@@ -228,7 +228,8 @@ class PlaceRecommendation {
             .map(RecommendationWarning.fromJson)
             .where(
               (warning) =>
-                  warning.message.isNotEmpty && !_isRetiredHours(warning.message),
+                  warning.message.isNotEmpty &&
+                  !_isRetiredHours(warning.message),
             ),
       ),
       rank: _integerValue(json['rank']),
