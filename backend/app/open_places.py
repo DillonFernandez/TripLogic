@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.config import get_settings
+from app.place_address import display_address, town_names
 from app.place_quality import disputed_attraction, kept_apart, same_place, same_place_metres, spelling_key, true_label
 from app.sri_lanka_boundary import is_near_coast
 
@@ -131,6 +132,7 @@ def prepare_place_names():
     indexes = get_settings().overture_index, get_settings().osm_index
     _town_words(*indexes)
     _misplaced_copies(*indexes)
+    town_names(*indexes)
 
 
 class _KeptPlaces:
@@ -240,6 +242,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
         nearby.append((y,x))
         same.add(name, label, y, x, True)
         unique.append((relevance, dist, priority, uid, row))
+    indexes = settings.overture_index, settings.osm_index
     results = []
     for _,dist,priority,uid,row in sorted(unique)[:limit]:
         _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
@@ -248,7 +251,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
             labels.extend(part.replace("_"," ").title()+" Restaurant" for part in cuisine.split(";")
                           if re.fullmatch("[a-z_]{2,36}",part))
         location = dict(address=address or None, locality=locality or None, region=None, country="Sri Lanka",
-                        displayAddress=", ".join(dict.fromkeys(filter(None,(address,locality,"Sri Lanka")))))
+                        displayAddress=display_address(address, locality, y, x, indexes, uid))
         results.append(dict(id=uid,name=name,latitude=y,longitude=x,distanceMeters=round(dist),
                             categories=[dict(id=_category(c) or None,name=c) for c in dict.fromkeys(labels)],
                             location=location, telephone=None, website=None,

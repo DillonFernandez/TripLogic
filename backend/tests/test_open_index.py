@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from app.config import get_settings
 from app.open_places import _distance, _has_conflicting_locality, search_places, without_repeats
+from app.place_address import display_address
 from app.place_quality import same_place, spelling_key
 from app.recommendation_engine import generate_recommendations
 from app.recommendation_models import RecommendationRequest, PlaceFilter
@@ -104,6 +105,28 @@ class OpenIndexTests(IsolatedAsyncioTestCase):
 @skipUnless(get_settings().overture_index.is_file() and get_settings().osm_index.is_file(),
             "National extracts required for offline acceptance")
 class InstalledDataTests(IsolatedAsyncioTestCase):
+    async def test_real_places_say_where_they_are(self):
+        async def address(name, lat, lon):
+            found = await search_places(latitude=lat, longitude=lon, radius=5000, limit=50, query=name)
+            return next(place["location"]["displayAddress"] for place in found if place["name"] == name)
+
+        # A record without a town takes it from the places around it.
+        self.assertEqual(await address("Bodhimalu Temple", 7.29, 80.635), "Ehelepola Kumarihami Mawatha, Kandy, Sri Lanka")
+        self.assertEqual(await address("Galle Fort Lighthouse", 6.0245, 80.2194), "Galle, Sri Lanka")
+
+    def test_recorded_addresses_are_kept_and_completed(self):
+        settings = get_settings()
+        indexes = settings.overture_index, settings.osm_index
+        for address, locality, lat, lon, expected in (
+                ("619 Peradeniya Rd", "Kandy", 7.28, 80.62, "619 Peradeniya Rd, Kandy, Sri Lanka"),
+                ("550, Pelene, Weligama, Sri Lanka.", "Pelena West", 5.97, 80.43, "550, Pelene, Weligama, Pelena West, Sri Lanka"),
+                ("", "Katharagama UP", 6.42, 81.33, "Katharagama UP, Sri Lanka"),
+                ("Kandy - Jaffna Road", "", 7.8567, 80.6517, "Kandy - Jaffna Road, Dambulla, Sri Lanka")):
+            with self.subTest(address=address, locality=locality):
+                self.assertEqual(display_address(address, locality, lat, lon, indexes), expected)
+        # A remote place is given a distance, not a town it is not in.
+        self.assertRegex(display_address("", "", 6.45, 81.45, indexes), r"^\d+ km from .+, Sri Lanka$")
+
     async def test_real_repeats_are_shown_once(self):
         # One copy of each repeat has a town position or is filed as a historic site.
         for query, lat, lon in (("August Beach House", 5.973, 80.4366), ("Weligama Beach", 5.97, 80.43)):
