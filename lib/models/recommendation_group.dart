@@ -111,10 +111,6 @@ class RecommendationResult {
       ...moreRecommendations,
     ]);
   }
-
-  bool get isEmpty {
-    return allRecommendations.isEmpty;
-  }
 }
 
 String? _searchedPlace(Map<String, dynamic>? location) {
@@ -266,10 +262,6 @@ class PlaceRecommendation {
 
   bool get isValid {
     return id.trim().isNotEmpty && name.trim().isNotEmpty;
-  }
-
-  bool get hasCoordinates {
-    return latitude != null && longitude != null;
   }
 }
 

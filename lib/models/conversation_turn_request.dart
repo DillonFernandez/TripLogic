@@ -9,27 +9,6 @@ class ConversationDeviceLocation {
     this.approximate,
   });
 
-  factory ConversationDeviceLocation.fromJson(Map<String, dynamic> json) {
-    final latitude = _doubleValue(json['latitude']);
-    final longitude = _doubleValue(json['longitude']);
-    final capturedAt = _dateTimeValue(json['capturedAt']);
-    final accuracyMetres = _doubleValue(json['accuracyMetres']);
-
-    if (latitude == null || longitude == null || capturedAt == null) {
-      throw const FormatException(
-        'Device location requires latitude, longitude, and capturedAt.',
-      );
-    }
-
-    return ConversationDeviceLocation(
-      latitude: latitude,
-      longitude: longitude,
-      capturedAt: capturedAt,
-      accuracyMetres: accuracyMetres,
-      approximate: json['approximate'] as bool?,
-    );
-  }
-
   final double latitude;
   final double longitude;
   final double? accuracyMetres;
@@ -124,37 +103,6 @@ class ConversationTurnRequest {
     );
   }
 
-  factory ConversationTurnRequest.fromJson(Map<String, dynamic> json) {
-    final operation = _requiredEnumByName(
-      ConversationTurnOperation.values,
-      _requiredString(json, 'operation'),
-      fieldName: 'operation',
-    );
-
-    final rawDeviceLocation = _mapValue(json['deviceLocation']);
-
-    return ConversationTurnRequest(
-      requestId: _requiredString(json, 'requestId'),
-      operation: operation,
-      chatId: _requiredString(json, 'chatId'),
-      travellerMessageId: _requiredString(json, 'travellerMessageId'),
-      turnId: _requiredString(json, 'turnId'),
-      travellerMessageSequence: _requiredInteger(
-        json,
-        'travellerMessageSequence',
-      ),
-      text: _requiredString(json, 'text'),
-      clientCreatedAt: _requiredDateTime(json, 'clientCreatedAt'),
-      expectedContextRevision: _requiredInteger(
-        json,
-        'expectedContextRevision',
-      ),
-      deviceLocation: rawDeviceLocation == null
-          ? null
-          : ConversationDeviceLocation.fromJson(rawDeviceLocation),
-    );
-  }
-
   /// Unique idempotency identifier for this network operation.
   final String requestId;
 
@@ -189,10 +137,6 @@ class ConversationTurnRequest {
 
   bool get isEdit {
     return operation == ConversationTurnOperation.editMessage;
-  }
-
-  bool get hasDeviceLocation {
-    return deviceLocation != null;
   }
 
   bool get isValid {
@@ -250,108 +194,6 @@ class ConversationTurnRequest {
       throw const FormatException('deviceLocation is invalid.');
     }
   }
-}
-
-String _requiredString(Map<String, dynamic> json, String fieldName) {
-  final value = _stringValue(json[fieldName]);
-
-  if (value == null) {
-    throw FormatException('$fieldName must be a non-empty string.');
-  }
-
-  return value;
-}
-
-int _requiredInteger(Map<String, dynamic> json, String fieldName) {
-  final value = _integerValue(json[fieldName]);
-
-  if (value == null) {
-    throw FormatException('$fieldName must be an integer.');
-  }
-
-  return value;
-}
-
-DateTime _requiredDateTime(Map<String, dynamic> json, String fieldName) {
-  final value = _dateTimeValue(json[fieldName]);
-
-  if (value == null) {
-    throw FormatException('$fieldName must be a valid ISO-8601 date and time.');
-  }
-
-  return value;
-}
-
-String? _stringValue(dynamic value) {
-  if (value is! String) {
-    return null;
-  }
-
-  final normalizedValue = value.trim();
-
-  return normalizedValue.isEmpty ? null : normalizedValue;
-}
-
-double? _doubleValue(dynamic value) {
-  if (value is num && value.isFinite) {
-    return value.toDouble();
-  }
-
-  return null;
-}
-
-int? _integerValue(dynamic value) {
-  if (value is int) {
-    return value;
-  }
-
-  if (value is num && value.isFinite) {
-    final integerValue = value.toInt();
-
-    if (value == integerValue) {
-      return integerValue;
-    }
-  }
-
-  return null;
-}
-
-DateTime? _dateTimeValue(dynamic value) {
-  if (value is DateTime) {
-    return value;
-  }
-
-  if (value is! String) {
-    return null;
-  }
-
-  return DateTime.tryParse(value.trim());
-}
-
-Map<String, dynamic>? _mapValue(dynamic value) {
-  if (value is Map<String, dynamic>) {
-    return Map<String, dynamic>.from(value);
-  }
-
-  if (value is Map) {
-    return value.map((key, item) => MapEntry(key.toString(), item));
-  }
-
-  return null;
-}
-
-T _requiredEnumByName<T extends Enum>(
-  List<T> values,
-  String name, {
-  required String fieldName,
-}) {
-  for (final value in values) {
-    if (value.name == name) {
-      return value;
-    }
-  }
-
-  throw FormatException('$fieldName contains an unsupported value: $name.');
 }
 
 void _validateIdentifier(String value, {required String fieldName}) {

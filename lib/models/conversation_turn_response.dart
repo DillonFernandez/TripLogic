@@ -133,69 +133,6 @@ class ConversationTurnResponse {
   /// Optional trace, diagnostics, provider attribution, or pagination data.
   final Map<String, dynamic> metadata;
 
-  ConversationMessage get primaryMessage {
-    return assistantMessages.first;
-  }
-
-  bool get requiresTravellerInput {
-    return nextAction != ConversationNextAction.none;
-  }
-
-  bool get hasRecommendations {
-    return assistantMessages.any(
-      (message) =>
-          message.type == ConversationMessageType.recommendationGroup ||
-          message.hasRecommendationGroups,
-    );
-  }
-
-  bool get hasItinerary {
-    return assistantMessages.any(
-      (message) => message.type == ConversationMessageType.itinerary,
-    );
-  }
-
-  bool get hasWarning {
-    return assistantMessages.any(
-      (message) => message.type == ConversationMessageType.warning,
-    );
-  }
-
-  bool get requestsConfirmation {
-    return nextAction == ConversationNextAction.requestConfirmation;
-  }
-
-  bool get requestsPlaceSelection {
-    return nextAction == ConversationNextAction.requestPlaceSelection;
-  }
-
-  bool get isValid {
-    try {
-      _validate();
-      return true;
-    } on FormatException {
-      return false;
-    }
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'requestId': requestId,
-      'chatId': chatId,
-      'turnId': turnId,
-      'acceptedTravellerMessageId': acceptedTravellerMessageId,
-      'contextRevision': contextRevision,
-      'nextAction': nextAction.name,
-      'context': context.toJson(),
-      'assistantMessages': assistantMessages
-          .map(_assistantMessageToJson)
-          .toList(),
-      'suggestedChatTitle': suggestedChatTitle,
-      'createdAt': createdAt.toUtc().toIso8601String(),
-      'metadata': metadata,
-    };
-  }
-
   void _validate() {
     _validateIdentifier(requestId, fieldName: 'requestId');
 
@@ -296,17 +233,6 @@ ConversationMessage _assistantMessageFromJson(
     createdAt: messageCreatedAt,
     data: _mapValue(json['data']) ?? const <String, dynamic>{},
   );
-}
-
-Map<String, dynamic> _assistantMessageToJson(ConversationMessage message) {
-  return {
-    'id': message.id,
-    'sequence': message.sequence,
-    'type': message.type.name,
-    'text': message.text,
-    'createdAt': message.createdAt.toUtc().toIso8601String(),
-    'data': message.data,
-  };
 }
 
 List<ConversationMessage> _sortedMessages(List<ConversationMessage> messages) {

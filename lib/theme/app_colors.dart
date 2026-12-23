@@ -65,9 +65,6 @@ class AppColors {
   static const Color darkSecondaryContainer = Color(0xFF183428);
 
 
-  /// Background of the traveller's own chat bubbles in the dark theme.
-  static const Color darkTravellerBubble = primary;
-
   static const Color white = Color(0xFFFFFFFF);
   static const Color black = Color(0xFF000000);
   static const Color transparent = Color(0x00000000);

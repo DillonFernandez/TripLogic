@@ -276,10 +276,6 @@ class ConversationMessage {
     return editedAt != null;
   }
 
-  bool get isPending {
-    return deliveryStatus == ConversationMessageDeliveryStatus.pending;
-  }
-
   bool get hasFailed {
     return deliveryStatus == ConversationMessageDeliveryStatus.failed;
   }
@@ -290,10 +286,6 @@ class ConversationMessage {
 
   bool get canEdit {
     return isFromTraveller && type == ConversationMessageType.text;
-  }
-
-  bool get hasData {
-    return data.isNotEmpty;
   }
 
   List<RecommendationGroup> get recommendationGroups {
@@ -337,31 +329,6 @@ class ConversationMessage {
         !turnId.contains('/') &&
         sequence >= 0 &&
         text.trim().isNotEmpty;
-  }
-
-  ConversationMessage replaceTravellerText(
-    String replacement, {
-    DateTime? replacementTime,
-  }) {
-    if (!canEdit) {
-      throw StateError('Only traveller text messages can be edited.');
-    }
-
-    final normalizedReplacement = replacement.trim();
-
-    if (normalizedReplacement.isEmpty) {
-      throw ArgumentError.value(
-        replacement,
-        'replacement',
-        'The replacement message cannot be empty.',
-      );
-    }
-
-    return copyWith(
-      text: normalizedReplacement,
-      editedAt: replacementTime ?? DateTime.now(),
-      deliveryStatus: ConversationMessageDeliveryStatus.pending,
-    );
   }
 
   ConversationMessage copyWith({

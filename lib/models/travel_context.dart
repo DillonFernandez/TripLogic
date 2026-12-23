@@ -152,10 +152,6 @@ class TravelLocation {
         (!hasCoordinates || hasValidCoordinates);
   }
 
-  bool get isRouteReady {
-    return isValid && verified && hasValidCoordinates;
-  }
-
   Map<String, dynamic> toJson() {
     return {
       'displayName': displayName.trim(),
@@ -312,10 +308,6 @@ class TravelRequestGroup {
         (requestedCount == null || requestedCount! > 0);
   }
 
-  bool get hasSelections {
-    return selectedPlaceIds.isNotEmpty;
-  }
-
   Map<String, dynamic> toJson() {
     return {
       'id': id.trim(),
@@ -380,8 +372,6 @@ class FixedTravelPlace {
     this.confirmed = true,
   });
 
-  static const Object _unset = Object();
-
   factory FixedTravelPlace.fromJson(Map<String, dynamic> json) {
     return FixedTravelPlace(
       id: _stringValue(json['id']) ?? '',
@@ -407,10 +397,6 @@ class FixedTravelPlace {
   final String? notes;
   final bool confirmed;
 
-  bool get isDailyBase {
-    return role == FixedTravelPlaceRole.dailyBase;
-  }
-
   bool get isValid {
     return id.trim().isNotEmpty &&
         !id.contains('/') &&
@@ -427,24 +413,6 @@ class FixedTravelPlace {
       'notes': notes,
       'confirmed': confirmed,
     };
-  }
-
-  FixedTravelPlace copyWith({
-    String? id,
-    String? name,
-    FixedTravelPlaceRole? role,
-    TravelLocation? location,
-    Object? notes = _unset,
-    bool? confirmed,
-  }) {
-    return FixedTravelPlace(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      role: role ?? this.role,
-      location: location ?? this.location,
-      notes: identical(notes, _unset) ? this.notes : notes as String?,
-      confirmed: confirmed ?? this.confirmed,
-    );
   }
 }
 
@@ -660,81 +628,6 @@ class TravelContext {
 
   /// True only after the traveller explicitly accepts an overlong route.
   final bool allowOverlongRoute;
-
-  bool get hasRequestedPlaces {
-    return requestGroups.isNotEmpty;
-  }
-
-  bool get hasMissingInformation {
-    return missingFields.isNotEmpty;
-  }
-
-  bool get hasUncertainties {
-    return uncertainties.isNotEmpty;
-  }
-
-  bool get needsClarification {
-    return hasMissingInformation || hasUncertainties;
-  }
-
-  bool get hasBookedDailyBase {
-    return fixedPlaces.any((place) => place.isDailyBase);
-  }
-
-  bool get hasRouteReadyDailyBase {
-    return fixedPlaces.any(
-      (place) =>
-          place.isDailyBase && place.confirmed && place.location.isRouteReady,
-    );
-  }
-
-  bool get hasTripPeriod {
-    return tripDurationDays != null;
-  }
-
-  int? get tripDurationDays {
-    final startDate = tripStartDate;
-    final endDate = tripEndDate;
-
-    if (startDate == null || endDate == null) {
-      return null;
-    }
-
-    final normalizedStartDate = DateTime(
-      startDate.year,
-      startDate.month,
-      startDate.day,
-    );
-
-    final normalizedEndDate = DateTime(
-      endDate.year,
-      endDate.month,
-      endDate.day,
-    );
-
-    final difference = normalizedEndDate.difference(normalizedStartDate).inDays;
-
-    if (difference < 0) {
-      return null;
-    }
-
-    return difference + 1;
-  }
-
-  bool get isReadyForConfirmation {
-    final hasRouteAnchor = startingLocation != null || hasBookedDailyBase;
-
-    return hasRequestedPlaces &&
-        hasRouteAnchor &&
-        hasTripPeriod &&
-        !needsClarification;
-  }
-
-  bool get canGenerateRecommendations {
-    return isConfirmed &&
-        isReadyForConfirmation &&
-        stage != TravelContextStage.collecting;
-  }
 
   Map<String, dynamic> toJson() {
     return {
