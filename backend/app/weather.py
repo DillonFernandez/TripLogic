@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import re
 from datetime import date, datetime, timedelta
 from time import monotonic
@@ -10,6 +11,9 @@ import httpx
 from fastapi import HTTPException, status
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+# The free service counts usage per network address, which hosted servers share
+# with strangers. An Open-Meteo key gives this app its own allowance.
+OPEN_METEO_CUSTOMER_URL = "https://customer-api.open-meteo.com/v1/forecast"
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 MAXIMUM_FORECAST_DAYS = 16
@@ -18,11 +22,13 @@ logger = logging.getLogger(__name__)
 
 # Forecasts refresh hourly at most, and the model grid is far coarser than
 # 0.01 degrees, so neighbouring venues can share one provider response.
-_CACHE_SECONDS = 600
+_CACHE_SECONDS = 1800
 _MAXIMUM_CACHED = 256
 _RETRY_DELAYS = (0.6,)
 _MAXIMUM_CONCURRENT = 4
 _OUTAGE_SECONDS = 15
+# A used-up hourly or daily allowance does not come back within seconds.
+_LIMIT_SECONDS = 600
 _cache: dict[tuple, tuple[float, dict[str, Any]]] = {}
 _pending: dict[tuple, asyncio.Future] = {}
 _limits: dict[int, asyncio.Semaphore] = {}
@@ -176,7 +182,11 @@ async def _request_forecast(params: dict[str, Any]) -> httpx.Response:
         client = _shared_client(loop_id)
         for delay in (*_RETRY_DELAYS, None):
             try:
-                response = await client.get(OPEN_METEO_FORECAST_URL, params=params)
+                key = os.getenv("OPEN_METEO_API_KEY", "").strip()
+                response = await client.get(
+                    OPEN_METEO_CUSTOMER_URL if key else OPEN_METEO_FORECAST_URL,
+                    params={**params, "apikey": key} if key else params,
+                )
                 response.raise_for_status()
                 provider_status["weather"] = "ok"
                 return response
@@ -187,6 +197,9 @@ async def _request_forecast(params: dict[str, Any]) -> httpx.Response:
                 if code == 429:
                     limit = re.search(r"\b(minutely|hourly|daily|monthly|concurrent)\b", error.response.text, re.I)
                     provider_status["weather"] += f" ({limit[1].lower()})" if limit else ""
+                    if limit and limit[1].lower() in {"hourly", "daily", "monthly"}:
+                        _outages[loop_id] = monotonic() + _LIMIT_SECONDS
+                        raise
                 if delay is None or (code != 429 and code < 500):
                     raise
             except httpx.RequestError as error:
