@@ -11,10 +11,6 @@
 ![Firebase](https://img.shields.io/badge/Firebase-DD2C00?style=flat&logo=firebase&logoColor=white)
 ![OpenAI](https://img.shields.io/badge/OpenAI-412991?style=flat)
 
-Trip Logic is an Android app that plans trips in Sri Lanka through conversation. Travellers describe a trip in their own words, confirm a summary, choose from recommended places, and receive a timed itinerary.
-
-The project has two parts: a Flutter client in the repository root and a FastAPI service in `backend/`.
-
 [Features](#features) | [Technology stack](#technology-stack) | [Architecture](#architecture) | [Getting started](#getting-started) | [Limitations](#limitations)
 
 </div>
