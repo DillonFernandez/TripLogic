@@ -1,15 +1,3 @@
-# Firebase Admin private key
-*-firebase-adminsdk-*.json
-
-# Environment variables
-.env
+# Only the place index release the service uses is tracked
 /data/places-*/
 !/data/places-20261222/
-
-# Python virtual environment
-.venv/
-venv/
-
-# Python generated files
-__pycache__/
-*.pyc

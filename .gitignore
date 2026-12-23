@@ -1,6 +1,5 @@
 # Flutter and Dart build output and package caches
 **/doc/api/
-**/ios/Flutter/.last_build_id
 .dart_tool/
 .flutter-plugins-dependencies
 .pub-cache/
@@ -21,28 +20,28 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
 
 # IDE and editor metadata
 *.iml
 *.ipr
 *.iws
 .idea/
-.atom/
 .history
 # Allow shared VS Code launch configurations and tasks.
 
 # Logs, temporary files, and backups
 *.log
 *.swp
-.buildlog/
-/backend/requirements.txt.bak
+*.bak
+*.tmp
 
 # Other build and tool metadata
 *.class
 .DS_Store
-.build/
-.svn/
-.swiftpm/
 migrate_working_dir/
 
 # Local configuration and credentials

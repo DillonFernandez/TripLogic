@@ -93,10 +93,9 @@ lib/models/               Typed conversation, context and recommendation models
 lib/pages/                Onboarding, authentication, chat and profile screens
 lib/services/             Authenticated API, Firestore and device-location services
 lib/widgets/              Recommendation presentation
-test/                     Existing Flutter widget test
+test/                     Flutter unit and widget tests
 firebase.json             Firebase tooling configuration
 firestore.rules           Firestore access rules
-run_trip_logic.ps1        Windows emulator development launcher
 ```
 
 ## Local Development
@@ -119,7 +118,7 @@ flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
 ```
 
-Check the local API at `http://127.0.0.1:8000/health`. For a physical Android device, set up `adb -s <device-id> reverse tcp:8000 tcp:8000` and run Flutter against `http://127.0.0.1:8000`. The checked-in launcher is configured for the standard emulator. Local HTTP is for debug development.
+Check the local API at `http://127.0.0.1:8000/health`. For a physical Android device, set up `adb -s <device-id> reverse tcp:8000 tcp:8000` and run Flutter against `http://127.0.0.1:8000`. Local HTTP is for debug development.
 
 ## Implementation Status
 
