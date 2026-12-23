@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.config import get_settings
-from app.place_quality import disputed_attraction
+from app.place_quality import disputed_attraction, same_place_metres, spelling_key
 from app.sri_lanka_boundary import is_near_coast
 
 DEFAULT_SEARCH_RADIUS_METERS = 15000
@@ -91,6 +91,25 @@ async def mapped_beaches(name: str) -> list[dict]:
         return []
 
 
+def without_repeats(places):
+    """Drop later copies of a place that separate searches returned under other records."""
+    kept, seen = [], {}
+    for place in places:
+        spelled, label = spelling_key(place["name"]), (place.get("categories") or [{}])[0].get("name")
+        same = seen.setdefault(spelled, [])
+        y, x = place.get("latitude"), place.get("longitude")
+        if spelled and y is not None and x is not None:
+            first = next((other for a,b,metres,other in same
+                          if _distance(y,x,a,b) <= min(same_place_metres(label), metres)), None)
+            if first is not None:
+                first["matchedCategories"] = [*first.get("matchedCategories", []), *(
+                    match for match in place.get("matchedCategories", []) if match not in first.get("matchedCategories", []))]
+                continue
+            same.append((y,x,same_place_metres(label),place))
+        kept.append(place)
+    return kept
+
+
 def _search(lat, lon, radius, limit, sort, near, query, ids):
     settings = get_settings()
     dy = radius/110000
@@ -127,14 +146,22 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 rows.append((priority, relevance, dist, uid, identity, row))
 
     # Select the primary record before sorting. Never attach OSM assertions to a different record.
-    seen = {}
+    # Among respellings of one place, keep the name searched for, then the area's own spelling.
+    town = _key(near) if near else ""
+    seen, places = {}, {}
     unique = []
-    for priority, relevance, dist, uid, identity, row in sorted(rows):
+    for priority, relevance, dist, uid, identity, row in sorted(
+            rows, key=lambda r: (r[1][:1], bool(town) and town not in r[4], *r)):
         _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
         nearby = seen.setdefault((identity,kind), [])
         if any(_distance(y,x,a,b) <= 35 for a,b in nearby):
             continue
+        spelled = spelling_key(name)
+        same = places.setdefault((spelled,kind), [])
+        if spelled and any(_distance(y,x,a,b) <= min(same_place_metres(label), metres) for a,b,metres in same):
+            continue
         nearby.append((y,x))
+        same.append((y,x,same_place_metres(label)))
         unique.append((relevance, dist, priority, uid, row))
     results = []
     for _,dist,priority,uid,row in sorted(unique)[:limit]:

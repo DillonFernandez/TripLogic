@@ -11,6 +11,7 @@ from app.open_places import (
     MAXIMUM_SEARCH_RESULTS as PLACE_MAXIMUM_SEARCH_RESULTS,
     create_search_client,
     search_places,
+    without_repeats,
 )
 from app.openrouteservice import MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
 from app.recommendation_models import (
@@ -1265,9 +1266,9 @@ async def _collect_candidates(
         )
 
     if candidates:
-        return [
+        return without_repeats([
             candidate for candidate in candidates if candidate["id"] not in excluded_place_ids
-        ][:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
+        ])[:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
 
     if search_errors:
         first_error = search_errors[0]

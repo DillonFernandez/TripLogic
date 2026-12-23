@@ -9,12 +9,32 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app.config import get_settings
-from app.open_places import _distance, _has_conflicting_locality, search_places
+from app.open_places import _distance, _has_conflicting_locality, search_places, without_repeats
+from app.place_quality import spelling_key
 from app.recommendation_engine import generate_recommendations
 from app.recommendation_models import RecommendationRequest, PlaceFilter
 
 
 class OpenIndexTests(IsolatedAsyncioTestCase):
+    def test_only_respellings_of_one_place_share_a_key(self):
+        for one, other in (("Negombo Beach","Negambo Beach"),("Ravana Falls","Rawana Falls"),("Café Noir","Cafe Noir"),
+                           ("Bentota Beach, Sri Lanka","Bentota beach"),("Tea & Eco Lodge","Tea and Eco Lodge")):
+            with self.subTest(one=one): self.assertEqual(spelling_key(one), spelling_key(other))
+        for one, other in (("JJ Villa","JK Villa"),("Seven Virgins 5","Seven Virgins 6"),("Girls' Hostel I","Girls' Hostel III"),
+                           ("Ajantha Rest","Samantha Rest"),("Mirissa Beach","Marawila Beach")):
+            with self.subTest(one=one): self.assertNotEqual(spelling_key(one), spelling_key(other))
+        for name in ("Murugan Kovil","Buddhist Temple","Beach Restaurant","ஸ்ரீ செல்வ விநாயகர் ஆலயம்"):
+            with self.subTest(name=name): self.assertIsNone(spelling_key(name))
+
+    def test_copies_from_separate_searches_are_merged(self):
+        def place(uid, name, label, lat, match):
+            return dict(id=uid, name=name, latitude=lat, longitude=79.84, categories=[dict(name=label)], matchedCategories=[match])
+        result = without_repeats([place("a","Dutch Fort","Fort",7.2100,"forts"), place("b","Dutch Fort","Historic and Protected Site",7.2105,"history"),
+                                  place("c","Dutch Fort","Fort",7.2600,"forts"), place("d","Buddha Statue","Temple",7.2100,"temples"),
+                                  place("e","Buddha Statue","Temple",7.2105,"temples")])
+        self.assertEqual([p["id"] for p in result], ["a","c","d","e"])
+        self.assertEqual(result[0]["matchedCategories"], ["forts","history"])
+
     def test_locality(self):
         for actual, conflict in [("Kandy", False), ("Kandy City", False), ("Matale", True),
                                  ("", False), ("මහනුවර", False)]:
