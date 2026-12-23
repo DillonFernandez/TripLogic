@@ -56,6 +56,4 @@ lib/firebase_options.dart
 android/app/google-services.json
 
 # Local verification data and planning notes
-/backend/tests/.private/
-/test/.private/
 Q & A.txt

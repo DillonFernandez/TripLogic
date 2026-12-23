@@ -88,12 +88,10 @@ The verified development configuration sets `OPENAI_MODEL=gpt-6-luna` (GPT-6 Lun
 android/                  Android host, permissions, Gradle and resources
 backend/app/              FastAPI, conversation workflow, providers and itinerary logic
 backend/app/data/         Sri Lanka boundary geometry and attribution
-backend/tests/            Backend contract and regression tests
 lib/models/               Typed conversation, context and recommendation models
 lib/pages/                Onboarding, authentication, chat and profile screens
 lib/services/             Authenticated API, Firestore and device-location services
 lib/widgets/              Recommendation presentation
-test/                     Flutter unit and widget tests
 firebase.json             Firebase tooling configuration
 firestore.rules           Firestore access rules
 ```
@@ -124,7 +122,7 @@ Check the local API at `http://127.0.0.1:8000/health`. For a physical Android de
 
 The December 1, 2026 functional verification recorded **14 implementation batches, 41 work packages and 95 mapped requirements** passing in the approved scope. A debug build ran on a physical Samsung Galaxy A54. The verification combined live provider responses and Firestore readback with separately identified controlled cases.
 
-After all **23 previously removed regression test files** were restored, fresh automated runs reproduced **266 backend and 22 Flutter passes** in the approved test selection. The physical Samsung Galaxy A54 results above come from the earlier device verification. This verification covers the approved implementation scope. Release signing, deployment and production safeguards remain separate.
+The automated test files are no longer part of the project. They remain in the Git history at commit `f309f34`. The physical Samsung Galaxy A54 results above come from the earlier device verification. This verification covers the approved implementation scope. Release signing, deployment and production safeguards remain separate.
 
 ## Scope
 

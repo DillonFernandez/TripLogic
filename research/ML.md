@@ -21,7 +21,7 @@ Use a fresh Colab Free CPU session. Run the linked notebook in order. The last c
 
 Read original/ only for replication. clean/ contains analysis rows and exclusion logs. processed/ contains candidate features and matrices. splits/ maps each reviewer to one partition and lists the history source rows per target. models/ contains research-only joblib snapshots. Never deserialize these in the app. evaluation/ includes validation results and test rows by reviewer. graphs/ plots paired differences.
 
-Run the following from the project root against a downloaded Research directory to verify the backend scores without scikit-learn or Colab.
+Run the following from the project root against a downloaded Research directory to verify the backend scores without scikit-learn or Colab. The test files named in this document are no longer in the project. Restore them from Git commit f309f34 before running the last command or the integration runs.
 
 ```powershell
 $env:PYTHONPATH='backend;backend/tests'
