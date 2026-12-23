@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     )
 
     openai_model: str = Field(
-        default="gpt-5-mini",
+        default="gpt-6-luna",
         validation_alias="OPENAI_MODEL",
     )
 
