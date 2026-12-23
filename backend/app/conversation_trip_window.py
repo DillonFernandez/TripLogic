@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import math
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any, Mapping
 
 from app.conversation_time_parser import NUMBER_WORDS, QUANTITY_PATTERN, parse_duration_seconds, is_ambiguous_duration

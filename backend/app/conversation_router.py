@@ -72,7 +72,6 @@ from app.conversation_interpreter import (
 from app.conversation_itinerary_builder import (
     MAXIMUM_ITINERARY_STOPS,
     ConversationItineraryBuilderError,
-    ItineraryNotFeasible,
     SelectedRouteOverrun,
     build_conversation_itinerary,
 )
@@ -400,12 +399,6 @@ def _has_unverified_context_location(context: TravelContext) -> bool:
     return any(not location.is_route_ready for _, _, _, location in _context_location_roles(context))
 
 
-def _assistant_reply_contains_question(
-    text: str,
-) -> bool:
-    return "?" in text.strip()
-
-
 def _is_simple_confirmation(text: str) -> bool:
     if re.fullmatch(r"(?:[\U0001F44D\U0001F44C\u2705\u2714][\U0001F3FB-\U0001F3FF\uFE0F]*\s*)+", text.strip()):
         return True  # Thumbs up, OK hand or a tick.
@@ -638,24 +631,6 @@ def _first_name_from_user(
         return None
 
     return normalized_name.split(" ", 1)[0]
-
-
-def _address_traveller(
-    text: str,
-    first_name: str | None,
-) -> str:
-    if first_name is None:
-        return text
-
-    normalized_name = first_name.strip()
-
-    if not normalized_name:
-        return text
-
-    if normalized_name.casefold() in text.casefold():
-        return text
-
-    return f"{normalized_name}, {text}"
 
 
 @router.post(

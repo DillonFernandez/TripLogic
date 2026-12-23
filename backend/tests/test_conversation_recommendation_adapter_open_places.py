@@ -8,9 +8,8 @@ import sys
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -31,7 +30,6 @@ from app.conversation_models import (  # noqa: E402
     TravelRequestKind,
 )
 from app.conversation_recommendation_adapter import (  # noqa: E402
-    PLACE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND,
     PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND,
     ConversationRecommendationTask,
     build_recommendation_tasks,
@@ -115,7 +113,8 @@ class ConversationRecommendationOpenPlacesTests(unittest.IsolatedAsyncioTestCase
 
     def test_centralized_mapping_uses_official_open_places_category_ids(self) -> None:
         self.assertEqual(
-            PLACE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND,
+            {kind: tuple(category_id for group in groups for category_id in group)
+             for kind, groups in PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND.items()},
             OFFICIAL_PLACE_CATEGORY_IDS,
         )
         self.assertEqual(
@@ -232,9 +231,9 @@ class ConversationRecommendationOpenPlacesTests(unittest.IsolatedAsyncioTestCase
 
     def test_recommendation_type_category_mappings_do_not_overlap(self) -> None:
         category_sets = {
-            kind: set(category_ids)
-            for kind, category_ids in (
-                PLACE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND.items()
+            kind: set().union(*category_groups)
+            for kind, category_groups in (
+                PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND.items()
             )
         }
 

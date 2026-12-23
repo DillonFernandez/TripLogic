@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -23,7 +21,6 @@ if str(BACKEND_ROOT) not in sys.path:
 os.environ.setdefault("OPENROUTESERVICE_API_KEY", "location-contract-test-key")
 
 from app import (  # noqa: E402
-    conversation_location_verifier,
     conversation_router,
     open_meteo,
     recommendation_engine,
@@ -42,7 +39,6 @@ from app.conversation_context_requirements import (  # noqa: E402
 )
 from app.conversation_extraction_models import (  # noqa: E402
     ConversationInterpretation,
-    ConversationInterpretationAction,
 )
 from app.conversation_interpreter import INTERPRETER_INSTRUCTIONS  # noqa: E402
 from app.conversation_location_verifier import (  # noqa: E402

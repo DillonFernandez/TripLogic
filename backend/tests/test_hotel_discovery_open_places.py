@@ -6,12 +6,10 @@ import sys
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
-import httpx
 from pydantic import ValidationError
 
 

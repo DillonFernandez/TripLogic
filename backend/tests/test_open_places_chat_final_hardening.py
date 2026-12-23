@@ -6,10 +6,8 @@ import math
 import sys
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
-import httpx
 from pydantic import ValidationError
 
 

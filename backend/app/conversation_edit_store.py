@@ -210,7 +210,6 @@ def persist_historical_edit(
     if response.context_revision != edit.state.context_revision + 1:
         raise ValueError("An edit must advance the conversation revision.")
     response = response.model_copy(update={"suggested_chat_title": None})
-    chat = edit.state.chat_reference
     try:
         previous = _begin_edit(store.firestore_db.transaction(), edit, request, response, pages)
         if previous is not None:

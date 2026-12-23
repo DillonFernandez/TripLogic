@@ -35,21 +35,18 @@ class PlaceCategory:
     official_name: str
     family: PlaceCategoryFamily
     generic_discovery: bool = False
-    parent_name: str | None = None
 
 
 HOTEL_CATEGORY = PlaceCategory(
     provider_category_id="kindhotel",
     official_name="Hotel",
     family=PlaceCategoryFamily.HOTEL,
-    parent_name="Lodging",
 )
 
 RESTAURANT_CATEGORY = PlaceCategory(
     provider_category_id="kindrestaurant",
     official_name="Restaurant",
     family=PlaceCategoryFamily.RESTAURANT,
-    parent_name="Dining and Drinking",
 )
 
 
@@ -60,25 +57,21 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Museum",
         PlaceCategoryFamily.MUSEUMS,
         generic_discovery=True,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "artmuseum",
         "Art Museum",
         PlaceCategoryFamily.MUSEUMS,
-        parent_name="Museum",
     ),
     PlaceCategory(
         "historymuseum",
         "History Museum",
         PlaceCategoryFamily.MUSEUMS,
-        parent_name="Museum",
     ),
     PlaceCategory(
         "sciencemuseum",
         "Science Museum",
         PlaceCategoryFamily.MUSEUMS,
-        parent_name="Museum",
     ),
     # Art and culture
     PlaceCategory(
@@ -86,75 +79,63 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Art Gallery",
         PlaceCategoryFamily.ART_AND_CULTURE,
         generic_discovery=True,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "culturalcenter",
         "Cultural Center",
         PlaceCategoryFamily.ART_AND_CULTURE,
         generic_discovery=True,
-        parent_name="Community and Government",
     ),
     PlaceCategory(
         "performingartsvenue",
         "Performing Arts Venue",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "amphitheater",
         "Amphitheater",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Performing Arts Venue",
     ),
     PlaceCategory(
         "concerthall",
         "Concert Hall",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Performing Arts Venue",
     ),
     PlaceCategory(
         "operahouse",
         "Opera House",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Performing Arts Venue",
     ),
     PlaceCategory(
         "theater",
         "Theater",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Performing Arts Venue",
     ),
     PlaceCategory(
         "exhibit",
         "Exhibit",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "publicart",
         "Public Art",
         PlaceCategoryFamily.ART_AND_CULTURE,
         generic_discovery=True,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "outdoorsculpture",
         "Outdoor Sculpture",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Public Art",
     ),
     PlaceCategory(
         "streetart",
         "Street Art",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Public Art",
     ),
     PlaceCategory(
         "sculpturegarden",
         "Sculpture Garden",
         PlaceCategoryFamily.ART_AND_CULTURE,
-        parent_name="Landmarks and Outdoors",
     ),
     # Heritage and landmarks
     PlaceCategory(
@@ -162,51 +143,43 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Historic and Protected Site",
         PlaceCategoryFamily.HERITAGE,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "monument",
         "Monument",
         PlaceCategoryFamily.HERITAGE,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "memorialsite",
         "Memorial Site",
         PlaceCategoryFamily.HERITAGE,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "palace",
         "Palace",
         PlaceCategoryFamily.HERITAGE,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "castle",
         "Castle",
         PlaceCategoryFamily.HERITAGE,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "lighthouse",
         "Lighthouse",
         PlaceCategoryFamily.HERITAGE,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "bridge",
         "Bridge",
         PlaceCategoryFamily.HERITAGE,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "fountain",
         "Fountain",
         PlaceCategoryFamily.HERITAGE,
-        parent_name="Landmarks and Outdoors",
     ),
     # Spiritual places
     PlaceCategory(
@@ -214,67 +187,56 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Spiritual Center",
         PlaceCategoryFamily.SPIRITUAL,
         generic_discovery=True,
-        parent_name="Community and Government",
     ),
     PlaceCategory(
         "buddhisttemple",
         "Buddhist Temple",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "hindutemple",
         "Hindu Temple",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "church",
         "Church",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "mosque",
         "Mosque",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "shrine",
         "Shrine",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "monastery",
         "Monastery",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "temple",
         "Temple",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "confuciantemple",
         "Confucian Temple",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "sikhtemple",
         "Sikh Temple",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     PlaceCategory(
         "synagogue",
         "Synagogue",
         PlaceCategoryFamily.SPIRITUAL,
-        parent_name="Spiritual Center",
     ),
     # Scenic places. Mountain is classified as a natural feature below.
     PlaceCategory(
@@ -282,20 +244,17 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Scenic Lookout",
         PlaceCategoryFamily.SCENIC,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "hill",
         "Hill",
         PlaceCategoryFamily.SCENIC,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "waterfront",
         "Waterfront",
         PlaceCategoryFamily.SCENIC,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     # Parks and gardens
     PlaceCategory(
@@ -303,45 +262,38 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Botanical Garden",
         PlaceCategoryFamily.PARKS_AND_GARDENS,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "garden",
         "Garden",
         PlaceCategoryFamily.PARKS_AND_GARDENS,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "park",
         "Park",
         PlaceCategoryFamily.PARKS_AND_GARDENS,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "nationalpark",
         "National Park",
         PlaceCategoryFamily.PARKS_AND_GARDENS,
         generic_discovery=True,
-        parent_name="Park",
     ),
     PlaceCategory(
         "naturalpark",
         "Natural Park",
         PlaceCategoryFamily.PARKS_AND_GARDENS,
         generic_discovery=True,
-        parent_name="Park",
     ),
     PlaceCategory(
         "stateorprovincialpark",
         "State or Provincial Park",
         PlaceCategoryFamily.PARKS_AND_GARDENS,
-        parent_name="Park",
     ),
     PlaceCategory(
         "urbanpark",
         "Urban Park",
         PlaceCategoryFamily.PARKS_AND_GARDENS,
-        parent_name="Park",
     ),
     # Natural features
     PlaceCategory(
@@ -349,85 +301,72 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Mountain",
         PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "waterfall",
         "Waterfall",
         PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "beach",
         "Beach",
         PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "lake",
         "Lake",
         PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "river",
         "River",
         PlaceCategoryFamily.NATURAL_FEATURES,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "cave",
         "Cave",
         PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "forest",
         "Forest",
         PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "island",
         "Island",
         PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "hotspring",
         "Hot Spring",
         PlaceCategoryFamily.NATURAL_FEATURES,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "bay",
         "Bay",
         PlaceCategoryFamily.NATURAL_FEATURES,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "reservoir",
         "Reservoir",
         PlaceCategoryFamily.NATURAL_FEATURES,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "dam",
         "Dam",
         PlaceCategoryFamily.NATURAL_FEATURES,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "harborormarina",
         "Harbor or Marina",
         PlaceCategoryFamily.NATURAL_FEATURES,
-        parent_name="Landmarks and Outdoors",
     ),
     # Wildlife. Nature Preserve is grouped here because it is the closest
     # verified provider category for wildlife reserves and sanctuaries.
@@ -436,21 +375,18 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Nature Preserve",
         PlaceCategoryFamily.WILDLIFE,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "zoo",
         "Zoo",
         PlaceCategoryFamily.WILDLIFE,
         generic_discovery=True,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "aquarium",
         "Aquarium",
         PlaceCategoryFamily.WILDLIFE,
         generic_discovery=True,
-        parent_name="Arts and Entertainment",
     ),
     # Trails and outdoor visitor activities
     PlaceCategory(
@@ -458,37 +394,31 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Hiking Trail",
         PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
         generic_discovery=True,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "biketrail",
         "Bike Trail",
         PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "divespot",
         "Dive Spot",
         PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "surfspot",
         "Surf Spot",
         PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "rockclimbingspot",
         "Rock Climbing Spot",
         PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-        parent_name="Landmarks and Outdoors",
     ),
     PlaceCategory(
         "campground",
         "Campground",
         PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-        parent_name="Landmarks and Outdoors",
     ),
     # Family attractions and activities
     PlaceCategory(
@@ -496,44 +426,37 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Amusement Park",
         PlaceCategoryFamily.FAMILY,
         generic_discovery=True,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "attraction",
         "Attraction",
         PlaceCategoryFamily.FAMILY,
-        parent_name="Amusement Park",
     ),
     PlaceCategory(
         "waterpark",
         "Water Park",
         PlaceCategoryFamily.FAMILY,
         generic_discovery=True,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "arcade",
         "Arcade",
         PlaceCategoryFamily.FAMILY,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "escaperoom",
         "Escape Room",
         PlaceCategoryFamily.FAMILY,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "gokarttrack",
         "Go Kart Track",
         PlaceCategoryFamily.FAMILY,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "minigolfcourse",
         "Mini Golf Course",
         PlaceCategoryFamily.FAMILY,
-        parent_name="Arts and Entertainment",
     ),
     # Educational visitor attractions
     PlaceCategory(
@@ -541,14 +464,12 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
         "Planetarium",
         PlaceCategoryFamily.EDUCATIONAL,
         generic_discovery=True,
-        parent_name="Arts and Entertainment",
     ),
     PlaceCategory(
         "observatory",
         "Observatory",
         PlaceCategoryFamily.EDUCATIONAL,
         generic_discovery=True,
-        parent_name="Community and Government",
     ),
 )
 
@@ -586,13 +507,6 @@ def _category_ids(*official_names: str) -> tuple[str, ...]:
 
 HOTEL_CATEGORY_ID = HOTEL_CATEGORY.provider_category_id
 RESTAURANT_CATEGORY_ID = RESTAURANT_CATEGORY.provider_category_id
-
-ACTIVE_ATTRACTION_CATEGORY_IDS = _category_ids(
-    "Museum",
-    "Historic and Protected Site",
-    "Spiritual Center",
-)
-
 
 GENERIC_ATTRACTION_GROUPS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {

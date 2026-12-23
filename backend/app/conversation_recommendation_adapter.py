@@ -72,21 +72,6 @@ PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND: dict[
     TravelRequestKind.ATTRACTION: tuple(GENERIC_ATTRACTION_GROUPS.values()),
 }
 
-PLACE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND: dict[
-    TravelRequestKind,
-    tuple[str, ...],
-] = {
-    kind: tuple(
-        category_id
-        for category_group in category_groups
-        for category_id in category_group
-    )
-    for kind, category_groups in (
-        PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND.items()
-    )
-}
-
-
 class ConversationRecommendationAdapterError(ValueError):
     """Raised when trusted context cannot form a request."""
 
@@ -152,7 +137,6 @@ def build_recommendation_tasks(
 
     for group in context.request_groups:
         search_location = _resolve_search_location(
-            context=context,
             group=group,
             route_location=route_location,
         )
@@ -328,7 +312,6 @@ def _resolve_route_origin(
 
 def _resolve_search_location(
     *,
-    context: TravelContext,
     group: TravelRequestGroup,
     route_location: TravelLocation | None,
 ) -> TravelLocation:

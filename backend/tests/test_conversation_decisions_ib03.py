@@ -5,7 +5,7 @@ import copy
 import sys
 import unittest
 from contextlib import ExitStack
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -16,8 +16,6 @@ from pydantic import ValidationError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main, conversation_router as router, conversation_trip_window as window
 from app.auth import get_current_user
-from app.conversation_confirmation_builder import build_confirmation_summary
-from app.conversation_context_patcher import apply_conversation_interpretation
 from app.conversation_context_requirements import refresh_missing_fields
 from app.conversation_decisions import TRIP_DECISION_QUESTION, trip_decision, validate_requested_action
 from app.conversation_extraction_models import ConversationInterpretation
@@ -342,11 +340,11 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assert_not_dispatched(result)
 
     async def test_mode_words_in_place_descriptions_are_not_transport_requests(self):
-        result = await self.turn("I like the railway museum",interpretation())
+        await self.turn("I like the railway museum",interpretation())
         self.assertIsNone(self.context.unresolved_travel_mode)
 
     async def test_negated_unsupported_mode_allows_explicit_supported_choice(self):
-        result = await self.turn("Use driving instead of a train",interpretation(contextPatch={"travelModes":{"operation":"replace","values":["driving"]}}))
+        await self.turn("Use driving instead of a train",interpretation(contextPatch={"travelModes":{"operation":"replace","values":["driving"]}}))
         self.assertIsNone(self.context.unresolved_travel_mode)
         self.assertEqual(self.context.travel_modes,["driving"])
 
@@ -445,7 +443,7 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.geocoder.side_effect = None
         self.geocoder.return_value = LocationResolution(status=LocationResolutionStatus.VERIFIED,
             location=context().request_groups[0].search_location)
-        result = await self.turn("A new trip, find hotels in Kandy",interpretation("startNewTrip",contextPatch={
+        await self.turn("A new trip, find hotels in Kandy",interpretation("startNewTrip",contextPatch={
             "requestGroups":{"operation":"add","groups":[{"kind":"hotel","query":"hotels","searchLocationText":"Kandy"}]}}))
         self.assertEqual(self.context.request_groups[0].kind.value,"hotel")
         self.assertIsNone(self.context.trip_start_date)

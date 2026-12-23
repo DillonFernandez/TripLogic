@@ -4,7 +4,6 @@ import re
 from datetime import datetime, time, timedelta
 from typing import Any
 
-import httpx
 from fastapi import HTTPException
 
 from app.open_places import (

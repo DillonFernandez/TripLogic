@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from itertools import combinations, permutations
@@ -27,9 +26,6 @@ from app.sri_lanka_boundary import is_supported_coordinate
 from app.trip_constraints import constraint_access_needs, evaluate_constraints, matching_constraints
 
 MAXIMUM_ITINERARY_STOPS = 5
-MAXIMUM_CANDIDATES = 8
-
-
 class ConversationItineraryBuilderError(ValueError):
     """Raised when a trusted itinerary cannot be built."""
 
@@ -78,44 +74,6 @@ class SelectedRouteOverrun(ItineraryNotFeasible):
             "additionalSeconds": self.additional_seconds,
             "removalSuggestions": self.suggestions,
         }
-
-
-def itinerary_stop_limit_problem(context: TravelContext) -> str | None:
-    if not context.requires_complete_itinerary or context.is_multi_day:
-        return None
-    requested = sum(
-        max(group.requested_count or 1, len(group.selected_place_ids)) for group in context.request_groups
-        if group.required and group.kind.value in {"attraction", "restaurant"}
-    )
-    if requested > MAXIMUM_ITINERARY_STOPS:
-        return (
-            f"A single-day itinerary supports at most {MAXIMUM_ITINERARY_STOPS} stops. "
-            f"Which {MAXIMUM_ITINERARY_STOPS} or fewer stops should I prioritize?"
-        )
-    return None
-
-
-def itinerary_candidate_capacity(groups: list[dict[str, Any]]) -> tuple[str | None, bool]:
-    candidates = _extract_candidates(groups, limit=None)
-    if len(candidates) <= MAXIMUM_CANDIDATES:
-        return None, False
-    available = Counter(candidate["requestGroupId"] for candidate in candidates)
-    represented = Counter(candidate["requestGroupId"] for candidate in candidates[:MAXIMUM_CANDIDATES])
-    if any(
-        group.get("required", True)
-        and represented[group["requestGroupId"]] < min(
-            available[group["requestGroupId"]],
-            group.get("requestedCount") or 1,
-        )
-        for group in groups if "requestGroupId" in group
-    ):
-        return (
-            f"Trip Logic can check at most {MAXIMUM_CANDIDATES} itinerary candidates "
-            f"and schedule at most {MAXIMUM_ITINERARY_STOPS} stops. "
-            "Which groups should I prioritize for the route?",
-            True,
-        )
-    return None, True
 
 
 async def build_conversation_itinerary(
@@ -565,87 +523,6 @@ def _route_anchor(
     raise ConversationItineraryBuilderError(
         "A verified route-ready starting location is required."
     )
-
-
-def _extract_candidates(
-    recommendation_groups: list[dict[str, Any]],
-    *,
-    limit: int | None = MAXIMUM_CANDIDATES,
-) -> list[dict[str, Any]]:
-    candidates: list[dict[str, Any]] = []
-    seen: set[str] = set()
-
-    for group in recommendation_groups:
-        recommendation_type = group.get("recommendationType")
-
-        if recommendation_type not in {
-            "attraction",
-            "restaurant",
-        }:
-            continue
-
-        result = group.get("result")
-
-        if not isinstance(result, dict):
-            continue
-
-        places: list[Any] = []
-
-        top = result.get("topRecommendations")
-        more = result.get("moreRecommendations")
-
-        if isinstance(top, list):
-            places.extend(top)
-
-        if isinstance(more, list):
-            places.extend(more)
-
-        for place in places:
-            if not isinstance(place, dict):
-                continue
-
-            name = place.get("name")
-            latitude = _number_or_none(place.get("latitude"))
-            longitude = _number_or_none(place.get("longitude"))
-
-            if (
-                not isinstance(name, str)
-                or not name.strip()
-                or latitude is None
-                or longitude is None
-            ):
-                continue
-
-            raw_id = (
-                place.get("id")
-                or (f"{name.strip().casefold()}:" f"{latitude:.6f}:{longitude:.6f}")
-            )
-
-            unique_id = str(raw_id)
-
-            if unique_id in seen:
-                continue
-
-            seen.add(unique_id)
-
-            candidates.append(
-                {
-                    "id": unique_id,
-                    "name": name.strip(),
-                    "latitude": latitude,
-                    "longitude": longitude,
-                    "recommendationType": recommendation_type,
-                    "requestGroupId": group.get("requestGroupId"),
-                    "explanation": place.get("explanation"),
-                    "categories": [category["name"] for category in place.get("categories", [])
-                                   if isinstance(category, dict) and isinstance(category.get("name"), str)],
-                }
-            )
-
-            if limit is not None and len(candidates) >= limit:
-                return candidates
-
-    return candidates
 
 
 def _reuse_route_metrics(

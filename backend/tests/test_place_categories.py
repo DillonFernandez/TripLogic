@@ -14,7 +14,6 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.place_categories import (  # noqa: E402
-    ACTIVE_ATTRACTION_CATEGORY_IDS,
     ALL_PLACE_CATEGORIES,
     ATTRACTION_INTENT_ALIASES,
     ATTRACTION_CATEGORIES,
@@ -378,16 +377,6 @@ class OpenPlacesTaxonomyTests(unittest.TestCase):
     def test_hotel_and_restaurant_canonical_ids_are_unchanged(self) -> None:
         self.assertEqual(HOTEL_CATEGORY_ID, "kindhotel")
         self.assertEqual(RESTAURANT_CATEGORY_ID, "kindrestaurant")
-
-    def test_active_attraction_ids_are_unchanged(self) -> None:
-        self.assertEqual(
-            ACTIVE_ATTRACTION_CATEGORY_IDS,
-            (
-                "museum",
-                "historicandprotectedsite",
-                "spiritualcenter",
-            ),
-        )
 
     def test_registry_objects_and_mappings_are_immutable(self) -> None:
         with self.assertRaises(FrozenInstanceError):

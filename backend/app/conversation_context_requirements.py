@@ -47,7 +47,6 @@ def compute_missing_fields(
 
     has_start_time = context.daily_start_time is not None
     has_end_time = context.daily_end_time is not None
-    has_time_description = bool(context.available_time_description)
 
     only_hotels = bool(context.request_groups) and all(group.kind is TravelRequestKind.HOTEL for group in context.request_groups)
     clock_duration = bool(re.search(r"\b(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b|\d\s*[hms]\b", context.available_time_description or "", re.I))

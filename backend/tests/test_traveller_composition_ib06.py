@@ -3,29 +3,20 @@ from __future__ import annotations
 
 import sys
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
 
-import httpx
-from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from test_conversation_decisions_ib03 import context, interpretation
-from app import conversation_router as router
-from app.auth import get_current_user
 from app.conversation_confirmation_builder import build_confirmation_summary
 from app.conversation_context_patcher import apply_conversation_interpretation
 from app.conversation_context_requirements import compute_missing_fields
 from app.conversation_models import TravelContext
 from app.conversation_recommendation_adapter import (
-    ConversationRecommendationAdapterError,
     build_recommendation_tasks,
 )
-from app.conversation_store import ConversationState, _read_travel_context
-from app.main import app
+from app.conversation_store import _read_travel_context
 from app.recommendation_engine import _score_candidates
 from app.recommendation_models import RecommendationRequest
 

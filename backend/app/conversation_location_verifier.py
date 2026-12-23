@@ -472,26 +472,6 @@ def _population_or_none(
     return value
 
 
-def _unique_candidate_labels(
-    results: list[dict[str, Any]],
-) -> tuple[str, ...]:
-    labels: list[str] = []
-    seen: set[str] = set()
-
-    for result in results:
-        label = str(result.get("displayName") or "").strip()
-
-        comparison_value = label.casefold()
-
-        if not label or comparison_value in seen:
-            continue
-
-        seen.add(comparison_value)
-        labels.append(label)
-
-    return tuple(labels)
-
-
 def _normalize_location_text(
     value: str,
 ) -> str:

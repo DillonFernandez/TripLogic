@@ -2,7 +2,6 @@
 import collections
 import json
 import hashlib
-import re
 import sqlite3
 import sys
 import unicodedata

@@ -24,8 +24,7 @@ from app.conversation_models import TravelContext, TravelContextStage, TravelLoc
 from app.conversation_question_builder import build_next_question
 from app.conversation_recommendation_adapter import build_recommendation_tasks, ConversationRecommendationAdapterError
 from app.conversation_store import ConversationState, _read_travel_context
-from app.conversation_time_parser import parse_duration_minutes, parse_duration_seconds
-from app.recommendation_models import RecommendationRequest, SRI_LANKA_TIMEZONE
+from app.conversation_time_parser import parse_duration_seconds
 
 NOW = datetime(2026, 11, 18, 4, 30, tzinfo=timezone.utc)  # 10:00 Asia/Colombo
 TODAY = date(2026, 11, 18)
@@ -70,23 +69,22 @@ class DurationInterpretationTests(unittest.TestCase):
         for text, expected in (("four hours",240),("two and a half hours",150),
             ("an hour and thirty minutes",90),("ninety minutes",90),("twenty five minutes",25),("2h30m",150)):
             with self.subTest(text=text):
-                self.assertEqual(parse_duration_minutes(text), expected)
+                self.assertEqual(parse_duration_seconds(text), expected * 60)
 
     def test_ambiguous_negative_and_multiple_durations_are_not_precise(self):
         for text in ("two or three hours","about four hours","a few hours","2-3 hours","-2 hours",
                      "2 hours and 3 hours", "2 hours and 3 hours and 10 minutes"):
             with self.subTest(text=text):
-                self.assertIsNone(parse_duration_minutes(text))
+                self.assertIsNone(parse_duration_seconds(text))
 
     def test_fractional_and_compound_duration_precision(self):
-        self.assertEqual(parse_duration_minutes("an hour and a half"),90)
-        self.assertEqual(parse_duration_minutes(".5 hours"),30)
+        self.assertEqual(parse_duration_seconds("an hour and a half"),5400)
+        self.assertEqual(parse_duration_seconds(".5 hours"),1800)
         self.assertEqual(parse_duration_seconds("ninety seconds"),90)
         self.assertEqual(parse_duration_seconds("1.5 minutes"),90)
-        self.assertIsNone(parse_duration_minutes("1.5 minutes"))
 
     def test_other_choices_do_not_make_clear_duration_ambiguous(self):
-        self.assertEqual(parse_duration_minutes("four hours, walking or cycling"),240)
+        self.assertEqual(parse_duration_seconds("four hours, walking or cycling"),14400)
 
     def test_seconds_in_the_supplied_clock_anchor_are_preserved(self):
         result=self.apply(context(dates=False,clocks=False),"19 November 2026 at 08:00:30 for ninety seconds",

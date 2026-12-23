@@ -10,7 +10,6 @@ from app.conversation_context_requirements import (
     refresh_missing_fields,
 )
 from app.conversation_extraction_models import (
-    CollectionPatchOperation,
     ConversationInterpretation,
     ConversationInterpretationAction,
     DateFieldPatch,
@@ -19,7 +18,6 @@ from app.conversation_extraction_models import (
     PatchOperation,
     RequestGroupReference,
     RequestGroupsPatch,
-    ScalarPatchOperation,
     StartingLocationPatch,
     TextFieldPatch,
     TextListPatch,
@@ -556,31 +554,26 @@ def apply_conversation_interpretation(
 
     if patch.trip_start_date is not None:
         context_data["trip_start_date"] = _apply_scalar_patch(
-            current_value=context_data.get("trip_start_date"),
             patch=patch.trip_start_date,
         )
 
     if patch.trip_end_date is not None:
         context_data["trip_end_date"] = _apply_scalar_patch(
-            current_value=context_data.get("trip_end_date"),
             patch=patch.trip_end_date,
         )
 
     if patch.daily_start_time is not None:
         context_data["daily_start_time"] = _apply_scalar_patch(
-            current_value=context_data.get("daily_start_time"),
             patch=patch.daily_start_time,
         )
 
     if patch.daily_end_time is not None:
         context_data["daily_end_time"] = _apply_scalar_patch(
-            current_value=context_data.get("daily_end_time"),
             patch=patch.daily_end_time,
         )
 
     if patch.available_time_description is not None:
         context_data["available_time_description"] = _apply_scalar_patch(
-            current_value=context_data.get("available_time_description"),
             patch=patch.available_time_description,
         )
 
@@ -611,7 +604,7 @@ def apply_conversation_interpretation(
         if party_patch is None:
             continue
         current_value = context_data.get(field)
-        new_value = _apply_scalar_patch(current_value=current_value, patch=party_patch)
+        new_value = _apply_scalar_patch(patch=party_patch)
         if field == "travel_party_description" and new_value is not None:
             new_value = composition_without_quantities(new_value)
             if new_value is None:
@@ -858,7 +851,6 @@ def apply_conversation_interpretation(
 
 def _apply_scalar_patch(
     *,
-    current_value: object,
     patch: (
         TextFieldPatch
         | DateFieldPatch

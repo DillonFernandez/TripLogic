@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from google.cloud import firestore
 from google.api_core.exceptions import ServiceUnavailable
 
 from app import conversation_edit_store as edits, conversation_store as store

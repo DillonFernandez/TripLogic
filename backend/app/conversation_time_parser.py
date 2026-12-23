@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from datetime import time
 import math
 
 NUMBER_WORDS: dict[str, float] = {
@@ -53,13 +52,6 @@ def is_ambiguous_duration(value: str) -> bool:
     ))
 
 
-def parse_duration_minutes(
-    value: str | None,
-) -> int | None:
-    seconds = parse_duration_seconds(value)
-    return seconds // 60 if seconds is not None and seconds % 60 == 0 else None
-
-
 def parse_duration_seconds(value: str | None) -> int | None:
     if value is None:
         return None
@@ -94,26 +86,6 @@ def parse_duration_seconds(value: str | None) -> int | None:
     if not math.isfinite(total) or total <= 0 or int(total) != total:
         return None
     return int(total)
-
-
-def calculate_time_window_minutes(
-    *,
-    start_time: time | None,
-    end_time: time | None,
-) -> int | None:
-    if start_time is None or end_time is None:
-        return None
-
-    start_minutes = start_time.hour * 60 + start_time.minute
-
-    end_minutes = end_time.hour * 60 + end_time.minute
-
-    duration = end_minutes - start_minutes
-
-    if duration <= 0:
-        raise ValueError("dailyEndTime must be after dailyStartTime.")
-
-    return duration
 
 
 def _extract_quantity(

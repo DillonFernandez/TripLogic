@@ -13,7 +13,6 @@ from app.conversation_confirmation_builder import build_confirmation_summary
 from app.conversation_context_patcher import ContextPatchClarificationRequired, apply_conversation_interpretation
 from app.conversation_context_requirements import refresh_missing_fields
 from app.conversation_extraction_models import ConversationInterpretation
-from app.conversation_itinerary_builder import itinerary_candidate_capacity, itinerary_stop_limit_problem
 from app.conversation_models import TravelContext, TravelContextStage
 from app.conversation_recommendation_pages import GROUP_QUESTION, matches_pool, next_page, ranked_groups
 from app.main import app
@@ -79,25 +78,6 @@ class CapacityTests(unittest.TestCase):
                          {"temples": 3, "seafood restaurants": 3, "nature places": 3})
         self.assertEqual(len({g.id for g in context.request_groups}), 3)
         self.assertTrue(all(g.search_location.display_name == "Kandy" for g in context.request_groups))
-
-    def test_candidate_and_stop_limits_explain_conflicts(self):
-        context = TravelContext(requiresCompleteItinerary=True, requestGroups=[
-            group("t", "temples", count=3), group("n", "nature", count=2),
-        ])
-        self.assertIsNone(itinerary_stop_limit_problem(context))
-        context.request_groups[1].requested_count = 3
-        self.assertIn("5 stops", itinerary_stop_limit_problem(context))
-        self.assertEqual(itinerary_candidate_capacity([ranked("t", "temples", count=8)]), (None, False))
-        self.assertEqual(itinerary_candidate_capacity([ranked("t", "temples", count=9)]), (None, True))
-        problem, limited = itinerary_candidate_capacity([ranked("t", "temples"), ranked("n", "nature")])
-        self.assertTrue(limited)
-        self.assertIn("8 itinerary candidates", problem)
-        self.assertIn("Which groups", problem)
-        partial, limited = itinerary_candidate_capacity([
-            ranked("t", "temples", count=6), ranked("r", "seafood", "restaurant", count=3, requested=3),
-        ])
-        self.assertTrue(limited)
-        self.assertIn("8 itinerary candidates", partial)
 
     def test_initial_page_honors_counts_and_state_rejects_modified_pool(self):
         raw = ranked("t", "temples", count=6, requested=2)
