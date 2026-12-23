@@ -26,11 +26,20 @@ class Document:
     def document(self, name):
         return self.collection(name)
 
+    @property
+    def path(self):
+        return "/".join(self.key)
+
     def get(self, **kwargs):
-        return SimpleNamespace(exists=self.key in self.records, to_dict=lambda: self.records.get(self.key))
+        return SimpleNamespace(exists=self.key in self.records, reference=self,
+                               to_dict=lambda: self.records.get(self.key))
 
 
 class MemoryTransaction:
+    def get_all(self, references):
+        # The real service returns documents in any order.
+        return [reference.get() for reference in reversed(references)]
+
     def update(self, ref, payload):
         record = ref.records[ref.key]
         for key, value in payload.items():

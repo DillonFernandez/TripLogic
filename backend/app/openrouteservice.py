@@ -4,6 +4,7 @@ import httpx
 from fastapi import HTTPException, status
 
 from app.config import get_settings
+from app.http_connections import shared_transport
 from app.sri_lanka_boundary import is_supported_coordinate
 
 OPENROUTESERVICE_BASE_URL = "https://api.heigit.org/openrouteservice"
@@ -233,6 +234,7 @@ async def get_route_matrix(
                 connect=5.0,
             ),
             follow_redirects=True,
+            transport=shared_transport,
         ) as client:
             response = await client.post(
                 matrix_url,

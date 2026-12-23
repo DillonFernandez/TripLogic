@@ -13,6 +13,7 @@ from openai import (
     APIStatusError,
     APITimeoutError,
     AsyncOpenAI,
+    DefaultAsyncHttpxClient,
 )
 from pydantic import ValidationError
 
@@ -24,6 +25,7 @@ from app.conversation_models import (
     MAXIMUM_REQUESTED_RECOMMENDATIONS,
     TravelContext,
 )
+from app.http_connections import CONNECTION_LIMITS
 from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
@@ -794,6 +796,7 @@ class ConversationInterpreter:
             api_key=(settings.openai_api_key.get_secret_value()),
             timeout=INTERPRETATION_TIMEOUT_SECONDS,
             max_retries=1,
+            http_client=DefaultAsyncHttpxClient(limits=CONNECTION_LIMITS),
         )
 
     async def interpret(

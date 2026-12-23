@@ -3,6 +3,7 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
+from app.http_connections import shared_transport
 from app.sri_lanka_boundary import is_supported_coordinate
 
 OPEN_METEO_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -41,6 +42,7 @@ async def search_sri_lankan_locations(
                 connect=5.0,
             ),
             follow_redirects=True,
+            transport=shared_transport,
         ) as client:
             response = await client.get(
                 OPEN_METEO_GEOCODING_URL,

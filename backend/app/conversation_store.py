@@ -1,14 +1,17 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from time import sleep
 from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
 from google.api_core.exceptions import (
     Aborted,
+    FailedPrecondition,
     GoogleAPICallError,
+    NotFound,
 )
 from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
@@ -29,7 +32,8 @@ from app.traveller_preference_store import read_preferences, stage_learning
 
 
 RECENT_MESSAGE_LIMIT = 40
-_reads = ThreadPoolExecutor(max_workers=16, thread_name_prefix="conversation-read")
+TITLE_SAVE_ATTEMPTS = 5
+_reads = ThreadPoolExecutor(max_workers=32, thread_name_prefix="conversation-read")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +49,13 @@ class ConversationState:
     checkpoint_pages: dict | None = None
     traveller_preferences: dict | None = None
     execution_token: str | None = None
+    turn_reads: tuple[Future, Future] | None = None
+
+
+def _read_together(transaction: Any, *references: Any) -> list[Any]:
+    """Read several documents in one trip, in the order they were asked for."""
+    found = {snapshot.reference.path: snapshot for snapshot in transaction.get_all(list(references))}
+    return [found[reference.path] for reference in references]
 
 
 class ConversationInProgress(HTTPException):
@@ -63,12 +74,14 @@ class ConversationExecutionInterrupted(HTTPException):
 @firestore.transactional
 def _reserve_execution(transaction, state, request):
     chat = state.chat_reference
-    data = chat.get(transaction=transaction).to_dict() or {}
+    chat_snapshot, receipt, loading = _read_together(
+        transaction, chat, chat.collection("requests").document(request.request_id), _loading_reference(chat, request),
+    )
+    data = chat_snapshot.to_dict() or {}
     _validate_chat_owner(chat_data=data, uid=state.uid)
-    receipt = chat.collection("requests").document(request.request_id).get(transaction=transaction)
     if receipt.exists:
         return _read_stored_response(request_data=receipt.to_dict() or {}, request=request)
-    pending = _loading_reference(chat, request).get(transaction=transaction).to_dict() or {}
+    pending = loading.to_dict() or {}
     if (data.get("pendingEdit") or data.get("lastTurnId") != request.turn_id
             or _read_context_revision(data) != request.expected_context_revision
             or pending.get("requestId") != request.request_id or pending.get("type") != "loading"):
@@ -175,6 +188,20 @@ def load_conversation_state(
         .document(request.chat_id)
     )
 
+    # None of these depend on each other, so they share one round trip.
+    messages = chat_reference.collection("messages")
+    turn_reads = (
+        _reads.submit(messages.document(request.traveller_message_id).get),
+        _reads.submit(_loading_reference(chat_reference, request).get),
+    )
+    pages_read = _reads.submit(lambda: _pages_reference(uid, request.chat_id).get().to_dict())
+    preferences_read = _reads.submit(read_preferences, firestore_db, uid)
+    messages_read = _reads.submit(
+        _load_recent_messages,
+        chat_reference=chat_reference,
+        current_sequence=request.traveller_message_sequence,
+    )
+
     try:
         chat_snapshot = chat_reference.get()
     except GoogleAPICallError as error:
@@ -214,12 +241,7 @@ def load_conversation_state(
         context_revision=context_revision,
     )
 
-    pages_read = _reads.submit(lambda: _pages_reference(uid, request.chat_id).get().to_dict())
-    preferences_read = _reads.submit(read_preferences, firestore_db, uid)
-    recent_messages = _load_recent_messages(
-        chat_reference=chat_reference,
-        current_sequence=request.traveller_message_sequence,
-    )
+    recent_messages = messages_read.result()
     try:
         checkpoint_pages = pages_read.result()
     except GoogleAPICallError as error:
@@ -240,6 +262,7 @@ def load_conversation_state(
         recent_messages=recent_messages,
         checkpoint_pages=checkpoint_pages,
         traveller_preferences=traveller_preferences,
+        turn_reads=turn_reads,
     )
 
 
@@ -328,8 +351,10 @@ def validate_traveller_message(
         request.traveller_message_id
     )
 
+    message_read, loading_read = state.turn_reads or (None, None)
+
     try:
-        message_snapshot = message_reference.get()
+        message_snapshot = message_read.result() if message_read else message_reference.get()
     except GoogleAPICallError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -350,7 +375,7 @@ def validate_traveller_message(
     )
     if message_data.get("requestId") == request.request_id:
         try:
-            outcome = _loading_reference(state.chat_reference, request).get()
+            outcome = loading_read.result() if loading_read else _loading_reference(state.chat_reference, request).get()
         except GoogleAPICallError as error:
             raise HTTPException(status_code=503, detail="Unable to read request progress.") from error
         if outcome.exists and (outcome.to_dict() or {}).get("type") == "error":
@@ -564,16 +589,11 @@ def _persist_response_transaction(
     )
 
     # Firestore requires every transaction read before the first write.
-    chat_snapshot = chat_reference.get(
-        transaction=transaction,
-    )
-
-    message_snapshot = message_reference.get(
-        transaction=transaction,
-    )
-
-    request_snapshot = request_reference.get(
-        transaction=transaction,
+    loading_reference = _loading_reference(chat_reference, request)
+    pages_reference = _recommendation_pages_reference(state)
+    current_pages = state.checkpoint_pages
+    chat_snapshot, message_snapshot, request_snapshot, loading_snapshot, pages_snapshot = _read_together(
+        transaction, chat_reference, message_reference, request_reference, loading_reference, pages_reference,
     )
 
     if not chat_snapshot.exists:
@@ -626,8 +646,7 @@ def _persist_response_transaction(
     )
     managed_turn = message_data.get("requestId") == request.request_id
     if managed_turn:
-        loading_reference = _loading_reference(chat_reference, request)
-        pending = loading_reference.get(transaction=transaction).to_dict() or {}
+        pending = loading_snapshot.to_dict() or {}
         if (
             chat_data.get("lastTurnId") != request.turn_id
             or pending.get("requestId") != request.request_id
@@ -653,8 +672,6 @@ def _persist_response_transaction(
             ),
         )
 
-    pages_reference = _recommendation_pages_reference(state)
-    current_pages = state.checkpoint_pages
     learning_update = None
     if learning_events and state.traveller_preferences is not None:
         learning_update = stage_learning(
@@ -662,7 +679,7 @@ def _persist_response_transaction(
         )
     if recommendation_pages is not None:
         previous_pages, updated_pages = recommendation_pages
-        current_pages = pages_reference.get(transaction=transaction).to_dict()
+        current_pages = pages_snapshot.to_dict()
         restored = (restore_page_context(current_pages, state.context, state.chat_data.get("travelContext"))
                     if current_pages is not None else None)
         if previous_pages is not None and current_pages != previous_pages and restored != previous_pages:
@@ -674,7 +691,7 @@ def _persist_response_transaction(
             }
         transaction.set(pages_reference, strip_retired_card_data(updated_pages))
     elif current_pages and current_pages.get("contextKey") != context_key(state.context):
-        actual_pages = pages_reference.get(transaction=transaction).to_dict()
+        actual_pages = pages_snapshot.to_dict()
         if actual_pages == current_pages:
             restored = restore_page_context(current_pages, state.context, state.chat_data.get("travelContext"))
             if restored is not None:
@@ -781,18 +798,22 @@ def _persist_response_transaction(
     return response
 
 
-@firestore.transactional
-def _save_generated_title(transaction, chat, title: str) -> bool:
-    data = chat.get(transaction=transaction).to_dict() or {}
-    if data.get("deletedAt") is not None or not needs_title(data):
-        return False
-    transaction.update(chat, {"title": title, "titleAutomaticallyAssigned": True})
-    return True
-
-
 def save_generated_title(chat, title: str) -> bool:
     """Name the chat unless it was renamed, already named or deleted meanwhile."""
-    return _save_generated_title(firestore_db.transaction(), chat, title)
+    # A transaction would lock the chat and hold up the reply being saved to it.
+    for attempt in range(TITLE_SAVE_ATTEMPTS):
+        sleep(attempt * 0.25)
+        snapshot = chat.get()
+        data = snapshot.to_dict() or {}
+        if data.get("deletedAt") is not None or not needs_title(data):
+            return False
+        try:
+            chat.update({"title": title, "titleAutomaticallyAssigned": True},
+                        option=firestore_db.write_option(last_update_time=snapshot.update_time))
+            return True
+        except (Aborted, FailedPrecondition, NotFound):
+            continue  # The chat changed after it was read.
+    raise TimeoutError("The chat kept changing while its title was being saved.")
 
 
 def turn_checkpoint(

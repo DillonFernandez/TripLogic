@@ -422,8 +422,7 @@ class ConversationLocationRolesOpenPlacesTests(
 
         def make_client(**kwargs: Any) -> httpx.AsyncClient:
             return REAL_ASYNC_CLIENT(
-                transport=httpx.MockTransport(handler),
-                **kwargs,
+                **{**kwargs, "transport": httpx.MockTransport(handler)},
             )
 
         with patch.object(

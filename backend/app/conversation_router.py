@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -287,13 +288,38 @@ async def _verify_context_locations(
 ) -> tuple[TravelContext, PendingLocationVerification | None]:
     """Verify every supplied role; retain ambiguous candidates across turns."""
     data = context.model_dump(mode="python")
-    cache: dict[tuple, LocationResolution] = {}
+    cache: dict[tuple, LocationResolution | BaseException] = {}
     pending = None
+
+    def reusable(location: TravelLocation) -> TravelLocation | None:
+        if location.source is TravelLocationSource.SEARCHED and not location.verification_candidates:
+            return _known_location(location.display_name, known)
+        return None
+
+    def lookup_key(role: str, location: TravelLocation) -> tuple:
+        return location.source, role, " ".join(location.display_name.casefold().split())
+
+    async def look_up(role: str, location: TravelLocation) -> LocationResolution:
+        if location.source is TravelLocationSource.FIXED_PLACE:
+            return _named_town_only(
+                await resolve_sri_lankan_venue(location.display_name, hotel=role == "bookedBase"), traveller_text,
+            )
+        return await resolve_sri_lankan_location(location.display_name)
+
+    # Every place is looked up at once, so a trip with five places waits for the slowest one only.
+    wanted = {}
+    for _, role, _, location in _context_location_roles(context):
+        if (not location.is_route_ready and not location.verification_candidates and reusable(location) is None
+                and location.source in {TravelLocationSource.SEARCHED, TravelLocationSource.FIXED_PLACE}):
+            wanted.setdefault(lookup_key(role, location), (role, location))
+    cache.update(zip(wanted, await asyncio.gather(
+        *(look_up(*item) for item in wanted.values()), return_exceptions=True,
+    )))
+
     for path, role, kind, location in _context_location_roles(context):
         if location.is_route_ready:
             continue
-        if (location.source is TravelLocationSource.SEARCHED and not location.verification_candidates
-                and (reused := _known_location(location.display_name, known)) is not None):
+        if (reused := reusable(location)) is not None:
             _set_location_path(data, path, reused)
             continue
         if location.verification_candidates:
@@ -303,15 +329,9 @@ async def _verify_context_locations(
                 candidate_locations=tuple(location.verification_candidates),
             )
         elif location.source in {TravelLocationSource.SEARCHED, TravelLocationSource.FIXED_PLACE}:
-            key = (location.source, role, " ".join(location.display_name.casefold().split()))
-            if key not in cache:
-                if location.source is TravelLocationSource.FIXED_PLACE:
-                    cache[key] = _named_town_only(
-                        await resolve_sri_lankan_venue(location.display_name, hotel=role == "bookedBase"), traveller_text,
-                    )
-                else:
-                    cache[key] = await resolve_sri_lankan_location(location.display_name)
-            resolution = cache[key]
+            resolution = cache[lookup_key(role, location)]
+            if isinstance(resolution, BaseException):
+                raise resolution
         else:
             resolution = LocationResolution(status=LocationResolutionStatus.NOT_FOUND)
         if resolution.is_verified:
@@ -652,7 +672,8 @@ async def conversation_turn_endpoint(
         # Unverified requests cannot write transcript outcomes. The store
         # validates the owner, request identity and existing reserved slot.
         try:
-            persist_conversation_failure(
+            await run_in_threadpool(
+                persist_conversation_failure,
                 uid=current_user["uid"],
                 request=request,
                 status_code=error.status_code if isinstance(error, HTTPException) else 500,
@@ -714,11 +735,18 @@ async def _process_conversation_turn(
 
     load_state_started_at = perf_counter()
     if edit is None:
-        stored_response = get_processed_response(uid=uid, request=request)
-        if stored_response is not None:
-            return stored_response
-        state = await run_in_threadpool(load_conversation_state, uid=uid, request=request)
-        validated = validate_traveller_message(state=state, request=request)
+        stored_response, state = await asyncio.gather(
+            run_in_threadpool(get_processed_response, uid=uid, request=request),
+            run_in_threadpool(load_conversation_state, uid=uid, request=request),
+            return_exceptions=True,
+        )
+        # A finished request is answered from its receipt, whatever the chat holds now.
+        for outcome in (stored_response, state):
+            if isinstance(outcome, BaseException):
+                raise outcome
+            if outcome is stored_response and stored_response is not None:
+                return stored_response
+        validated = await run_in_threadpool(validate_traveller_message, state=state, request=request)
         if isinstance(validated, dict) and validated.get("requestId") == request.request_id:
             reservation = await run_in_threadpool(reserve_execution, state, request)
             if isinstance(reservation, ConversationTurnResponse):
@@ -747,7 +775,7 @@ async def _process_conversation_turn(
     declined_overrun_page = None
     if (edit is None and not excluded_scope and state.context.is_confirmed
             and _has_selected_cards(state.context) and explicitly_declines_overrun(request.text)):
-        saved = load_recommendation_pages(state)
+        saved = await run_in_threadpool(load_recommendation_pages, state)
         if saved is not None and saved[0].get("pendingRouteOverrun"):
             declined_overrun_page = saved[0]
     if excluded_scope and _is_explicit_summary_acceptance(planning_text):
@@ -780,7 +808,7 @@ async def _process_conversation_turn(
     extend_time = _EXTEND_ROUTE_TIME.fullmatch(planning_text.strip()) if page_target is None and evidence_notice is None else None
     route_time_context, route_time_reply = None, None
     if extend_time is not None and state.context.is_confirmed and _has_current_confirmation_summary(state.context):
-        saved = load_recommendation_pages(state)
+        saved = await run_in_threadpool(load_recommendation_pages, state)
         if saved is not None and saved[0].get("routeOverrun") is True:
             route_time_context, route_time_reply = _overrun_time_correction(state.context, extend_time)
             selection_text = None
@@ -1403,7 +1431,7 @@ async def _process_conversation_turn(
             and interpretation.action is not ConversationInterpretationAction.START_NEW_TRIP
             and (route_intent or accepts_summary or context_key(state.context) != context_key(updated_context))
             and _route_pool_facts(state.context) == _route_pool_facts(updated_context)):
-        saved = load_recommendation_pages(state)
+        saved = await run_in_threadpool(load_recommendation_pages, state)
         if saved is not None:
             route_pages, route_groups = saved
             if route_pages["contextKey"] != context_key(updated_context):
@@ -1421,7 +1449,7 @@ async def _process_conversation_turn(
     elif accepts_overrun:
         saved = None
         if updated_context.is_confirmed and _has_current_confirmation_summary(updated_context):
-            saved = load_recommendation_pages(state)
+            saved = await run_in_threadpool(load_recommendation_pages, state)
         accepted = None
         if saved is not None:
             page_state, saved_groups = saved
@@ -1442,7 +1470,7 @@ async def _process_conversation_turn(
                 if key not in {"routeOverrun", "pendingRouteOverrun"}
             })
     elif card_acceptance is not None:
-        saved = load_recommendation_pages(state) if _has_current_confirmation_summary(updated_context) else None
+        saved = await run_in_threadpool(load_recommendation_pages, state) if _has_current_confirmation_summary(updated_context) else None
         if saved is None:
             selection_reply = "I need a current displayed recommendation before I can record your acceptance."
         else:
@@ -1457,7 +1485,7 @@ async def _process_conversation_turn(
         saved = None
         if (updated_context.is_confirmed and not updated_context.uncertainties
                 and _has_current_confirmation_summary(updated_context)):
-            saved = load_recommendation_pages(state)
+            saved = await run_in_threadpool(load_recommendation_pages, state)
         if saved is None:
             selection_reply = "The requested selection cannot run without a current verified recommendation list. Which place would you like to find in the current trip?"
         else:
@@ -1503,7 +1531,7 @@ async def _process_conversation_turn(
         saved = None
         if (updated_context.is_confirmed and not updated_context.uncertainties
                 and _has_current_confirmation_summary(updated_context)):
-            saved = load_recommendation_pages(state)
+            saved = await run_in_threadpool(load_recommendation_pages, state)
         if saved is None:
             page_reply = "There are no saved recommendations to show yet. Say yes to the trip details above and I'll find some."
         else:
@@ -1598,7 +1626,7 @@ async def _process_conversation_turn(
                  or state.context.selected_place_ids != updated_context.selected_place_ids
                  or any(old.selected_place_ids != new.selected_place_ids
                         for old, new in zip(state.context.request_groups, updated_context.request_groups)))):
-        if page_update is None and (saved := load_recommendation_pages(state)) is not None:
+        if page_update is None and (saved := await run_in_threadpool(load_recommendation_pages, state)) is not None:
             page_update = (saved[0], saved[0])
         if page_update is not None:
             previous_page, next_page_state = page_update
@@ -2006,7 +2034,8 @@ async def _process_conversation_turn(
         if profile is not None and profile.get("learningEnabled", True):
             if events := collect_events(state.chat_id, learning_cards):
                 persistence_options["learning_events"] = events
-        persisted_response = persist_conversation_response(
+        persisted_response = await run_in_threadpool(
+            persist_conversation_response,
             state=state,
             request=request,
             response=response,

@@ -2,6 +2,7 @@ import logging
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from firebase_admin import auth
 
@@ -29,7 +30,9 @@ async def get_current_user(
         )
 
     try:
-        decoded_token = auth.verify_id_token(
+        # The revocation check calls Google, which must not hold up other requests.
+        decoded_token = await run_in_threadpool(
+            auth.verify_id_token,
             credentials.credentials,
             app=firebase_app,
             check_revoked=True,

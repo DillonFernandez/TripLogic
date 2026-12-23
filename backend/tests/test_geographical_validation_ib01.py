@@ -203,7 +203,7 @@ class CoordinateEndpointTests(unittest.IsolatedAsyncioTestCase):
             {"name":"Foreign","latitude":13.08,"longitude":80.27,"country_code":"LK"},
             {"name":"Unknown","latitude":7.29,"longitude":80.63}]}
         real=httpx.AsyncClient
-        def client(**kwargs): return real(transport=httpx.MockTransport(lambda r:httpx.Response(200,json=payload)),**kwargs)
+        def client(**kwargs): return real(**{**kwargs,"transport":httpx.MockTransport(lambda r:httpx.Response(200,json=payload))})
         with patch.object(open_meteo.httpx,"AsyncClient",side_effect=client):
             response=await self.client.get("/locations/search",params={"query":"Kandy"})
         self.assertEqual(response.status_code,200,response.text)

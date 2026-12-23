@@ -454,6 +454,13 @@ class TargetedContextApiTests(unittest.IsolatedAsyncioTestCase):
             receipt if identifier == request.request_id else Mock()
         )
         transaction = Mock()
+        saved = {id(chat): chat, id(message): message}
+        transaction.get_all.side_effect = lambda references: [
+            SimpleNamespace(reference=reference, **vars(
+                saved[id(reference)].get() if id(reference) in saved
+                else SimpleNamespace(exists=False, to_dict=lambda: None)
+            )) for reference in references
+        ]
         stored_state = ConversationState(
             uid=state.uid, chat_id=state.chat_id, chat_reference=chat,
             chat_data=state.chat_data, context_revision=state.context_revision,
