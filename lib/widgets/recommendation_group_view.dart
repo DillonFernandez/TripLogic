@@ -137,6 +137,7 @@ class RecommendationGroupView extends StatelessWidget {
             for (final recommendation in recommendations) ...[
               _PlaceRecommendationCard(
                 recommendation: recommendation,
+                searchedPlace: group.result.searchedPlace,
                 kind: group.recommendationType,
                 selected: selectedPlaceIds.contains(recommendation.id),
               ),
@@ -162,11 +163,13 @@ Color _placeDetailColor(ColorScheme colors) =>
 class _PlaceRecommendationCard extends StatelessWidget {
   const _PlaceRecommendationCard({
     required this.recommendation,
+    required this.searchedPlace,
     required this.kind,
     required this.selected,
   });
 
   final PlaceRecommendation recommendation;
+  final String? searchedPlace;
   final TravelRequestKind kind;
   final bool selected;
 
@@ -190,7 +193,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
         ),
       _InformationRow(
         icon: Icons.straighten_rounded,
-        text: _distanceDescription(recommendation),
+        text: _distanceDescription(recommendation, searchedPlace),
       ),
       if (route != null && route.available)
         _InformationRow(
@@ -601,7 +604,10 @@ String _routeDescription(RecommendationRoute route) {
   return parts.join(' · ');
 }
 
-String _distanceDescription(PlaceRecommendation recommendation) {
+String _distanceDescription(
+  PlaceRecommendation recommendation,
+  String? searchedPlace,
+) {
   final routeDistance = recommendation.route?.distanceKilometres;
 
   if (recommendation.route?.available == true &&
@@ -617,12 +623,10 @@ String _distanceDescription(PlaceRecommendation recommendation) {
     return 'Distance: Not available';
   }
 
-  if (searchDistance < 1000) {
-    return 'From search area: $searchDistance m';
-  }
-
-  return 'From search area: '
-      '${(searchDistance / 1000).toStringAsFixed(1)} km';
+  final distance = searchDistance < 1000
+      ? '$searchDistance m'
+      : '${(searchDistance / 1000).toStringAsFixed(1)} km';
+  return '$distance from ${searchedPlace ?? 'the search area'}';
 }
 
 IconData _weatherIcon(String? status) {

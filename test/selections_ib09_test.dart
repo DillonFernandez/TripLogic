@@ -48,4 +48,30 @@ void main() {
     expect(restored.selectedPlaceIds, ['hotel-2']);
     expect(restored.revision, 10);
   });
+
+  testWidgets('distance names the place that was searched', (tester) async {
+    for (final (place, label) in [
+      ('Weligama, Galbokka East, Matara District', '1.9 km from Weligama'),
+      ('Kandy (7.29060, 80.63370)', '1.9 km from Kandy'),
+      ('Current location', '1.9 km from your location'),
+      (null, '1.9 km from the search area'),
+    ]) {
+      final group = RecommendationGroup.fromJson({
+        'requestGroupId': 'beach',
+        'recommendationType': 'attraction',
+        'result': {
+          if (place != null) 'location': {'displayName': place},
+          'topRecommendations': [
+            {'id': 'reef', 'name': 'Reef', 'distanceMeters': 1912},
+          ],
+        },
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: RecommendationGroupView(group: group)),
+        ),
+      );
+      expect(find.text(label), findsOneWidget);
+    }
+  });
 }

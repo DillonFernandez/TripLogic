@@ -62,6 +62,7 @@ class RecommendationResult {
     required List<PlaceRecommendation> topRecommendations,
     required List<PlaceRecommendation> moreRecommendations,
     this.message,
+    this.searchedPlace,
   }) : topRecommendations = List<PlaceRecommendation>.unmodifiable(
          topRecommendations,
        ),
@@ -91,6 +92,7 @@ class RecommendationResult {
       topRecommendations: topRecommendations,
       moreRecommendations: moreRecommendations,
       message: _stringValue(json['message']),
+      searchedPlace: _searchedPlace(_mapValue(json['location'])),
     );
   }
 
@@ -99,6 +101,9 @@ class RecommendationResult {
   final List<PlaceRecommendation> topRecommendations;
   final List<PlaceRecommendation> moreRecommendations;
   final String? message;
+
+  /// The place that distances are measured from, such as "Weligama".
+  final String? searchedPlace;
 
   List<PlaceRecommendation> get allRecommendations {
     return List<PlaceRecommendation>.unmodifiable([
@@ -110,6 +115,18 @@ class RecommendationResult {
   bool get isEmpty {
     return allRecommendations.isEmpty;
   }
+}
+
+String? _searchedPlace(Map<String, dynamic>? location) {
+  final name = _stringValue(
+    location?['displayName'],
+  )?.split(RegExp(r'[,(]')).first.trim();
+  return switch (name) {
+    null || '' || 'Unknown location' => null,
+    'Current location' => 'your location',
+    'Approximate current location' => 'your approximate location',
+    _ => name,
+  };
 }
 
 class PlaceRecommendation {
