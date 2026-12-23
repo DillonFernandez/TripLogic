@@ -19,6 +19,8 @@ The project has two parts: a Flutter client in the repository root and a FastAPI
 
 </div>
 
+---
+
 ## Features
 
 - **Conversational planning.** The app asks for missing details, accepts corrections, and searches only after the traveller confirms the trip summary. Sent messages can be edited.
@@ -31,15 +33,15 @@ The project has two parts: a Flutter client in the repository root and a FastAPI
 
 ## Technology stack
 
-| Area | Technology |
-| --- | --- |
-| Mobile app | Flutter, Dart, Material 3, Kotlin |
-| Backend | Python, FastAPI, Pydantic, Uvicorn, HTTPX |
-| Accounts and storage | Firebase Authentication, Cloud Firestore |
-| Language model | OpenAI Responses API |
-| Places | Overture Maps and OpenStreetMap data in local SQLite indexes |
-| Towns and weather | Open-Meteo |
-| Travel times | OpenRouteService |
+| Area                 | Technology                                                   |
+| -------------------- | ------------------------------------------------------------ |
+| Mobile app           | Flutter, Dart, Material 3, Kotlin                            |
+| Backend              | Python, FastAPI, Pydantic, Uvicorn, HTTPX                    |
+| Accounts and storage | Firebase Authentication, Cloud Firestore                     |
+| Language model       | OpenAI Responses API                                         |
+| Places               | Overture Maps and OpenStreetMap data in local SQLite indexes |
+| Towns and weather    | Open-Meteo                                                   |
+| Travel times         | OpenRouteService                                             |
 
 Exact versions are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
 
@@ -98,19 +100,19 @@ firestore.rules       Database access rules
 
 Every endpoint except `/health` requires a Firebase ID token in the `Authorization: Bearer` header.
 
-| Method and path | Purpose |
-| --- | --- |
-| `GET /health` | Service status |
-| `GET /auth/me` | Signed-in user |
-| `POST /conversation/turn` | Send or edit a chat message |
-| `POST /conversation/chats/{chat_id}/delete` | Delete a chat |
-| `POST /conversation/chats/{chat_id}/resume-edit` | Finish an interrupted edit |
-| `POST /weather/relay` | Exchange forecasts with the phone |
-| `GET`, `POST /traveller-preferences` | Read or change saved preferences |
-| `POST /account/delete` | Delete the account and its data |
-| `GET /locations/search`, `GET /places/search` | Search towns and places |
-| `POST /routes/matrix` | Travel times and distances |
-| `POST /recommendations/generate` | Ranked recommendations |
+| Method and path                                  | Purpose                           |
+| ------------------------------------------------ | --------------------------------- |
+| `GET /health`                                    | Service status                    |
+| `GET /auth/me`                                   | Signed-in user                    |
+| `POST /conversation/turn`                        | Send or edit a chat message       |
+| `POST /conversation/chats/{chat_id}/delete`      | Delete a chat                     |
+| `POST /conversation/chats/{chat_id}/resume-edit` | Finish an interrupted edit        |
+| `POST /weather/relay`                            | Exchange forecasts with the phone |
+| `GET`, `POST /traveller-preferences`             | Read or change saved preferences  |
+| `POST /account/delete`                           | Delete the account and its data   |
+| `GET /locations/search`, `GET /places/search`    | Search towns and places           |
+| `POST /routes/matrix`                            | Travel times and distances        |
+| `POST /recommendations/generate`                 | Ranked recommendations            |
 
 ### Database
 
@@ -150,14 +152,14 @@ OPENROUTESERVICE_API_KEY=<your key>
 OPENAI_MODEL=gpt-6-luna
 ```
 
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `FIREBASE_CREDENTIALS_PATH` | Yes | Service account file. Use an absolute path, or one relative to the folder the server starts in. |
-| `OPENAI_API_KEY` | Yes | Access to OpenAI |
-| `OPENROUTESERVICE_API_KEY` | Yes | Access to route calculations |
-| `OPENAI_MODEL` | No | Model name. The default is `gpt-6-luna`. |
-| `APP_NAME`, `ENVIRONMENT` | No | Labels returned by the health check |
-| `OVERTURE_INDEX`, `OSM_INDEX` | No | Alternative place indexes, relative to `backend/` |
+| Variable                      | Required | Purpose                                                                                         |
+| ----------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `FIREBASE_CREDENTIALS_PATH`   | Yes      | Service account file. Use an absolute path, or one relative to the folder the server starts in. |
+| `OPENAI_API_KEY`              | Yes      | Access to OpenAI                                                                                |
+| `OPENROUTESERVICE_API_KEY`    | Yes      | Access to route calculations                                                                    |
+| `OPENAI_MODEL`                | No       | Model name. The default is `gpt-6-luna`.                                                        |
+| `APP_NAME`, `ENVIRONMENT`     | No       | Labels returned by the health check                                                             |
+| `OVERTURE_INDEX`, `OSM_INDEX` | No       | Alternative place indexes, relative to `backend/`                                               |
 
 ### 3. Run the backend
 
