@@ -335,8 +335,8 @@ def apply_selections(
     if coastal:
         names = " and ".join(dict.fromkeys(coastal))
         verb = "sit" if len(set(coastal)) > 1 else "sits"
-        notice = (f"{names} {verb} right on the coastline, too close for me to plan a verified route there, "
-                  "though you can still visit on your own.")
+        notice = (f"{names} {verb} outside the area I can plan routes in."
+                  "")
         # A multi-place choice is all or nothing, so say that nothing was saved.
         raise SelectionClarification(f"{notice} Nothing was changed. Which other displayed places in Sri Lanka should I use?")
     reply = ". ".join(acknowledged) + "."

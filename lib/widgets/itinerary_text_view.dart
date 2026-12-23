@@ -7,7 +7,8 @@ import 'package:trip_logic/theme/app_theme.dart';
 /// `08:58 to 09:33 Temple One (estimated visit)`. This view keeps every word
 /// of that text and only changes how it is shown: timed steps become a
 /// timeline, day headers become labels, and the summary lines after the
-/// schedule are grouped as trip notes.
+/// schedule are grouped as trip notes. Opening-hours lines in older saved
+/// itineraries are left out, and their waiting time is shown as a plain wait.
 class ItineraryTextView extends StatelessWidget {
   const ItineraryTextView({super.key, required this.text});
 
@@ -15,6 +16,11 @@ class ItineraryTextView extends StatelessWidget {
 
   static final RegExp _timedLine = RegExp(
     r'^(\d{1,2}:\d{2}(?::\d{2})?)(?: to (\d{1,2}:\d{2}(?::\d{2})?))? (.+)$',
+  );
+
+  static final RegExp _retiredHours = RegExp(
+    r'^(?:Opening hours are unverified for |Scheduled visits use listed regular hours|'
+    r'The itinerary uses listed regular hours)',
   );
 
   @override
@@ -39,8 +45,11 @@ class ItineraryTextView extends StatelessWidget {
     }
 
     for (final raw in text.split('\n')) {
-      final line = raw.trim();
-      if (line.isEmpty) continue;
+      final line = raw
+          .trim()
+          .replaceFirst('Wait for listed opening', 'Wait')
+          .replaceFirst(' waiting for opening', ' waiting');
+      if (line.isEmpty || _retiredHours.hasMatch(line)) continue;
 
       final timed = _timedLine.firstMatch(line);
       if (timed != null) {

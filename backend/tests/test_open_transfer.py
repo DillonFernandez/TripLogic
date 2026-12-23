@@ -1,5 +1,6 @@
 import os
 from unittest import TestCase
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.conversation_legacy_fields import strip_retired_card_data
@@ -24,7 +25,9 @@ class OpenTransferTests(TestCase):
         self.assertEqual([c["rank"] for c in cards], [1, 2])
         return [c["name"] for c in cards]
 
-    @patch.dict(os.environ, TRIP_LOGIC_ML_EXPERIMENT="signed-v2")
+    @patch("app.ml.open_ranking.firebase_admin.get_app", lambda: SimpleNamespace(project_id="demo-triplogic-ib15"))
+    @patch.dict(os.environ, TRIP_LOGIC_ML_EXPERIMENT="signed-v2", FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099",
+                FIRESTORE_EMULATOR_HOST="127.0.0.1:8080")
     def test_fixed_artifact_changes_equal_tier_order_and_rolls_back(self):
         likes = {"museums": "like", "beaches": "like"}
         self.assertEqual(self.rank(likes), ["Z", "A"])

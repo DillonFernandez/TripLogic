@@ -56,7 +56,7 @@ void main() {
       ),
     );
     expect(find.text('Suitability warnings'), findsOneWidget);
-    expect(find.textContaining('published hours'), findsOneWidget);
+    expect(find.textContaining('does not fit the available time'), findsOneWidget);
     expect(
       find.textContaining('Venue-specific evidence unavailable'),
       findsOneWidget,

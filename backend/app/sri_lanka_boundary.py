@@ -7,9 +7,10 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
-# The source coastline is not survey-grade. Fail closed near it rather than
-# converting uncertain coastal/GPS positions into verified planning locations.
-COASTAL_UNCERTAINTY_METERS = 100.0
+# The mapped coastline cuts through beaches and leaves out small islets such as
+# Pigeon Island, 2.1 km out. Accept points this far past it. The nearest foreign
+# land, Dhanushkodi in India, is more than 27 km away.
+COASTAL_ALLOWANCE_METERS = 2500.0
 
 
 @lru_cache(maxsize=1)
@@ -30,12 +31,13 @@ def _polygons() -> tuple:
 
 
 def is_supported_coordinate(
-    latitude: object, longitude: object, *, uncertainty_metres: float = COASTAL_UNCERTAINTY_METERS,
+    latitude: object, longitude: object, *, uncertainty_metres: float = 0,
 ) -> bool:
-    """Require an interior point, outside holes and the coastline uncertainty band.
+    """Require a point in Sri Lanka or within the allowance past its mapped coastline.
 
     Uses the pinned full-resolution ADM0 polygon (including islands). No reverse
     geocoder, nearest-city approximation, network request or rectangular fallback.
+    The whole uncertainty circle, such as a GPS accuracy, must stay inside that area.
     Missing/corrupt boundary data cannot confer verification.
     """
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (latitude, longitude)):
@@ -50,15 +52,19 @@ def is_supported_coordinate(
         polygons = _polygons()
     except (OSError, ValueError, KeyError, TypeError):
         return False
+    allowance = COASTAL_ALLOWANCE_METERS - uncertainty_metres
     for polygon in polygons:
-        if not _inside_ring(latitude, longitude, polygon[0]):
-            continue
-        if any(_inside_ring(latitude, longitude, hole) for hole in polygon[1:]):
-            continue
-        if any(_near_ring(latitude, longitude, ring, max(COASTAL_UNCERTAINTY_METERS, uncertainty_metres)) for ring in polygon):
-            return False
-        return True
-    return False
+        if _inside_ring(latitude, longitude, polygon[0]) and not any(
+            _inside_ring(latitude, longitude, hole) for hole in polygon[1:]
+        ):
+            return allowance >= 0 or not any(_near_ring(latitude, longitude, ring, -allowance) for ring in polygon)
+    return allowance > 0 and any(
+        _near_ring(latitude, longitude, ring, allowance) for polygon in polygons for ring in polygon
+    )
+
+
+def is_near_coast(latitude: float, longitude: float, metres: float) -> bool:
+    return any(_near_ring(latitude, longitude, ring, metres) for polygon in _polygons() for ring in polygon)
 
 
 def _inside_ring(lat: float, lon: float, ring: list) -> bool:
@@ -70,8 +76,8 @@ def _inside_ring(lat: float, lon: float, ring: list) -> bool:
 
 
 def _near_ring(lat: float, lon: float, ring: list, margin: float) -> bool:
-    # Local equirectangular projection is sufficient for a conservative 100 m
-    # exclusion around these small coastline segments, not for route distances.
+    # Local equirectangular projection is sufficient for a few kilometres
+    # around these small coastline segments, not for route distances.
     xscale = 111_000 * math.cos(math.radians(lat))
     yscale = 111_000
     limit = margin ** 2

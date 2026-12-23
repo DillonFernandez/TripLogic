@@ -83,8 +83,7 @@ def _require_supported_coordinates(latitude: float, longitude: float) -> None:
         raise HTTPException(
             status_code=422,
             detail="The coordinates could not be verified inside Sri Lanka. "
-            "Choose an unambiguous Sri Lankan location; coastal boundary points "
-            "remain unverified.",
+            "Choose a location in Sri Lanka.",
         )
 
 

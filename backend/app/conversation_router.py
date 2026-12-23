@@ -99,7 +99,7 @@ from app.conversation_route_overrun import (
     accepted_itinerary, explicitly_accepts_overrun, explicitly_declines_overrun, overrun_offer,
 )
 from app.conversation_weather import (
-    coastal_town, coverage_notice, current_conditions_notice, spoken_dates, trip_period_forecast, weather_answer_evidence, weather_fallback_text,
+    coverage_notice, current_conditions_notice, spoken_dates, trip_period_forecast, weather_answer_evidence, weather_fallback_text,
 )
 from app.traveller_preference_store import remembered_facts, update_memories
 from app.conversation_location_verifier import (
@@ -1715,11 +1715,6 @@ async def _process_conversation_turn(
             "Sri Lankan location. Which Sri Lankan city "
             "or region should I use?"
         )
-        if pending_location.role not in {"bookedBase", "routeOrigin"} and await coastal_town(pending_location.query):
-            assistant_text = (
-                f"{pending_location.query}'s map point sits right on the coastline, so I can't search for places "
-                "or plan routes from it reliably. Which nearby inland town should I use instead?"
-            )
         if pending_location.role == "bookedBase":
             assistant_text = (f"I could not verify {pending_location.query} as a specific Sri Lankan hotel. "
                               "What is the booked hotel's exact name and city?")

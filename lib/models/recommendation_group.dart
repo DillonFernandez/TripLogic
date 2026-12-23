@@ -212,7 +212,10 @@ class PlaceRecommendation {
             .map(_mapValue)
             .whereType<Map<String, dynamic>>()
             .map(RecommendationWarning.fromJson)
-            .where((warning) => warning.message.isNotEmpty),
+            .where(
+              (warning) =>
+                  warning.message.isNotEmpty && !_isRetiredHours(warning.message),
+            ),
       ),
       rank: _integerValue(json['rank']),
     );
@@ -548,6 +551,13 @@ double? _doubleValue(dynamic value) {
 
   return null;
 }
+
+/// Older saved chats can still hold opening-hours warnings.
+bool _isRetiredHours(String message) => RegExp(
+  r'^(?:Opening hours (?:for the proposed day|are listed)|No published opening interval|'
+  r'The proposed visit does not fit the published opening hours|'
+  r'The estimated arrival is outside a usable opening window)',
+).hasMatch(message);
 
 Map<String, dynamic>? _mapValue(dynamic value) {
   if (value is Map<String, dynamic>) {

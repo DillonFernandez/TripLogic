@@ -13,8 +13,8 @@ from app.conversation_models import (
     TravelLocationSource,
 )
 from app.open_meteo import search_sri_lankan_locations
-from app.open_places import search_places
-from app.sri_lanka_boundary import is_supported_coordinate
+from app.open_places import mapped_beaches, search_places
+from app.sri_lanka_boundary import is_near_coast, is_supported_coordinate
 
 
 ADMINISTRATIVE_SEAT_FEATURE_PREFIXES = (
@@ -54,6 +54,41 @@ class LocationResolution:
 async def resolve_sri_lankan_location(
     query: str,
 ) -> LocationResolution:
+    resolution = await _resolve_town(query)
+    if resolution.is_verified or "," in query:
+        return resolution
+    # The town lookup misses some beaches, and knows only an inland namesake of others.
+    beaches = [TravelLocation(
+        display_name=", ".join(dict.fromkeys(filter(None, (beach["name"].strip(" ."), beach["locality"]))))[:150],
+        locality_name=re.sub(r"\s+beach$", "", beach["name"].strip(" ."), flags=re.I),
+        source=TravelLocationSource.SEARCHED, provider_place_id=beach["id"], country_code="LK",
+        latitude=beach["latitude"], longitude=beach["longitude"], verified=True,
+    ) for beach in await mapped_beaches(query)
+        if is_supported_coordinate(beach["latitude"], beach["longitude"])]
+
+    def beside(town: TravelLocation, beach: TravelLocation) -> bool:
+        return max(abs(town.latitude - beach.latitude), abs(town.longitude - beach.longitude)) < 0.05
+
+    towns = resolution.candidate_locations
+    if re.search(r"\bbeach$", query.strip(), re.I):
+        # "Unawatuna Beach" cannot mean the inland Unawatuna.
+        coastal = ([town for town in towns if any(beside(town, beach) for beach in beaches)] or beaches
+                   or [town for town in towns if is_near_coast(town.latitude, town.longitude, 2000)])
+        if len(coastal) == 1:
+            return LocationResolution(LocationResolutionStatus.VERIFIED, location=coastal[0])
+    extra = [beach for beach in beaches if not any(beside(town, beach) for town in towns)]
+    if not extra:
+        return resolution
+    if not towns and len(extra) == 1:
+        return LocationResolution(LocationResolutionStatus.VERIFIED, location=extra[0])
+    choices = (*extra, *towns)[:8]
+    return LocationResolution(LocationResolutionStatus.AMBIGUOUS,
+                              candidates=tuple(choice.display_name for choice in choices), candidate_locations=choices)
+
+
+async def _resolve_town(
+    query: str,
+) -> LocationResolution:
     # "Galle, Galle District" adds nothing to the town's own name.
     normalized_query = re.sub(r"^([^,]+?),\s*\1 district$", r"\1", query.strip(), flags=re.I)
 
@@ -76,7 +111,7 @@ async def resolve_sri_lankan_location(
         name, comma, qualifiers = normalized_query.partition(",")
         town = re.sub(r"\s+(?:beach|town|city|area|village|side)$", "", name.strip(), flags=re.I)
         if town != name.strip():
-            return await resolve_sri_lankan_location(town + comma + qualifiers)
+            return await _resolve_town(town + comma + qualifiers)
     return resolution
 
 
@@ -357,11 +392,15 @@ def _admin_identity(value: str) -> str:
 def _same_locality(first: dict, second: dict) -> bool:
     name1 = _without_generic_locality_suffix(_normalize_location_text(str(first.get("name") or "")))
     name2 = _without_generic_locality_suffix(_normalize_location_text(str(second.get("name") or "")))
-    same_administration = all(first.get(key) == second.get(key) for key in ("admin1", "admin2", "admin3", "admin4"))
-    return name1 == name2 and same_administration and (
+    administration = [(first.get(key), second.get(key)) for key in ("admin1", "admin2", "admin3", "admin4")]
+    if any(a and b and a != b for a, b in administration):
+        return False
+    # A record that lacks district details describes the same-named town beside it.
+    reach = 0.0005 if all(a == b for a, b in administration) else 0.03
+    return name1 == name2 and (
         (float(first["latitude"]) - float(second["latitude"])) ** 2
         + (float(first["longitude"]) - float(second["longitude"])) ** 2
-    ) < 0.0005 ** 2
+    ) < reach ** 2
 
 
 def choose_location_candidate(location: TravelLocation, text: str) -> TravelLocation | None:

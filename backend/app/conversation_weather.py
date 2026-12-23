@@ -11,7 +11,6 @@ from app.conversation_extraction_models import WeatherQuery
 from app.conversation_location_verifier import LocationResolutionStatus, resolve_sri_lankan_location
 from app.conversation_models import TravelContext, TravelLocation
 from app.conversation_trip_window import sri_lanka_now, window_problem
-from app.open_meteo import search_sri_lankan_locations
 from app.recommendation_engine import _weather_risk_level
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.weather import FORECAST_DAYS_AHEAD, SRI_LANKA_TIMEZONE, WMO_CODES, forecast_conditions, get_weather_forecast
@@ -256,23 +255,6 @@ def trip_weather_locations(context: TravelContext) -> list[TravelLocation]:
     return list(ready.values())
 
 
-@dataclass(frozen=True)
-class _ForecastPoint:
-    display_name: str
-    latitude: float
-    longitude: float
-
-
-async def coastal_town(name: str) -> _ForecastPoint | None:
-    try:
-        rows = await search_sri_lankan_locations(name.split(",")[0].strip(), include_coastal=True)
-    except HTTPException:
-        return None
-    rows = [row for row in rows if row["name"].casefold() == name.split(",")[0].strip().casefold()
-            and str(row["featureCode"] or "").startswith("PPL")]
-    return _ForecastPoint(rows[0]["displayName"], rows[0]["latitude"], rows[0]["longitude"]) if len(rows) == 1 else None
-
-
 async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -> dict:
     """Collect only provider-returned facts for a question about the weather."""
     now = sri_lanka_now()
@@ -310,8 +292,6 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
                 return name, None, []
             if result.is_verified:
                 return name, result.location, []
-            if result.status is LocationResolutionStatus.NOT_FOUND and (town := await coastal_town(name)):
-                return name, town, []
             ambiguous = result.status is LocationResolutionStatus.AMBIGUOUS
             return name, None, list(result.candidates[:4]) if ambiguous else []
         resolved = list(await asyncio.gather(*(locate(name) for name in dict.fromkeys(query.location_texts))))

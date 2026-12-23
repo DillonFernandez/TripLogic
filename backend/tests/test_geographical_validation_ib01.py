@@ -62,11 +62,17 @@ class CountryEvidenceTests(unittest.TestCase):
         for lat, lon in ((True,80),(7,False),(float("nan"),80),(7,float("inf")),(91,80),(7,181),(None,80),("7",80)):
             with self.subTest(lat=lat,lon=lon): self.assertFalse(is_supported_coordinate(lat,lon))
 
-    def test_actual_coastline_and_uncertainty_band_remain_unverified(self):
-        ring = max(_polygons(), key=lambda p: len(p[0]))[0]
-        lon, lat = ring[50]
-        self.assertFalse(is_supported_coordinate(lat,lon))
-        self.assertFalse(is_supported_coordinate(lat+0.00005,lon+0.00005))
+    def test_whole_coastline_and_islets_are_supported(self):
+        for polygon in _polygons():
+            for lon, lat in polygon[0][::200]:
+                with self.subTest(lat=lat, lon=lon): self.assertTrue(is_supported_coordinate(lat,lon))
+        for lat, lon in ((7.2083,79.8358),(6.4788,79.9828),(8.7219,81.2036),(6.4636,79.9690),(6.0246,80.2194)):
+            with self.subTest(lat=lat, lon=lon): self.assertTrue(is_supported_coordinate(lat,lon,uncertainty_metres=200))
+
+    def test_india_open_sea_and_uncertain_gps_stay_unsupported(self):
+        for lat, lon in ((9.152,79.445),(9.2876,79.3129),(9.10,79.62),(5.98,80.17),(6.9,79.7)):
+            with self.subTest(lat=lat, lon=lon): self.assertFalse(is_supported_coordinate(lat,lon))
+        self.assertFalse(is_supported_coordinate(7.2083,79.8358,uncertainty_metres=3000))
 
     def test_ring_holes_are_not_country_interiors(self):
         ring = [[0,0],[2,0],[2,2],[0,2],[0,0]]
@@ -163,8 +169,8 @@ class CoordinateEndpointTests(unittest.IsolatedAsyncioTestCase):
                 "categories":[{"name":"temples"}],"travelPartner":"soloTraveller","travelMode":"driving"}),
         ]
 
-    async def test_all_coordinate_endpoints_block_foreign_or_uncertain_before_providers(self):
-        for lat,lon in ((13.08,80.27),(7.0,79.0),(_polygons()[0][0][0][1],_polygons()[0][0][0][0])):
+    async def test_all_coordinate_endpoints_block_foreign_or_offshore_before_providers(self):
+        for lat,lon in ((13.08,80.27),(7.0,79.0)):
             for response in await self.endpoints(lat,lon):
                 self.assertEqual(response.status_code,422,response.text)
                 self.assertIn("coordinates could not be verified inside Sri Lanka",response.text)

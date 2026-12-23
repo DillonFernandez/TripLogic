@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from app.config import get_settings
 from app.place_quality import disputed_attraction
+from app.sri_lanka_boundary import is_near_coast
 
 DEFAULT_SEARCH_RADIUS_METERS = 15000
 MAXIMUM_SEARCH_RADIUS_METERS = 100000
@@ -50,6 +51,44 @@ def _parents(kind, label):
     if label in {"Park", "Garden"}:
         keys.add("naturalpark")
     return keys
+
+
+def _beach_key(name):
+    """Fold common spellings, so Passikudah equals Pasikuda and Mt Lavinia equals Mount Lavinia."""
+    text = re.sub(r"\bmt\b", "mount", _key(name).removesuffix(" sri lanka"))
+    text = re.sub(r" beach$", "", text.strip())
+    return re.sub(r"h\b", "", re.sub(r"(.)\1", r"\1", text))
+
+
+def _mapped_beaches(name):
+    wanted, settings, clusters = _beach_key(name), get_settings(), []
+    for path in (settings.osm_index, settings.overture_index):
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            db.execute("PRAGMA query_only=ON")
+            for uid,found,lon,lat,locality in db.execute(
+                    "SELECT uid,name,lon,lat,locality FROM places WHERE kind='attraction' AND label='Beach' ORDER BY uid"):
+                if not wanted or _beach_key(found) != wanted or not is_near_coast(lat,lon,1000):
+                    continue
+                # Many unrelated records on one spot mark a default town pin, not the beach.
+                if db.execute("""SELECT count(*) FROM spatial s JOIN places p ON p.rowid=s.id
+                        WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=? AND p.lon=? AND p.lat=?""",
+                        (lon+1e-4,lon-1e-4,lat+1e-4,lat-1e-4,lon,lat)).fetchone()[0] > 10:
+                    continue
+                record = dict(id=uid,name=found,latitude=lat,longitude=lon,locality=locality or None)
+                near = next((c for c in clusters if _distance(lat,lon,c[0]["latitude"],c[0]["longitude"]) <= 3000), None)
+                if near is None:
+                    clusters.append([record])
+                else:
+                    near.append(record)
+    return [dict(c[0], locality=next((r["locality"] for r in c if r["locality"]), None)) for c in clusters]
+
+
+async def mapped_beaches(name: str) -> list[dict]:
+    """Beaches in the place data with this name, one per physical beach."""
+    try:
+        return await asyncio.to_thread(_mapped_beaches, name)
+    except (sqlite3.Error, OSError, ValueError):
+        return []
 
 
 def _search(lat, lon, radius, limit, sort, near, query, ids):

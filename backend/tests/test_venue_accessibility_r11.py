@@ -30,12 +30,7 @@ SIGIRIYA = candidate("Sigiriya Rock (සීගිරිය)", "සීගිර�
 class VenueAccessibilityTests(TestCase):
     def test_official_sources_support_only_individual_facilities(self):
         needs = ("step-free entrance", "accessible toilet", "accessible lift")
-        # The coastal pin is outside the app's verification band. Test the
-        # operator's actual attribute claims with controlled location approval.
-        unverified = access.assess_venue_accessibility(XPLORERS, "restaurant", needs, None, today=REVIEW_DATE)
-        self.assertEqual(unverified.status, "unknown")
-        with patch.object(access, "is_supported_coordinate", return_value=True):
-            result = access.assess_venue_accessibility(XPLORERS, "restaurant", needs, None, today=REVIEW_DATE)
+        result = access.assess_venue_accessibility(XPLORERS, "restaurant", needs, None, today=REVIEW_DATE)
         self.assertEqual(result.status, "limited")
         self.assertEqual([a.status for a in result.attributes], ["supported", "supported", "unknown"])
         self.assertEqual(result.attributes[0].sources[0].url, "https://xplorers.lk/accessibility")

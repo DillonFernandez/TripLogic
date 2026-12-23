@@ -762,6 +762,7 @@ const _termsSections = <_LegalSectionData>[
     title: 'Third-Party Services',
     paragraphs: [
       'Trip Logic depends on third-party services for maps, location data, places, routes, weather, and recommendation explanations.',
+      'Place data comes from the Overture Maps Foundation (CDLA-Permissive-2.0 and CC0-1.0, docs.overturemaps.org/attribution) and © OpenStreetMap contributors (ODbL 1.0, openstreetmap.org/copyright), using the Sri Lanka extract by Geofabrik. Records were filtered, categorised and deduplicated. The data and licence terms are at github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222.',
       'We are not responsible for errors, service interruptions, delays, losses, or injuries resulting from inaccurate third-party information or decisions made using the application.',
     ],
   ),
