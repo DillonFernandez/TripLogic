@@ -127,6 +127,24 @@ class PreferenceResultsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Provider category evidence relevant to your preferences: Buddhist Temple", explanation)
         self.assertNotIn("Could not verify these requested details: Buddhist temple", explanation)
 
+    async def test_plural_place_kinds_match_but_extra_details_stay_unverified(self):
+        for kind, wanted, category, met in (
+            ("attraction", "beaches", "Beach", True), ("attraction", "temples", "Hindu Temple", True),
+            ("attraction", "waterfalls", "Waterfall", True), ("attraction", "museums", "History Museum", True),
+            ("attraction", "historical places", "Historic and Protected Site", True),
+            ("attraction", "viewpoints", "Scenic Lookout", True), ("hotel", "resorts", "Resort", True),
+            ("attraction", "quiet beaches", "Beach", False), ("attraction", "Buddhist temples", "Hindu Temple", False),
+            ("attraction", "beaches", "Tourist Attraction", False), ("hotel", "beach resort", "Resort", False),
+        ):
+            with self.subTest(wanted=wanted, category=category):
+                identity = "".join(category.casefold().split())
+                result, _, _ = await self.recommendations(
+                    group(kind, wanted if kind == "attraction" else "hotels", preferences=[wanted]),
+                    [candidate("Place", (identity, category))],
+                )
+                warnings = [w["message"] for w in result["topRecommendations"][0]["suitabilityWarnings"]]
+                self.assertEqual(any("Could not verify: " + wanted in w for w in warnings), not met, warnings)
+
 
 class PreferenceConversationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

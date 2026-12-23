@@ -48,6 +48,26 @@ def has_excluded_food_category(request: RecommendationRequest, candidate: dict[s
     ))
 
 
+def _words(value: str) -> list[str]:
+    irregular = {"galleries": "gallery", "monasteries": "monastery", "beaches": "beach", "churches": "church",
+                 "historical": "historic"}
+    words = re.findall(r"\w+", value.casefold())
+    return [irregular.get(word, word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word)
+            for word in words]
+
+
+def _names_category(value: str, category: str) -> bool:
+    """Whether the preference only names this kind of place, such as "beaches" for Beach.
+
+    Any extra word, as in "quiet beaches", is a detail the category cannot show.
+    """
+    wanted, actual = _words(value), _words(category)
+    # The app's own category labels for these everyday names.
+    wanted = {"historic place": ["historic", "site"], "viewpoint": ["scenic", "lookout"],
+              "view point": ["scenic", "lookout"]}.get(" ".join(wanted), wanted)
+    return bool(wanted and actual) and wanted[-1] == actual[-1] and set(wanted) <= set(actual)
+
+
 def evaluate_preferences(
     request: RecommendationRequest,
     candidate: dict[str, Any],
@@ -91,7 +111,7 @@ def evaluate_preferences(
         for value in request.place_preferences:
             evidence = next(
                 (category["name"] for category in categories
-                 if " ".join(category["name"].casefold().split()) == " ".join(value.casefold().split())),
+                 if _names_category(value, category["name"])),
                 None,
             )
             if evidence:
@@ -106,11 +126,12 @@ def evaluate_preferences(
                 for category_id in INTENT_CATEGORY_PRESETS[preset]
             }
             relevant_names = [
-                category["name"] for category in categories if category.get("id") in ids
+                category["name"] for category in categories
+                if category.get("id") in ids or ids and _names_category(value, category["name"])
             ]
             matched.extend(relevant_names)
             # A suitable place category does not establish the availability,
             # difficulty, or other details of the activity itself.
-            if not any(name.casefold() == value.casefold() for name in relevant_names):
+            if not any(_names_category(value, name) for name in relevant_names):
                 unverified.append(value)
     return PreferenceEvidence(tuple(dict.fromkeys(matched)), tuple(dict.fromkeys(unverified)))
