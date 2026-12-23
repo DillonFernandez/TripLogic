@@ -15,7 +15,7 @@ Trip Logic is an Android app that plans trips in Sri Lanka through conversation.
 
 The project has two parts: a Flutter client in the repository root and a FastAPI service in `backend/`.
 
-[Features](#features) | [Technology stack](#technology-stack) | [Architecture](#architecture) | [Project structure](#project-structure) | [Getting started](#getting-started) | [Building for Android](#building-for-android) | [Checks and testing](#checks-and-testing) | [Backend API](#backend-api) | [Database](#database) | [AI and data services](#ai-and-data-services) | [Limitations](#limitations) | [Data licences and research](#data-licences-and-research)
+[Features](#features) | [Technology stack](#technology-stack) | [Architecture](#architecture) | [Getting started](#getting-started) | [Limitations](#limitations)
 
 </div>
 
@@ -43,6 +43,13 @@ The project has two parts: a Flutter client in the repository root and a FastAPI
 
 Exact versions are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
 
+### AI and data services
+
+- **OpenAI** reads messages, suggests chat titles and words weather answers. Requests are sent with `store=False`. Travel facts in its wording are removed when no trusted source supports them.
+- **Overture Maps and OpenStreetMap** provide the places. See [the index notes](backend/data/places-20261222/README.md) for sources, licences and rebuild steps.
+- **OpenRouteService** covers driving, walking, cycling and wheelchair routes.
+- **Research models** in `backend/app/ml` are fixed exports for controlled demonstrations. They do not affect ordinary accounts. See [their notes](backend/app/ml/FYP.md).
+
 ## Architecture
 
 ```mermaid
@@ -69,7 +76,7 @@ A chat message is handled in these steps:
 
 The phone loads forecasts itself. While a message is being processed, it collects the places and dates it needs from `POST /weather/relay` and sends the results back.
 
-## Project structure
+### Project structure
 
 ```text
 android/              Android project, permissions and signing setup
@@ -86,6 +93,28 @@ lib/widgets/          Shared interface components
 research/             Ranking studies and notebooks
 firestore.rules       Database access rules
 ```
+
+### Backend API
+
+Every endpoint except `/health` requires a Firebase ID token in the `Authorization: Bearer` header.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /health` | Service status |
+| `GET /auth/me` | Signed-in user |
+| `POST /conversation/turn` | Send or edit a chat message |
+| `POST /conversation/chats/{chat_id}/delete` | Delete a chat |
+| `POST /conversation/chats/{chat_id}/resume-edit` | Finish an interrupted edit |
+| `POST /weather/relay` | Exchange forecasts with the phone |
+| `GET`, `POST /traveller-preferences` | Read or change saved preferences |
+| `POST /account/delete` | Delete the account and its data |
+| `GET /locations/search`, `GET /places/search` | Search towns and places |
+| `POST /routes/matrix` | Travel times and distances |
+| `POST /recommendations/generate` | Ranked recommendations |
+
+### Database
+
+Cloud Firestore stores each traveller's data under `users/{uid}`, including the profile, chats, messages and preferences. Saved recommendation pages are in `conversationRecommendationPages`, which only the backend can access. [firestore.rules](firestore.rules) limits travellers to their own data and reserves trip details and assistant replies for the backend.
 
 ## Getting started
 
@@ -160,7 +189,7 @@ flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8000
 
 Without `API_BASE_URL`, the app uses the hosted backend at `https://triplogic.onrender.com`. Plain HTTP works only in debug builds.
 
-## Building for Android
+### Building for Android
 
 For a local release build signed with the debug key:
 
@@ -172,7 +201,7 @@ The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. This buil
 
 For a build signed with your own key, create `android/key.properties` with `storeFile` (relative to `android/`), `storePassword`, `keyAlias` and `keyPassword`, then run `flutter build appbundle --release`. Keep the key and this file out of version control. A release build stops if the file is missing.
 
-## Checks and testing
+### Checks and testing
 
 ```powershell
 flutter analyze
@@ -186,35 +215,6 @@ git checkout f309f34 -- test backend/tests backend/integration_tests pubspec.yam
 
 After restoring it, run `flutter pub get` and `flutter test` from the repository root. The tests in `backend/integration_tests` need the Firebase emulators.
 
-## Backend API
-
-Every endpoint except `/health` requires a Firebase ID token in the `Authorization: Bearer` header.
-
-| Method and path | Purpose |
-| --- | --- |
-| `GET /health` | Service status |
-| `GET /auth/me` | Signed-in user |
-| `POST /conversation/turn` | Send or edit a chat message |
-| `POST /conversation/chats/{chat_id}/delete` | Delete a chat |
-| `POST /conversation/chats/{chat_id}/resume-edit` | Finish an interrupted edit |
-| `POST /weather/relay` | Exchange forecasts with the phone |
-| `GET`, `POST /traveller-preferences` | Read or change saved preferences |
-| `POST /account/delete` | Delete the account and its data |
-| `GET /locations/search`, `GET /places/search` | Search towns and places |
-| `POST /routes/matrix` | Travel times and distances |
-| `POST /recommendations/generate` | Ranked recommendations |
-
-## Database
-
-Cloud Firestore stores each traveller's data under `users/{uid}`, including the profile, chats, messages and preferences. Saved recommendation pages are in `conversationRecommendationPages`, which only the backend can access. [firestore.rules](firestore.rules) limits travellers to their own data and reserves trip details and assistant replies for the backend.
-
-## AI and data services
-
-- **OpenAI** reads messages, suggests chat titles and words weather answers. Requests are sent with `store=False`. Travel facts in its wording are removed when no trusted source supports them.
-- **Overture Maps and OpenStreetMap** provide the places. See [the index notes](backend/data/places-20261222/README.md) for sources, licences and rebuild steps.
-- **OpenRouteService** covers driving, walking, cycling and wheelchair routes.
-- **Research models** in `backend/app/ml` are fixed exports for controlled demonstrations. They do not affect ordinary accounts. See [their notes](backend/app/ml/FYP.md).
-
 ## Limitations
 
 - Trips must be in Sri Lanka, last up to 14 days, and end no later than 14 days from today.
@@ -222,7 +222,7 @@ Cloud Firestore stores each traveller's data under `users/{uid}`, including the 
 - The app does not make bookings or payments, and it does not provide opening hours.
 - Only Android is configured. Google and Facebook sign-in are shown but not connected.
 
-## Data licences and research
+### Data licences and research
 
 Place and boundary data keep their own licences. See [the place data notices](backend/data/places-20261222/README.md) and [the boundary notice](backend/app/data/sri_lanka.NOTICE.txt). The ranking studies are described in [research/ML.md](research/ML.md).
 
