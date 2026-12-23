@@ -43,8 +43,9 @@ class TripWeatherTests(IsolatedAsyncioTestCase):
         coverage = forecast.forecast_coverage(day, last, hours)
         self.assertEqual([entry["availableHours"] for entry in coverage], [1] + [0] * 13 + [1])
         notice = forecast.coverage_notice([{"name": "Kandy", "days": coverage}], limit=4000)
-        self.assertIn(f"Unavailable: {day + timedelta(days=1)}", notice)
-        self.assertIn(f"Partial hourly data: {day}, {last}", notice)
+        gap = day + timedelta(days=1)
+        self.assertIn(f"{gap:%a} {gap.day} {gap:%b}: no forecast available", notice)
+        self.assertEqual(notice.count("some hours missing"), 2)
 
     async def test_provider_failure_or_uncertain_timezone_is_missing_data(self):
         ctx = context()
@@ -150,7 +151,7 @@ class ForecastConversationTests(IsolatedAsyncioTestCase):
         self.assertEqual(result["type"], "itinerary")
         self.assertEqual(len(result["data"]["itinerary"]["days"]), 3)
         self.assertIn("Trip forecast (Sri Lanka local dates)", result["text"])
-        self.assertIn(f"Unavailable: {ctx.trip_start_date + timedelta(days=1)}, {ctx.trip_end_date}", result["text"])
+        self.assertIn(f"{ctx.trip_end_date:%a} {ctx.trip_end_date.day} {ctx.trip_end_date:%b}: no forecast available", result["text"])
         self.assertIn("Finish at Peradeniya", result["text"])
         self.assertEqual(provider.await_count, 3)
         self.assertTrue(all(call.kwargs["end_date"] == ctx.trip_end_date for call in provider.await_args_list))

@@ -15,7 +15,7 @@ _PRICE_MODIFIER = re.compile(
     r"(?:\s*(?:a|per)\s+(?:day|night|person|room))?(?=$|[\s,;.!?])", re.I,
 )
 _CROWD = r"crowds?|crowded|crowding|overcrowded|uncrowded|crowd[- ](?:levels?|predictions?|suitability)|(?:live|venue|hotel|room) occupancy"
-_COST = r"prices?|pricing|affordab\w*|cheap(?:er|est)?|inexpensive|low[- ]cost|entry fees?|admission fees?|ticket costs?|(?:room|hotel|nightly) rates?|free (?:entry|admission|of charge)|spend(?:ing)? limits?|currency"
+_COST = r"prices?|pricing|affordab\w*|cheap(?:er|est)?|inexpensive|low[- ]cost|entry fees?|admission fees?|ticket costs?|(?:room|hotel|nightly) rates?|free (?:entry|admission|of charge)|spend(?:ing)? limits?|currency(?! museum)"
 _SCOPE_TERMS = re.compile(
     rf"\b(?:{_CROWD}|{_COST}|budgets?|exchange rates?|(?:(?:actual|live) )?(?:room|hotel|table|ticket) availability|(?:available|vacant) rooms?|rooms? (?:available|left)|"
     r"vacanc\w*|sold out|room inventory|room counts?|(?:how many|number of) (?:hotel )?rooms?|(?:need|want|require) (?:\d+|one|two|three|four|five) (?:hotel )?rooms?|"

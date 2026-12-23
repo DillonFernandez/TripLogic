@@ -352,7 +352,7 @@ class OpenPlacesChatFinalHardeningTests(unittest.IsolatedAsyncioTestCase):
         context = self._awaiting_restaurant_context()
         before = context.model_dump()
         with self.assertRaisesRegex(
-            ContextPatchClarificationRequired, r"Which recommendation group.*query, or locality",
+            ContextPatchClarificationRequired, r"Which search should that number apply to.*place type or town",
         ):
             apply_conversation_interpretation(
                 current_context=context,

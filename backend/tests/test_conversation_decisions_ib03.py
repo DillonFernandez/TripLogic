@@ -236,7 +236,7 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
         old = self.context.model_dump(exclude={"revision"})
         result = await self.turn("Select place 99 and change my party", interpretation("selectRecommendation",
             contextPatch={"travelPartyDescription":scalar("four colleagues")}))
-        self.assertIn("cannot run", result["assistantMessages"][0]["text"])
+        self.assertIn("could not match that", result["assistantMessages"][0]["text"])
         self.assertEqual(self.context.model_dump(exclude={"revision"}), old)
         self.assert_not_dispatched(result)
 
@@ -334,11 +334,11 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.context = context(complete=True)
         self.context.starting_location = TravelLocation(displayName="London", source="searched")
         before = self.context.starting_location
-        result = await self.turn("Can we take the train?")
+        result = await self.turn("Can we take the train?",interpretation(responseIntent="askTravelQuestion"))
         self.assertIn("Train routing is unavailable", result["assistantMessages"][0]["text"])
         self.assertEqual(self.context.starting_location, before)
         self.assertEqual(self.context.travel_modes, ["driving"])
-        self.interpreter.interpret.assert_not_awaited()
+        self.interpreter.interpret.assert_awaited_once()
         self.assert_not_dispatched(result)
 
     async def test_mode_words_in_place_descriptions_are_not_transport_requests(self):
@@ -464,7 +464,7 @@ class ConversationDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_unsupported_action_during_pending_decision_is_explicitly_rejected(self):
         await self.generate_itinerary()
         result = await self.turn("Select place 99 and change my group",interpretation("selectRecommendation"))
-        self.assertIn("cannot run",result["assistantMessages"][0]["text"])
+        self.assertIn("could not match that",result["assistantMessages"][0]["text"])
         self.assertTrue(self.context.awaiting_trip_decision)
         self.assertEqual(self.runner.await_count,1)
 

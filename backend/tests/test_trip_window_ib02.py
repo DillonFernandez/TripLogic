@@ -93,11 +93,11 @@ class DurationInterpretationTests(unittest.TestCase):
             tripStartDate="2026-11-19",dailyStartTime="08:00:30",availableTimeDescription="ninety seconds")
         self.assertEqual(result.daily_end_time,"08:02:00")
 
-    def test_unspecified_day_semantics_are_clarified_without_an_end_date(self):
+    def test_unspecified_days_mean_calendar_days(self):
         result=self.apply(context(hotel=True,dates=False,clocks=False),"Start 19 November 2026 for three days",
             tripStartDate="2026-11-19",availableTimeDescription="three days")
-        self.assertIsNone(result.trip_end_date)
-        self.assertIn("calendar days",result.uncertainties[0])
+        self.assertEqual(result.trip_end_date,date(2026,11,21))
+        self.assertFalse(result.uncertainties)
 
     def test_explicit_calendar_and_daily_qualifiers_survive_later_turns(self):
         result=self.apply(context(hotel=True,dates=False,clocks=False),"Start 20 November 2026 for three calendar days",

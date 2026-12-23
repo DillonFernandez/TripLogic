@@ -127,7 +127,7 @@ class AccessibleDiscoveryCorrectionTests(IsolatedAsyncioTestCase):
             "Instead of the park, find two restaurants in Colombo. Any cuisine is fine. "
             "Keep Colombo National Museum as the starting point, wheelchair travel and my accessibility requirements."
         )
-        self.resolver.assert_awaited_once_with("Colombo")
+        self.resolver.assert_not_awaited()  # The trip already holds this verified town.
         self.runner.assert_not_awaited()
         self.assertEqual(response["assistantMessages"][0]["type"], "confirmation", response["assistantMessages"][0]["text"])
         self.assertFalse(self.context.is_confirmed)

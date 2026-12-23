@@ -167,6 +167,14 @@ def food_exclusion_key(value: str) -> str:
     )
 
 
+_MOOD_ONLY = re.compile(
+    r"(?:(?:a|an|and|or|very|really|super|somewhere|something|places?|spots?|vibes?|for|with|not|too|less|"
+    r"relax(?:ed|ing)?|chill(?:ed|ing|ax)?|calm|quiet|peaceful|romantic|scenic|beautiful|pretty|cute|cosy|cozy|fun|cool|nice|"
+    r"good|interesting|unique|special|popular|famous|must see|hidden|gems?|touristy|busy|crowded|easy|gentle|"
+    r"family|kid|kids|couple|couples|friendly|instagrammable|photogenic|laid back|slow|slow paced)\s*)+"
+)
+
+
 def activity_interests(group: TravelRequestGroup) -> list[str]:
     """Keep explicit interests distinct from open-ended sightseeing requests."""
     values = provider_preferences(group)
@@ -175,6 +183,8 @@ def activity_interests(group: TravelRequestGroup) -> list[str]:
     return [
         value for value in values
         if _normalize_reply_text(strip_generic_attraction_signals(value)) not in _GENERIC_ACTIVITIES
+        # A mood describes the outing. It is not a type of place to search for.
+        and (activity_presets((value,)) or not _MOOD_ONLY.fullmatch(_normalize_reply_text(value)))
     ]
 
 
@@ -229,14 +239,18 @@ def activity_clarification_patch(
     choice = re.sub(r"(?:\s+(?:instead|please))*[.!]*$", "", choice, flags=re.I)
     key = normalize_attraction_intent_text(choice)
     skip = key in {"leave this activity out", "leave it out", "skip it"}
+    # A bare yes accepts the offer to leave it out, keeping the search itself.
+    accepted = bool(re.fullmatch(r"(?:yes|yeah|yep|yup|ok|okay|sure|fine|whatever|anything|leave out|skip)", key))
     supported = key == "history" or any(
         key in aliases for aliases in ATTRACTION_INTENT_ALIASES.values()
     )
-    if not skip and not supported:
+    if not skip and not supported and not accepted:
         return None
 
     remaining = [value for value in group.preferences if value != interest]
-    if not skip:
+    if accepted:
+        remaining = remaining or [NO_SPECIFIC_PREFERENCE]
+    elif not skip:
         remaining.append(choice)
     target = {"kind": "attraction", "ordinal": ordinal}
     if not remaining:

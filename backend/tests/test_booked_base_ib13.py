@@ -135,7 +135,7 @@ class PlanningTests(IsolatedAsyncioTestCase):
         matches = resolve_venue_results("Grand Kandyan Hotel", [venue(), venue("p2", lat=7.31)], hotel=True)
         with patch.object(router, "resolve_sri_lankan_venue", AsyncMock(return_value=matches)):
             response = await self.turn("I already booked the Grand Kandyan Hotel for two nights.")
-            self.assertIn("Which already booked hotel", response["assistantMessages"][0]["text"])
+            self.assertIn("Which already-booked hotel", response["assistantMessages"][0]["text"])
             self.assertIsNone(self.context.verified_booked_base)
             await self.turn("The second one")
         self.assertEqual(self.context.verified_booked_base.location.provider_place_id, "p2")

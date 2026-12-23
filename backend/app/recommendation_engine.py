@@ -218,8 +218,15 @@ def _selected_visit_datetime(
         "attraction",
         "restaurant",
     }:
-        if request.visit_date is None or request.start_time is None:
-            raise ValueError("Visit date and start time are unavailable.")
+        if request.visit_date is None:
+            raise ValueError("Visit date is unavailable.")
+
+        if request.start_time is None:
+            # No clock time was supplied, so assess the remaining daytime hours.
+            now = datetime.now(SRI_LANKA_TIMEZONE).replace(tzinfo=None)
+            morning = datetime.combine(request.visit_date, time(9))
+            hour = now.replace(minute=0, second=0, microsecond=0)
+            return max(morning, hour) if request.visit_date == now.date() else morning
 
         return datetime.combine(
             request.visit_date,
@@ -247,6 +254,11 @@ def _visit_window_minutes(
         and request.visit_duration_minutes is not None
     ):
         return request.visit_duration_minutes
+
+    if (request.recommendation_type in {"attraction", "restaurant"}
+            and request.visit_date is not None and request.start_time is None):
+        evening = datetime.combine(request.visit_date, time(18))
+        return max(60, int((evening - _selected_visit_datetime(request)).total_seconds() // 60))
 
     return 60
 
@@ -821,8 +833,16 @@ def _nonnegative_finite(value: Any) -> bool:
     return _is_number(value) and math.isfinite(value) and value >= 0
 
 
-def _weather_evidence_message(weather: object, assessment: dict[str, Any]) -> str:
+def _has_visit_date(request: RecommendationRequest) -> bool:
+    return (request.check_in_date if request.recommendation_type == "hotel" else request.visit_date) is not None
+
+
+def _weather_evidence_message(
+    weather: object, assessment: dict[str, Any], request: RecommendationRequest | None = None,
+) -> str:
     if not _forecast_evidence(weather):
+        if request is not None and not _has_visit_date(request):
+            return "Forecast unavailable until you choose a visit date."
         return "Forecast evidence is unavailable for this visit."
     if assessment.get("riskLevel") in {"moderate", "high"}:
         return "Forecast screening flagged conditions that may affect travel or the visit."
@@ -927,7 +947,7 @@ def _build_explanation(
             "minutes remain after estimated travel."
         )
 
-    explanation_parts.append(_weather_evidence_message(candidate.get("weather"), weather_assessment))
+    explanation_parts.append(_weather_evidence_message(candidate.get("weather"), weather_assessment, request))
 
     if partner_match:
         explanation_parts.append(
@@ -1579,7 +1599,7 @@ async def _load_weather_summary_for_coordinates(
 
     if (
         request.recommendation_type in {"attraction", "restaurant"}
-        and (request.visit_date is None or request.start_time is None)
+        and request.visit_date is None
     ):
         return None
 
@@ -1721,7 +1741,8 @@ def _score_candidates(
         candidate["weatherSuitability"] = {
             **weather_assessment,
             "status": weather_assessment["status"] if _forecast_evidence(weather_summary) else "unknown",
-            "message": _weather_evidence_message(weather_summary, weather_assessment),
+            "message": _weather_evidence_message(weather_summary, weather_assessment, request),
+            **({"needsDate": True} if not _has_visit_date(request) else {}),
         }
         candidate["score"] = round(total_score, 2)
 

@@ -9,6 +9,7 @@ from google.cloud import firestore
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.auth import get_current_user
+from app.conversation_scope import supported_planning_text
 from app.firebase import firestore_db
 from app.traveller_preferences import FACETS, activated, aggregate_events
 
@@ -87,6 +88,51 @@ def _change(transaction, document, change):
     data["revision"] = uuid4().hex
     transaction.set(document, data)
     return data
+
+
+MAXIMUM_MEMORIES = 40
+
+
+def remembered_facts(profile: dict | None) -> list[str]:
+    return [item for item in (profile or {}).get("memories", []) if isinstance(item, str)]
+
+
+def _same_fact(first: str, second: str) -> bool:
+    return " ".join(first.casefold().strip(" .").split()) == " ".join(second.casefold().strip(" .").split())
+
+
+def merge_memories(facts: list[str], updates: list, *, automatic: bool) -> list[str]:
+    """Apply only this turn's changes. Turning learning off stops automatic ones."""
+    result = list(facts)
+    for update in updates:
+        if update.operation == "forgetAll":
+            result = []
+            continue
+        if update.operation == "forget":
+            result = [fact for fact in result if not _same_fact(fact, update.text)]
+            continue
+        text, excluded = supported_planning_text(update.text)
+        if excluded or not text or not (update.explicit or automatic):
+            continue
+        if update.replaces:
+            result = [fact for fact in result if not _same_fact(fact, update.replaces)]
+        if not any(_same_fact(fact, text) for fact in result):
+            result.append(text)
+    return result[-MAXIMUM_MEMORIES:]
+
+
+@firestore.transactional
+def _save_memories(transaction, document, updates):
+    data = _current_profile(document.get(transaction=transaction).to_dict())
+    previous = remembered_facts(data)
+    facts = merge_memories(previous, updates, automatic=data.get("learningEnabled", True))
+    if facts != previous:
+        transaction.set(document, {**data, "memories": facts, "revision": uuid4().hex})
+    return facts
+
+
+def update_memories(db, uid, updates) -> list[str]:
+    return _save_memories(db.transaction(), reference(db, uid), updates)
 
 
 def stage_learning(transaction, db, uid, baseline, events):

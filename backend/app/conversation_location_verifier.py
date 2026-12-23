@@ -54,7 +54,8 @@ class LocationResolution:
 async def resolve_sri_lankan_location(
     query: str,
 ) -> LocationResolution:
-    normalized_query = query.strip()
+    # "Galle, Galle District" adds nothing to the town's own name.
+    normalized_query = re.sub(r"^([^,]+?),\s*\1 district$", r"\1", query.strip(), flags=re.I)
 
     if len(normalized_query) < 2:
         return LocationResolution(
@@ -66,10 +67,17 @@ async def resolve_sri_lankan_location(
         limit=8,
     )
 
-    return resolve_location_results(
+    resolution = resolve_location_results(
         query=normalized_query,
         results=results,
     )
+    if resolution.status is LocationResolutionStatus.NOT_FOUND:
+        # "Mirissa Beach" and "Galle town" name the locality they belong to.
+        name, comma, qualifiers = normalized_query.partition(",")
+        town = re.sub(r"\s+(?:beach|town|city|area|village|side)$", "", name.strip(), flags=re.I)
+        if town != name.strip():
+            return await resolve_sri_lankan_location(town + comma + qualifiers)
+    return resolution
 
 
 async def resolve_sri_lankan_venue(query: str, *, hotel: bool = False) -> LocationResolution:
@@ -92,6 +100,13 @@ async def resolve_sri_lankan_venue(query: str, *, hotel: bool = False) -> Locati
                 (6.0535, 80.2210), (8.3114, 80.4037), (8.5874, 81.2152), (9.6615, 80.0255),
                 (7.7102, 81.6924), (6.1241, 81.1185), (8.0243, 79.8283))))
     return resolve_venue_results(name, [place for pool in pools for place in pool], hotel=hotel)
+
+
+def _road_name(address: object) -> str:
+    """The street without its house number, so "77 Galle Rd" equals "Galle Road"."""
+    text = _normalize_location_text(str(address or "")).split(",")
+    road = next((part.strip() for part in text if re.search(r"[a-z]", part)), "")
+    return re.sub(r"\brd\b", "road", re.sub(r"^[\d/ ]+[a-z]?\s+", "", road)).strip()
 
 
 def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: bool = False) -> LocationResolution:
@@ -118,6 +133,12 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
             continue
         if provider_id in matches:
             continue
+        road = _road_name(address.get("address"))
+        if any(hotel_identity(re.sub(r"\s+\([^()]+\)$", "", known.provider_venue_name or "")) == hotel_identity(primary_name)
+               and max(abs(known.latitude - place["latitude"]), abs(known.longitude - place["longitude"]))
+               < (0.01 if road and road in _normalize_location_text(known.display_name) else 0.004)
+               for known in matches.values()):
+            continue  # Several source records describe the same building.
         locality = _optional_text(address.get("locality"))
         street = _optional_text(address.get("address"))
         label = ", ".join(dict.fromkeys(filter(None, (venue_name, street.rstrip(", ") if street else None, locality))))
@@ -168,6 +189,14 @@ def resolve_location_results(
         )
         is not None
     ]
+
+    # A place that merely starts with the requested name ("Sigiriya Airport")
+    # is not a competing reading of an exact match ("Sigiriya").
+    if any(evidence[2] >= 3 for _, evidence in scored_results):
+        exact_districts = {result.get("admin2") for result, evidence in scored_results if evidence[2] >= 3}
+        # Likewise a suburb inside the named town does not compete with the town.
+        scored_results = [(result, evidence) for result, evidence in scored_results
+                          if evidence[2] >= 3 or evidence[2] == 2 and result.get("admin2") not in exact_districts]
 
     # Rank is not disambiguation: an exact village and a populous town can both
     # be plausible. Collapse only duplicate records for the same nearby locality.

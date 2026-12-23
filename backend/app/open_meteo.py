@@ -16,8 +16,15 @@ def _is_number(value: Any) -> bool:
 async def search_sri_lankan_locations(
     query: str,
     limit: int = 8,
+    *,
+    include_coastal: bool = False,
 ) -> list[dict[str, Any]]:
-    """Search Open-Meteo for verified locations in Sri Lanka."""
+    """Search Open-Meteo for verified locations in Sri Lanka.
+
+    include_coastal keeps provider-confirmed Sri Lankan towns whose point falls
+    in the coastline margin. That is precise enough for a forecast, which covers
+    a wide grid cell, but not for planning a route.
+    """
 
     normalized_query = query.strip()
 
@@ -102,7 +109,7 @@ async def search_sri_lankan_locations(
             or not math.isfinite(float(longitude))
             or not -90 <= float(latitude) <= 90
             or not -180 <= float(longitude) <= 180
-            or not is_supported_coordinate(latitude, longitude)
+            or not (include_coastal or is_supported_coordinate(latitude, longitude))
         ):
             continue
 

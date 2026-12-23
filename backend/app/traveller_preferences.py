@@ -112,6 +112,15 @@ def usual_preferences(profile: dict, context, group) -> dict[str, str]:
     return {key: value for key, value in merged.items() if key in FACETS and FACETS[key].group == group.kind.value}
 
 
+def preference_labels(profile: dict | None) -> list[str]:
+    """Readable account preferences. Manual choices replace learned ones."""
+    if not profile:
+        return []
+    learned = activated(profile.get("learning", {})) if profile.get("learningEnabled", True) else {}
+    return [f"{'Avoids' if value == 'avoid' else 'Likes'} {FACETS[key].label}"
+            for key, value in {**learned, **profile.get("manual", {})}.items() if key in FACETS]
+
+
 def reuse_reply(text: str, pending: bool) -> bool | None:
     normalized = _normalize(text)
     if normalized in {"use my usual preferences", "use my saved preferences"}:

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -26,6 +27,10 @@ from app.conversation_recommendation_pages import context_key, matches_pool, res
 from app.conversation_legacy_fields import strip_retired_card_data
 from app.conversation_party import composition_without_quantities
 from app.traveller_preference_store import read_preferences, stage_learning
+
+
+RECENT_MESSAGE_LIMIT = 40
+_reads = ThreadPoolExecutor(max_workers=16, thread_name_prefix="conversation-read")
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,8 +128,9 @@ def get_processed_response(
     )
 
     try:
+        request_read = _reads.submit(request_reference.get)
         chat_snapshot = chat_reference.get()
-        request_snapshot = request_reference.get()
+        request_snapshot = request_read.result()
     except GoogleAPICallError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -211,17 +217,19 @@ def load_conversation_state(
         context_revision=context_revision,
     )
 
+    pages_read = _reads.submit(lambda: _pages_reference(uid, request.chat_id).get().to_dict())
+    preferences_read = _reads.submit(read_preferences, firestore_db, uid)
     recent_messages = _load_recent_messages(
         chat_reference=chat_reference,
         current_sequence=request.traveller_message_sequence,
     )
     try:
-        checkpoint_pages = _pages_reference(uid, request.chat_id).get().to_dict()
+        checkpoint_pages = pages_read.result()
     except GoogleAPICallError as error:
         raise HTTPException(status_code=503, detail="Unable to read saved conversation state.") from error
 
     try:
-        traveller_preferences = read_preferences(firestore_db, uid)
+        traveller_preferences = preferences_read.result()
     except GoogleAPICallError:
         traveller_preferences = None
 
@@ -246,12 +254,14 @@ def _load_recent_messages(
     try:
         snapshots = (
             chat_reference.collection("messages")
+            # Cards make message documents large. Only the transcript is needed here.
+            .select(["sequence", "text", "author", "type", "deliveryStatus"])
             .where(filter=FieldFilter("sequence", "<", current_sequence))
             .order_by(
                 "sequence",
                 direction=firestore.Query.DESCENDING,
             )
-            .limit(12)
+            .limit(RECENT_MESSAGE_LIMIT)
             .stream()
         )
     except GoogleAPICallError as error:
@@ -300,7 +310,7 @@ def _load_recent_messages(
 
     collected_messages.sort(key=lambda item: item[0])
 
-    return tuple(text for _, text in collected_messages[-6:])
+    return tuple(text for _, text in collected_messages)
 
 
 def validate_traveller_message(

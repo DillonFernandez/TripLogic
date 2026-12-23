@@ -7,6 +7,7 @@ from app.conversation_models import FixedTravelPlace, FixedTravelPlaceRole, Trav
 BOOKED_STATEMENT = re.compile(r"\b(?:already (?:booked|reserved)|have (?:already )?booked|'ve (?:already )?booked|(?:our|my|the) (?:already )?booked (?:hotel|accommodation) is|(?:change|correct|update) (?:my |our |the )?booked (?:hotel|accommodation) to)\s+(?:a (?:room|stay) at |at )?(.+)", re.I)
 _INTAKE_PREFIX = re.compile(r"^(?:actually,? |please )?(?:i|we)?\s*$", re.I)
 _HOTEL_LOCALITY = re.compile(r"^(.+\b(?:hotel|resort|hostel|guest house))\s+in\s+([^,;]+)$", re.I)
+STAY_STATEMENT = re.compile(r"\b(?:i|we)(?: have|'ve)?(?: just| already)? (?:booked|reserved)\b|\bstaying (?:at|in)\b|\b(?:my|our) hotel is\b", re.I)
 NEGATED_STAY = re.compile(r"\b(?:not|never|haven't|hasn't|didn't|hypothetically|if)\b", re.I)
 _DETAILS = re.compile(r"\s+((?:for|from|until|checking in|check-in|check-out)\s+.+)$", re.I)
 _NEXT_CLAUSE = re.compile(r"(?:[.!?;]\s+|,\s+)(?=(?:i|we)\s+(?:already booked|have booked|booked)\b)", re.I)

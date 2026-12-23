@@ -59,8 +59,15 @@ def unresolved_mode_request(text: str, interpretation: ConversationInterpretatio
         return text[:300]
     if modes and re.search(r"\b(?:maybe|perhaps|not sure|unsure)\b", text, re.I):
         return text[:300]
-    if re.search(r"\bbike\b", text, re.I) and not re.search(r"\b(?:bicycle|cycling|pedal)\b", text, re.I):
+    if re.search(r"\bbike\b", text, re.I) and not re.search(r"\b(?:bicycle|cycling|cycle|pedal|(?:push|mountain) ?bike|bike (?:rides?|riding|tours?|paths?|trails?))\b", text, re.I):
         return text[:300]
+    named = (interpretation.unresolved_travel_mode or "").strip(" .!?")
+    if not unsupported and (SUPPORTED_MODE_WORDS.fullmatch(named) and modes == 1 and not re.search(r"\bcable car\b", text, re.I) or re.search(r"\b(?:not|no|don't|dont|can't|cant|without)\s+(?:a\s+)?(?:driving|drive|car)\b", text, re.I)):
+        return None  # "Car" is a clear choice, and "not driving" names no other vehicle.
+    if len(text.split()) <= 2 and not unsupported and not modes and interpretation.unresolved_travel_mode and (
+        interpretation.unresolved_travel_mode.casefold() not in normalized
+    ):
+        return None  # "Whatever" does not repeat the earlier unsupported request.
     return interpretation.unresolved_travel_mode
 
 
@@ -69,7 +76,7 @@ def trip_decision(text: str, interpretation: ConversationInterpretation) -> str 
     normalized = " ".join(re.sub(r"[^a-z0-9 ]", " ", text.casefold()).split())
     new = bool(re.search(r"\b(?:new|another|different|fresh|separate) (?:one|trip|journey|itinerary|plan)\b|\bstart (?:over|afresh)\b", normalized))
     modify = bool(re.search(r"\b(?:modify|adjust|edit|change|tweak|keep|continue|current|existing|same)\b", normalized))
-    new = new or bool(re.search(r"\b(?:something new|fresh start|begin again|second option|the latter)\b", normalized))
+    new = new or bool(re.search(r"\b(?:something new|fresh start|begin again|second option|the latter|forget (?:that|it|this|all that|the) ?(?:trip|plan)?|scrap (?:that|it|this|the)|something else|start again)\b", normalized))
     modify = modify or bool(re.search(r"\b(?:stick with|first option|the former)\b", normalized))
     if re.search(r"\b(?:not|dont|do not) (?:a )?(?:new|another|different|fresh)\b", normalized):
         new = False
@@ -122,13 +129,12 @@ def validate_requested_action(
                     for group in context.request_groups
                 ):
                     return ActionValidation("That action refers to a recommendation group that is not part of this trip. No action was applied.")
-        label = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", action.value).lower()
         return ActionValidation(
-            f"The requested {label} operation cannot run in this version of Trip Logic. "
-            "Use a current displayed card for place changes. Your trip details are unchanged."
+            "I could not match that to a place on a current displayed card. "
+            "Which place name or card number do you mean? Your trip details are unchanged."
         )
-    if action is Action.UNKNOWN and interpretation.response_intent.value not in {"requestAdvice", "askTravelQuestion", "socialChat"}:
-        return ActionValidation("I could not identify a supported action. What would you like to change or plan? No action was applied.")
+    if action is Action.UNKNOWN and interpretation.weather_query is None and not interpretation.memory_updates and interpretation.response_intent.value not in {"requestAdvice", "askTravelQuestion", "socialChat"}:
+        return ActionValidation("Sorry, I didn't quite catch that. What would you like to plan or know about Sri Lanka?")
     if (action is Action.START_NEW_TRIP and (context.request_groups or context.booked_planning_base)
             and not context.awaiting_trip_decision and traveller_message is not None
             and trip_decision(traveller_message, interpretation) != "new"):

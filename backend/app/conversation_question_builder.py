@@ -93,6 +93,8 @@ def is_relevant_question(context: TravelContext, question: str | None) -> bool:
         "restaurantPreference": r"\b(?:eat|food|cuisine|diet|dietary|meal|dining)\b",
         "attractionPreference": r"\b(?:kinds? of places|attraction|attractions|nature|history|temples|adventure)\b",
     }
+    if not re.search(r"\b(?:what|which|who|where|when|how|would|will|do|does|did|are|is|can|could|should|shall|any)\b", text):
+        return True  # Asked in the traveller's own language, so English topics cannot apply.
     topics = {key for key, pattern in patterns.items() if re.search(pattern, text)}
     # "What time ... start" must not also be treated as an origin question.
     if "time" in text:
@@ -118,4 +120,6 @@ def is_relevant_question(context: TravelContext, question: str | None) -> bool:
     # One relevant supported topic only. Unknown/off-topic wording falls back safely.
     # A conflicting fact takes precedence over a different missing fact.
     relevant = uncertain_topics if context.uncertainties else needed
-    return len(topics) == 1 and topics <= relevant
+    # Naming the requested place type or party in passing is natural wording.
+    incidental = {"attractionPreference", "restaurantPreference", "travellerType", "requestGroups"}
+    return bool(topics & relevant) and (len(topics) == 1 or topics - relevant <= incidental)

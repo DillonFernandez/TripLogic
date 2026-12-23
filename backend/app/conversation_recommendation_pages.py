@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any
 
-from app.conversation_models import TravelContext
+from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS, TravelContext
 from app.conversation_legacy_fields import REMOVED_COUNT_KEYS, strip_retired_card_data
 
 PAGE_SIZE = 3
@@ -210,7 +210,10 @@ def next_page(
             message = "I recorded that rejection. " if updated is not state else ""
             return (message + f"There are no other saved recommendations for {request_group.query}. "
                     "What should change about the search for this group?", [], updated if updated is not state else None)
-        return f"There are no more saved recommendations for {request_group.query}.", [], None
+        message = f"There are no more saved recommendations for {request_group.query}."
+        if (request_group.requested_count or MAXIMUM_REQUESTED_RECOMMENDATIONS) < MAXIMUM_REQUESTED_RECOMMENDATIONS:
+            message += f" You asked for {request_group.requested_count}, so tell me a higher number and I can look further."
+        return message, [], None
 
     updated = {
         **updated,

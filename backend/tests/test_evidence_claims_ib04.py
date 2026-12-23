@@ -108,7 +108,7 @@ class ConversationEvidenceTests(unittest.IsolatedAsyncioTestCase):
         text = await self.turn("I might want a different time", requiresClarification=True,
                                uncertainties=["Entry is free. Which start time did you mean?"],
                                proposedNextQuestion="Which day can you visit the free attraction?")
-        self.assertIn("Which trip detail", text)
+        self.assertIn("say it another way", text)
         self.assertNotIn("free", text)
 
     async def test_ordinary_social_reply_and_supported_transport_information(self):

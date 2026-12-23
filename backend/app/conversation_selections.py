@@ -96,6 +96,50 @@ def _available_results(state: dict, groups: list[dict[str, Any]]) -> list[Result
     return results
 
 
+def displayed_cards(context: TravelContext, state: dict, groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Describe the visible cards using only stored provider facts."""
+    by_id = {group.id: group for group in context.request_groups}
+    cards = []
+    for result in _available_results(state, groups):
+        group = by_id.get(result.group_id)
+        if group is None or not result.displayed:
+            continue
+        place = result.place
+        route, weather = place.get("route") or {}, place.get("weather") or {}
+        distance = place.get("distanceMeters")
+        facts = {
+            "number": place.get("rank"), "name": result.name, "group": group.query, "kind": group.kind.value,
+            "categories": [item["name"] for item in place.get("categories") or [] if item.get("name")],
+            "address": (place.get("location") or {}).get("displayAddress"),
+            "straightLineKmFromSearchArea": round(distance / 1000, 1) if isinstance(distance, (int, float)) else None,
+            "travelMinutesOneWay": route.get("durationMinutes") if route.get("available") else None,
+            "travelKmOneWay": route.get("distanceKilometres") if route.get("available") else None,
+            "forecastConditions": weather.get("conditions"),
+            "forecastAverageC": weather.get("temperatureAverageC"),
+            "website": place.get("website"),
+            "selected": True if result.identity in group.selected_place_ids else None,
+        }
+        cards.append({key: value for key, value in facts.items() if value not in (None, [], "")})
+    return cards[-12:]
+
+
+def structured_command(actions: list) -> str | None:
+    """Express model-resolved card actions in the validated selection grammar."""
+    clauses = []
+    for item in actions:
+        operation = {"select": "choose", "keep": "keep", "remove": "remove", "replace": "replace"}.get(item.action.value)
+        if operation is None:
+            return None
+        names = [f'"{name.replace(chr(34), "")}"' for name in item.place_names] or [f"number {n}" for n in item.selection_numbers]
+        if not names:
+            return None
+        if operation == "replace":
+            clauses.append(f"replace {names[0]}" + (f" with {names[1]}" if len(names) > 1 else ""))
+        else:
+            clauses.append(f"{operation} " + ", ".join(names))
+    return ", ".join(clauses) or None
+
+
 def accepted_recommendations(text: str, context: TravelContext, state: dict, groups: list[dict]) -> list[Result]:
     available = _available_results(state, groups)
     generic = re.fullmatch(r"(?:these|the displayed|the current) (?:recommendations|options|places|restaurants|hotels|attractions)", text)
@@ -225,6 +269,7 @@ def apply_selections(
     group_kinds = {group.id: group.kind.value for group in context.request_groups}
     mode = context.travel_modes[0] if context.travel_modes else None
     today = datetime.now(SRI_LANKA_TIMEZONE).date()
+    coastal = []
     for operation, raw in _commands(text, available):
         raw = raw.strip().strip(".!")
         target, separator, replacement = re.split(r"(\s+(?:with|for)\s+)", raw, maxsplit=1, flags=re.I) if operation in {"replace", "swap"} and re.search(r"\s+(?:with|for)\s+", raw, re.I) else (raw, "", "")
@@ -235,6 +280,9 @@ def apply_selections(
         matches = _reference(target, eligible, context, include_exact_hidden=modifying, require_latest=require_latest)
         for result in matches:
             ids = chosen[result.group_id]
+            if not modifying and not is_supported_coordinate(result.place.get("latitude"), result.place.get("longitude")):
+                coastal.append(result.name)
+                continue
             if operation in {"remove", "drop"}:
                 ids.remove(result.identity)
                 acknowledged.append(f"Removed {result.name}")
@@ -270,7 +318,7 @@ def apply_selections(
             if not is_supported_coordinate(result.place.get("latitude"), result.place.get("longitude")):
                 raise SelectionClarification("I could not verify that card's location in Sri Lanka. Which verified displayed place should I use?")
             notices = [
-                f"{result.name}: {item['message']} ({item['evidence']})"
+                f"{item['message'].rstrip('.')} ({item['evidence']})"
                 for item in suitability_warnings(result.place)
             ]
             if "suitabilityWarnings" not in result.place:
@@ -278,15 +326,22 @@ def apply_selections(
                     result.place, group_kinds[result.group_id], tuple(context.accessibility_needs), mode, today=today,
                 )
                 if access is not None and access.status != "supported":
-                    notices.append(f"{result.name}: {access.explanation()}")
+                    notices.append(access.explanation())
             if notices:
-                concerns[result.identity] = " ".join(notices)
+                concerns[result.identity] = f"{result.name}: " + ". ".join(notices).rstrip(".") + "."
 
     updated_groups = [group.model_copy(update={"selected_place_ids": chosen[group.id]}) for group in context.request_groups]
     total = list(dict.fromkeys(identity for ids in chosen.values() for identity in ids))
+    if coastal:
+        names = " and ".join(dict.fromkeys(coastal))
+        verb = "sit" if len(set(coastal)) > 1 else "sits"
+        notice = (f"{names} {verb} right on the coastline, too close for me to plan a verified route there, "
+                  "though you can still visit on your own.")
+        # A multi-place choice is all or nothing, so say that nothing was saved.
+        raise SelectionClarification(f"{notice} Nothing was changed. Which other displayed places in Sri Lanka should I use?")
     reply = ". ".join(acknowledged) + "."
     if concerns:
-        reply += " Suitability warning: " + " ".join(concerns.values())
+        reply += "\n\nWorth checking before you go\n" + "\n".join(concerns.values())
     if not context.is_multi_day and len(total) > MAXIMUM_ITINERARY_STOPS:
         reply += (
             f" All {len(total)} choices are saved. A single-day itinerary supports up to "

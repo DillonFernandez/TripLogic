@@ -40,7 +40,7 @@ from app.trip_constraints import constraint_problem, matching_constraints
 
 SUPPORTED_TRAVEL_MODES = frozenset(get_args(TravelMode))
 
-MAXIMUM_CATEGORY_NAME_LENGTH = 100
+MAXIMUM_CATEGORY_NAME_LENGTH = 80  # The place index accepts search text up to this length.
 
 GENERIC_RESTAURANT_QUERIES = {
     "dining",
@@ -424,10 +424,9 @@ def _normalize_category_name(
         )
 
     if len(normalized_query) > MAXIMUM_CATEGORY_NAME_LENGTH:
-        raise ConversationRecommendationAdapterError(
-            "The recommendation query cannot exceed "
-            f"{MAXIMUM_CATEGORY_NAME_LENGTH} characters."
-        )
+        # Only the search text is shortened. Every interest still selects its
+        # own provider categories, so a long list loses nothing.
+        normalized_query = normalized_query[:MAXIMUM_CATEGORY_NAME_LENGTH + 1].rsplit(" ", 1)[0][:MAXIMUM_CATEGORY_NAME_LENGTH]
 
     return normalized_query
 

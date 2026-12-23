@@ -174,7 +174,7 @@ def _message_explicitly_mentions_party(
         return False
 
     if re.search(
-        r"\b(?:travellers?|travelers?|persons?|people|friends?|family|couple|partner|solo|colleagues?|coworkers?|business|children|adults?|kids?|grandparents?|aged?|years? old)\b",
+        r"\b(?:travellers?|travelers?|persons?|people|friends?|family|couple|partner|solo|colleagues?|coworkers?|business|children|adults?|kids?|grandparents?|aged?|years? old|gf|bf|girlfriend|boyfriend|wife|husband|hubby|wifey|fianc[eé]e?|mum|mom|dad|parents?|sons?|daughters?|sisters?|brothers?|cousins?|mates?|buddies|fam|squad|alone|myself|just me|honeymoon)\b",
         normalized,
     ):
         return True
@@ -446,6 +446,7 @@ def apply_conversation_interpretation(
     interpretation: ConversationInterpretation,
     traveller_message: str,
     device_location: ConversationDeviceLocation | None = None,
+    confirmed_question: str | None = None,
 ) -> TravelContext:
     if interpretation.action is ConversationInterpretationAction.START_NEW_TRIP:
         context_data = TravelContext(
@@ -534,11 +535,15 @@ def apply_conversation_interpretation(
         known_names = {" ".join(place.name.casefold().split())
                        for place in places if place.role is FixedTravelPlaceRole.REQUIRED_STOP}
         supplied_text = " ".join(traveller_message.casefold().split())
-        if not re.search(r"\b(?:must|mandatory|required|fixed|definitely|make sure|stop at|stop in)\b", supplied_text):
+        route = [name for name in patch.required_stop_names if _names_place(name, supplied_text)]
+        lists_route = len(route) == len(patch.required_stop_names) and re.search(
+            r"\b(?:via|through|then|(?:from )?\w+ to [\w ]+ to \w+|visit|cover)\b|->|→", supplied_text,
+        )
+        if not lists_route and not re.search(r"\b(?:must|mandatory|required|fixed|definitely|make sure|stop at|stop in|have to|need to|gotta|got to|don'?t skip|can'?t miss|stop by)\b", supplied_text):
             raise ContextPatchClarificationRequired("Which places must stay in the route as fixed stops?")
         for name in patch.required_stop_names:
             key = " ".join(name.casefold().split())
-            if not re.search(rf"(?<!\w){re.escape(key)}(?!\w)", supplied_text):
+            if not _names_place(name, supplied_text):
                 raise ContextPatchClarificationRequired("Which exact Sri Lankan place must the route visit?")
             if key not in known_names:
                 known_names.add(key)
@@ -590,7 +595,8 @@ def apply_conversation_interpretation(
     timing_issues = resolve_timing_details(
         context_data,
         previous=(TravelContext().model_dump(mode="python") if interpretation.action is ConversationInterpretationAction.START_NEW_TRIP else current_context.model_dump(mode="python")),
-        message=traveller_message,
+        message=f"{traveller_message} ({confirmed_question})" if confirmed_question else traveller_message,
+        finding_places=bool(context_data.get("request_groups") or patch.request_groups),
         changed_fields={field for field in TIMING_FIELDS if getattr(patch, field) is not None},
         cleared_fields={field for field in TIMING_FIELDS if getattr(patch, field) is not None and getattr(patch, field).operation is PatchOperation.CLEAR},
     )
@@ -624,14 +630,17 @@ def apply_conversation_interpretation(
     context_data["traveller_ages"] = ages
 
     unresolved_mode = unresolved_mode_request(traveller_message, interpretation)
-    if unresolved_mode is not None:
+    if confirmed_question and "do you mean a bicycle" in confirmed_question and current_context.unresolved_travel_mode:
+        context_data.update(travel_modes=["cycling"], unresolved_travel_mode=None)
+    elif unresolved_mode is not None:
         context_data["unresolved_travel_mode"] = unresolved_mode
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
     elif requests_wheelchair_mode(traveller_message) and not is_mode_advice(traveller_message):
         context_data["travel_modes"] = ["wheelchair"]
         context_data["unresolved_travel_mode"] = None
     elif patch.travel_modes is not None and not is_mode_advice(traveller_message) and (
-        SUPPORTED_MODE_WORDS.search(traveller_message)
+        current_context.unresolved_travel_mode is None
+        or SUPPORTED_MODE_WORDS.search(traveller_message)
         or patch.travel_modes.operation is PatchOperation.CLEAR
     ):
         # Mentioning a venue need alongside another mode does not select wheelchair routing.
@@ -641,6 +650,10 @@ def apply_conversation_interpretation(
                 patch=patch.travel_modes,
             )
             context_data["unresolved_travel_mode"] = None
+    elif current_context.unresolved_travel_mode is not None and patch.travel_modes is None:
+        # Finding places needs no travel mode, and a route asks for one in its
+        # own words, so an unanswered mode question must not repeat forever.
+        context_data["unresolved_travel_mode"] = None
 
     if patch.request_groups is not None:
         group_patch = _separate_explicit_attraction_groups(patch.request_groups, traveller_message)
@@ -807,8 +820,10 @@ def apply_conversation_interpretation(
     # A changed request group can contain a locality that still needs to be
     # verified. Its predecessor's approval cannot apply to this intermediate state.
     if (
-        context_data["request_groups"] != prior["request_groups"]
+        context_data["uncertainties"]
+        or context_data["request_groups"] != prior["request_groups"]
         or timing_issues
+        or context_data["requires_complete_itinerary"] != current_context.requires_complete_itinerary
         or any(context_data.get(field) != getattr(current_context, field) for field in TIMING_FIELDS)
     ):
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
@@ -1078,8 +1093,26 @@ def _apply_request_groups_patch(
         ]
 
     if len(target_indexes) != len(patch.groups):
+        same_kind = [[index for index, group in enumerate(groups) if group.kind is item.kind] for item in patch.groups]
+        if all(len(indexes) == 1 for indexes in same_kind) and len({indexes[0] for indexes in same_kind}) == len(same_kind):
+            for [index], item in zip(same_kind, patch.groups, strict=True):
+                groups[index] = _merge_same_kind_replacement(
+                    existing=groups[index], replacement=_create_request_group(item), extracted=item,
+                )
+            return [group.model_dump(mode="python") for group in groups]
+        if all(len(indexes) <= 1 for indexes in same_kind) and len({item.kind for item in patch.groups}) == len(patch.groups):
+            # "Hiking and good coffee" refines one search and adds another.
+            for indexes, item in zip(same_kind, patch.groups, strict=True):
+                replacement = _create_request_group(item)
+                if indexes:
+                    groups[indexes[0]] = _merge_same_kind_replacement(existing=groups[indexes[0]], replacement=replacement, extracted=item)
+                else:
+                    if replacement.search_location is None and groups:
+                        replacement = replacement.model_copy(update={"search_location": groups[0].search_location})
+                    groups.append(replacement)
+            return [group.model_dump(mode="python") for group in groups]
         raise ContextPatchClarificationRequired(
-            "Please identify one replacement for each request group you want to change."
+            "Which of your searches should that apply to? Tell me its place type or town."
         )
 
     # Target order defines replacement order. Never merge a targeted correction
@@ -1101,6 +1134,14 @@ def _apply_request_groups_patch(
     return [group.model_dump(mode="python") for group in groups]
 
 
+def _names_place(name: str, supplied_text: str) -> bool:
+    """The place appears in the message, allowing short forms such as "trinco"."""
+    key = " ".join(name.casefold().split())
+    return bool(re.search(rf"(?<!\w){re.escape(key)}(?!\w)", supplied_text)) or any(
+        len(word) >= 5 and key.startswith(word) for word in re.findall(r"\w+", supplied_text)
+    )
+
+
 def _create_request_group(
     extracted_group,
 ) -> TravelRequestGroup:
@@ -1118,7 +1159,10 @@ def _create_request_group(
         id=f"request-group-{uuid4().hex}",
         kind=extracted_group.kind,
         query=extracted_group.query,
-        preferences=extracted_group.preferences or [],
+        preferences=[
+            value for value in extracted_group.preferences or []
+            if value.casefold() not in {cuisine.casefold() for cuisine in extracted_group.cuisine_preferences or []}
+        ],
         cuisine_preferences=extracted_group.cuisine_preferences or [],
         dietary_requirements=extracted_group.dietary_requirements or [],
         food_avoidances=extracted_group.food_avoidances or [],
@@ -1127,6 +1171,25 @@ def _create_request_group(
         search_location=search_location,
         required=True,
     )
+
+
+_GENERIC_REQUEST_WORDS = frozenset(
+    "place places spot spots attraction attractions activity activities thing things option options result results "
+    "restaurant restaurants food hotel hotels stay stays to do see visit eat the a an some in near of and for".split()
+)
+
+
+def _shares_request_wording(target: RequestGroupReference, group: TravelRequestGroup) -> bool:
+    def words(*values):
+        return {word.removesuffix("s") for value in values if value for word in re.findall(r"\w+", value.casefold())
+                if word not in _GENERIC_REQUEST_WORDS}
+    place = group.search_location
+    town = words((target.search_location_text or "").split(",")[0])
+    saved_town = words(place.display_name if place else "", place.locality_name if place else "")
+    if town and saved_town and not town <= saved_town:
+        return False
+    query = words(target.query)
+    return not query or bool(query & (words(group.query, *group.preferences, *group.cuisine_preferences) | saved_town))
 
 
 def _resolve_target_indexes(
@@ -1166,10 +1229,19 @@ def _resolve_target_indexes(
             and target.search_location_text is None
             and target.ordinal is None
         )
+        if not target_indexes:
+            # The reference may be worded differently from the saved search.
+            # Accept it only when it still points at exactly one group.
+            loose = {
+                index for index, group in enumerate(groups)
+                if (target.kind is None or group.kind is target.kind)
+                and (target.ordinal is None or index == target.ordinal - 1)
+                and _shares_request_wording(target, group)
+            }
+            target_indexes = loose if len(loose) == 1 else set()
         if not target_indexes or (len(target_indexes) != 1 and not category_target):
             raise ContextPatchClarificationRequired(
-                "Which request group should change? Specify its position in the "
-                "full request list, query, or locality so that it identifies one group."
+                "Could you clarify which search should change? Tell me its place type or town."
             )
         matched_indexes.update(target_indexes)
 
@@ -1274,8 +1346,8 @@ def _request_group_merge_index(
             return exact_location_indexes[0]
         if len(exact_location_indexes) > 1:
             raise ContextPatchClarificationRequired(
-                "Several request groups match that query and locality. "
-                "Which position in the full request list should change?"
+                "Several searches match that. "
+                "Which one do you mean, the first or a later one?"
             )
 
         unlocated_indexes = [
@@ -1301,8 +1373,8 @@ def _request_group_merge_index(
                 return same_kind_location_indexes[0]
             if len(same_kind_location_indexes) > 1:
                 raise ContextPatchClarificationRequired(
-                    "Several request groups match that locality. "
-                    "Which query or position should receive the count correction?"
+                    "Several searches match that town. "
+                    "Which place type should that number apply to?"
                 )
 
         return None
@@ -1312,7 +1384,7 @@ def _request_group_merge_index(
 
     if len(exact_query_indexes) > 1:
         raise ContextPatchClarificationRequired(
-            "a request-group update without a locality is ambiguous"
+            "Which town should that apply to?"
         )
 
     if _is_count_only_group_update(addition):
@@ -1327,8 +1399,7 @@ def _request_group_merge_index(
 
         if len(same_kind_indexes) > 1:
             raise ContextPatchClarificationRequired(
-                "a count correction requires a locality when multiple "
-                "request groups have the same kind"
+                "Which town should that number apply to?"
             )
 
     return None
@@ -1470,10 +1541,10 @@ def _literal_count_target(
             f"Trip Logic can rank up to {MAXIMUM_REQUESTED_RECOMMENDATIONS} results per item. What smaller result count should I use?"
         )
     if count != addition.requested_count:
-        raise ContextPatchClarificationRequired("How many results should I use for that recommendation group?")
+        raise ContextPatchClarificationRequired("How many results would you like for that search?")
     if len(candidates) != 1:
         raise ContextPatchClarificationRequired(
-            "Which recommendation group should receive that count? Give its position in the full request list, query, or locality."
+            "Which search should that number apply to? Tell me its place type or town."
         )
     return candidates[0]
 

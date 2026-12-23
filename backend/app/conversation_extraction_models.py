@@ -501,8 +501,7 @@ class ExtractedRecommendationAction(CamelModel):
                 )
 
         if self.action is RecommendationActionKind.SHOW_MORE:
-            if self.group is None:
-                raise ValueError("show-more actions require a recommendation group")
+            pass  # The backend asks which group when several could be meant.
 
         if self.action is RecommendationActionKind.REPLACE:
             has_target = bool(
@@ -552,6 +551,33 @@ class TravelContextPatch(CamelModel):
     )
 
 
+class WeatherQuery(CamelModel):
+    """A question whose answer needs live conditions or a forecast."""
+
+    location_texts: list[PatchText] = Field(
+        default_factory=list, max_length=3,
+        description="Sri Lankan towns to check. Empty means the places already in this trip.",
+    )
+    start_date: date | None = None
+    end_date: date | None = None
+    current: bool = Field(default=False, description="True only when asking about right now or today.")
+
+
+class MemoryUpdate(CamelModel):
+    operation: Literal["remember", "forget", "forgetAll"]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=160)] | None = Field(
+        default=None, description="One short third-person fact, or for forget the exact remembered text.",
+    )
+    replaces: PatchText | None = Field(default=None, description="Exact remembered text this fact corrects.")
+    explicit: bool = Field(default=False, description="True when the traveller asked for it to be remembered.")
+
+    @model_validator(mode="after")
+    def validate_update(self) -> MemoryUpdate:
+        if self.operation != "forgetAll" and not self.text:
+            raise ValueError("remember and forget need text")
+        return self
+
+
 class ConversationInterpretation(CamelModel):
     action: ConversationInterpretationAction
 
@@ -579,6 +605,10 @@ class ConversationInterpretation(CamelModel):
 
 
     assistant_reply: AssistantReplyText | None = None
+
+    weather_query: WeatherQuery | None = None
+
+    memory_updates: list[MemoryUpdate] = Field(default_factory=list, max_length=6)
 
     suggested_travel_mode: ExtractedTravelMode | None = None
 

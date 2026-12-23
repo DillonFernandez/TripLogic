@@ -13,14 +13,26 @@ from typing import Any, Mapping
 from app.conversation_time_parser import NUMBER_WORDS, QUANTITY_PATTERN, parse_duration_seconds, is_ambiguous_duration
 from app.recommendation_models import MAXIMUM_RECOMMENDATION_DAYS, SRI_LANKA_TIMEZONE
 
+_DAY_TOTAL = re.compile(rf"\b{QUANTITY_PATTERN}\s*(?:-\s*)?(?:calendar\s+)?(?:days?|nights?)\b", re.I)
+_OPEN_ENDED = re.compile(
+    r"\b(?:start\w*|begin\w*|depart\w*|leav\w*|arriv\w*|land\w*|trip|holiday|vacation|week|days|(?<!day )(?<!tomorrow )(?<!tmrw )(?<!fri )(?<!sat )(?<!sun )nights?|until|till)\b|"
+    # "From tomorrow" is open-ended. "Driving from Dambulla" names a place.
+    r"\b(?:from|to)\s+(?:the\s+)?(?:\d|today|tonight|tom|tmr|tmw|mon|tue|wed|thu|fri|sat|sun|next|this|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|new year|christmas)", re.I,
+)
 TIMING_FIELDS = {"trip_start_date", "trip_end_date", "daily_start_time", "daily_end_time", "available_time_description"}
 DATE_REFERENCE = re.compile(
-    r"\b(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"\b(?:today|tonight|tonite|2nite|2night|tomorrow|tomoz|tomo|tmrw?|tmro|tmw|that (?:same )?day|same day|(?:driest|sunniest|best) day|2moro|2mrw|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|weekend|christmas|xmas|boxing day|new year(?:'?s)?|nye|poya|"
+    r"day after|next (?:day|week)|this week|\d{1,2}(?:st|nd|rd|th)|"
     r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|"
     r"sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}|\bin \w+ days?\b",
     re.I,
 )
-CLOCK_REFERENCE = re.compile(r"\b(?:\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}\s*[ap]\.?m\.?|noon|midnight)\b", re.I)
+CLOCK_REFERENCE = re.compile(
+    r"\b(?:\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}(?:[.:]\d{2})?\s*(?:ish\s*)?[ap]\.?m\.?|noon|midnight|midday|sunrise|sunset|"
+    r"\d{1,2}(?:[.:]\d{2})?\s*(?:ish\s*)?(?:o'?clock\s*)?(?:in the (?:morning|afternoon|evening)|at night)|"
+    r"(?:early |late )?(?:morning|afternoon|evening)|half past \w+|quarter (?:past|to) \w+)\b", re.I,
+)
 
 
 def sri_lanka_now() -> datetime:
@@ -53,7 +65,7 @@ def window_problem(data: Mapping[str, Any], *, now: datetime | None = None) -> s
 
 def resolve_timing_details(
     data: dict[str, Any], *, previous: Mapping[str, Any], message: str, changed_fields: set[str],
-    cleared_fields: set[str] | None = None,
+    cleared_fields: set[str] | None = None, finding_places: bool = False,
 ) -> list[str]:
     """Fill only a missing boundary supported by explicit duration and anchors.
 
@@ -64,11 +76,40 @@ def resolve_timing_details(
     text = message.casefold()
     changed = TIMING_FIELDS & changed_fields
     may_derive = bool(changed) and not cleared_fields
-    if not changed and not data.get("available_time_description"):
+    if (re.search(r"\b(?:finish|trip to end|trip finish|trip end)\b[^?]*\?\)$", text) and data.get("trip_start_date") is not None
+            and data.get("trip_end_date") is None):
+        # "Yes" to "What date will it finish?" adds no other day.
+        data["trip_end_date"] = data["trip_start_date"]
         return issues
+    if not changed and not data.get("available_time_description"):
+        if (finding_places and data.get("trip_start_date") is not None and data.get("trip_end_date") is None
+                and not data.get("requires_complete_itinerary") and data.get("daily_start_time") is None and not _OPEN_ENDED.search(text)):
+            data["trip_end_date"] = data["trip_start_date"]
+        return issues
+    stated_days = _DAY_TOTAL.search(text)
+    if (stated_days and "available_time_description" in changed and "trip_end_date" not in _named_boundaries(text)
+            and (count := _day_count(stated_days[0].replace("-", " "))) is not None
+            and data.get("trip_start_date") is not None and not DATE_REFERENCE.search(text)
+            and previous.get("trip_start_date") is not None and previous.get("trip_end_date") is not None):
+        # "For 3 days" or "only 2 days" resizes a dated visit from its first day.
+        data["trip_end_date"] = data["trip_start_date"] + timedelta(days=count[0] if count[1] else count[0] - 1)
+        return issues
+    parts = [_day_count(f"{amount} days") for amount in re.findall(rf"\b({QUANTITY_PATTERN})\s*(?:days?|nights?)?\s+in\s+[a-z]", text)]
+    if len(parts) > 1 and all(parts) and data.get("trip_start_date") is not None and "trip_start_date" in changed:
+        # "2 days in Jaffna and 1 in Anuradhapura" adds up to one trip period.
+        total = sum(part[0] for part in parts)
+        if total <= MAXIMUM_RECOMMENDATION_DAYS:
+            data["trip_end_date"] = data["trip_start_date"] + timedelta(days=total - 1)
+            data["available_time_description"] = f"{total} days"
+            return issues
     date_fields = {field for field in {"trip_start_date", "trip_end_date"} & changed if data.get(field) is not None}
-    if date_fields and not DATE_REFERENCE.search(text):
-        if any(data[field] != previous.get(field) for field in date_fields):
+    # "26" or "make it 28 to 30" states the day itself, so the date is grounded.
+    named_days = {int(value) for value in re.findall(r"(?<![\d:.])\d{1,2}(?![\d:.])(?!\s*(?:[ap]\.?m\b|hours?|hrs?|min|days?|nights?|people))", text)}
+    answers_open_date = all(data[field].day in named_days for field in date_fields if data[field] != previous.get(field))
+    if date_fields and not DATE_REFERENCE.search(text) and not answers_open_date:
+        if any(data[field] != previous.get(field) for field in date_fields) and (
+            re.search(r"\d|\b(?:dates?|days?|weeks?|later|earlier|sooner|move|change|push|postpone|delay|bring|shift|resched\w*)\b", text)
+        ):
             issues.append("Which calendar date should I change? Please give the new date.")
         for field in date_fields:
             data[field] = previous.get(field)
@@ -81,15 +122,21 @@ def resolve_timing_details(
         data["trip_end_date"] = previous.get("trip_end_date")
     if re.search(r"\b(?:end|ending|finish) date\b", text) and not re.search(r"\b(?:start|starting|begin)\b", text):
         data["trip_start_date"] = previous.get("trip_start_date")
-    single_day = bool(re.search(r"\b(?:single[ -]day|one[ -]day|day trip)\b", text))
+    single_day = bool(re.search(r"\b(?:single[ -]day|one[ -]day|day trip|that (?:same )?day|(?:driest|sunniest|best) day)\b", text))
     explicit_end = bool(re.search(r"\b(?:end(?:ing|s)?|finish(?:es|ing)?|until|through)\b|\b\d{1,2}\s+to\s+\d{1,2}\b", text))
-    if len(date_fields) == 2 and not single_day and not explicit_end and len(DATE_REFERENCE.findall(text)) < 2:
+    spans_days = "weekend" in text or bool(re.search(r"\b\d{1,2}(?:st|nd|rd|th)?\s*(?:-|–|&|and|n|to|till?)\s*\d{1,2}", text))
+    old_start, old_end = previous.get("trip_start_date"), previous.get("trip_end_date")
+    # "Change it to Sunday" moves the whole trip, keeping its length.
+    moves_trip = (len(date_fields) == 2 and old_start is not None and old_end is not None
+                  and data["trip_end_date"] - data["trip_start_date"] == old_end - old_start)
+    one_named_day = data["trip_start_date"] == data["trip_end_date"] and not _OPEN_ENDED.search(text) if len(date_fields) == 2 else False
+    if len(date_fields) == 2 and not one_named_day and not moves_trip and not single_day and not explicit_end and not spans_days and not _DAY_TOTAL.search(text) and len(DATE_REFERENCE.findall(text)) < 2:
         data["trip_end_date"] = previous.get("trip_end_date")
     # A duration is not a clock anchor. In particular, an AM/PM-free "at 8"
     # must not become 08:00 or 20:00 merely because the model chose one.
     if not CLOCK_REFERENCE.search(text):
         for field in {"daily_start_time", "daily_end_time"} & changed:
-            if data.get(field) is not None:
+            if data.get(field) is not None and not _bare_hour_is_clear(field, data, previous, text):
                 data[field] = previous.get(field)
     if re.search(r"\bstart(?:ing)? time\b", text) and not re.search(r"\b(?:end|finish|until|duration|hours?|minutes?)\b", text):
         data["daily_end_time"] = previous.get("daily_end_time")
@@ -97,9 +144,16 @@ def resolve_timing_details(
         data["daily_start_time"] = previous.get("daily_start_time")
 
     if may_derive and data.get("trip_start_date") is not None and data.get("trip_end_date") is None:
-        if single_day:
+        # "Temples tomorrow" is one day out. "Starting tomorrow" is open-ended.
+        named_day = (
+            "trip_start_date" in changed and len(DATE_REFERENCE.findall(text)) == 1 and finding_places
+            and parse_duration_seconds(data.get("available_time_description") or "") is None
+            and _day_count(data.get("available_time_description") or "") is None
+            and not _OPEN_ENDED.search(text)
+        )
+        if single_day or named_day:
             data["trip_end_date"] = data["trip_start_date"]
-        elif len(CLOCK_REFERENCE.findall(text)) >= 2 and re.search(r"\b(?:from|to|until|finish|end)\b", text) and "daily" not in text:
+        elif len(CLOCK_REFERENCE.findall(text)) >= 2 and re.search(r"\b(?:from|to|until|till?|finish|end|lands?|arriv\w+)\b", text) and "daily" not in text:
             start, end = _clock(data.get("daily_start_time")), _clock(data.get("daily_end_time"))
             if start is not None and end is not None and end > start:
                 data["trip_end_date"] = data["trip_start_date"]
@@ -130,12 +184,16 @@ def resolve_timing_details(
         return [*issues, "How long is the trip available for exactly? The stated duration is ambiguous."]
 
     days = _day_count(description)
+    if days is None and parse_duration_seconds(description) is None and len(stated := _DAY_TOTAL.findall(description)) == 1:
+        # "3 day layover" and "3-day trip" still state an exact number of days.
+        description = re.sub(r"\s*-\s*", " ", stated[0])
+        description = re.sub(r"\b(day|night)$", r"\1s", description, flags=re.I) if not re.match(r"(?:1|one)\b", description, re.I) else description
+        if (days := _day_count(description)) is not None:
+            data["available_time_description"] = description
     if days is not None:
         count, nights = days
         if count + int(nights) > MAXIMUM_RECOMMENDATION_DAYS:
             return [*issues, f"The duration exceeds the supported {MAXIMUM_RECOMMENDATION_DAYS}-day trip period. Which shorter period should I use?"]
-        if not nights and "calendar" not in description.casefold() and "calendar" not in text and "daily" not in text:
-            return [*issues, "Does that duration mean calendar days or full 24-hour days? Please clarify the intended trip period."]
         if may_derive and data.get("trip_start_date") is not None and data.get("trip_end_date") is None:
             data["trip_end_date"] = data["trip_start_date"] + timedelta(days=count if nights else count - 1)
         elif may_derive and data.get("trip_end_date") is not None and data.get("trip_start_date") is None:
@@ -149,6 +207,12 @@ def resolve_timing_details(
     start, end = _clock(data.get("daily_start_time")), _clock(data.get("daily_end_time"))
     if seconds is None:
         if start is not None and end is not None and not re.search(r"\b(?:hours?|minutes?|seconds?|days?|nights?)\b", description, re.I):
+            return issues
+        if data.get("trip_start_date") is not None and not re.search(r"\b(?:hours?|minutes?|seconds?)\b", description, re.I):
+            # "A rest day" or "a quick stop" on a known date is not a duration to pin down.
+            data["available_time_description"] = None
+            if data.get("trip_end_date") is None and finding_places:
+                data["trip_end_date"] = data["trip_start_date"]
             return issues
         return [*issues, "How much time is available exactly? Please give a clear duration or a start and finish time."]
     if seconds > MAXIMUM_RECOMMENDATION_DAYS * 86400:
@@ -178,6 +242,27 @@ def resolve_timing_details(
             if total != seconds and not issues:
                 issues.append("The duration conflicts with the supplied dates. Is it the total trip duration or a daily time allowance?")
     return issues
+
+
+def _named_boundaries(text: str) -> set[str]:
+    return {"trip_end_date"} if re.search(r"\b(?:until|till|through|ending|end on|to the)\b", text) else set()
+
+
+def _bare_hour_is_clear(field: str, data: Mapping[str, Any], previous: Mapping[str, Any], text: str) -> bool:
+    """Accept "9-5", or "start at 10" when only one half of the day fits the saved window."""
+    value = _clock(data[field])
+    start, end = _clock(data.get("daily_start_time")), _clock(data.get("daily_end_time"))
+    for first, last in re.findall(r"(?<![\d:./])(\d{1,2})\s*(?:-|–|to|till?|until)\s*(\d{1,2})(?![\d:./])", text):
+        if start is not None and end is not None and (start.hour - int(first)) % 12 == 0 and (end.hour - int(last)) % 12 == 0:
+            return True
+    if not any((value.hour - int(hour)) % 12 == 0 for hour in re.findall(r"\bat (\d{1,2})(?![\d:./])", text)):
+        return False
+    other = value.replace(hour=(value.hour + 12) % 24)
+    if field == "daily_start_time" and (limit := _clock(previous.get("daily_end_time"))) is not None:
+        return value < limit <= other
+    if field == "daily_end_time" and (limit := _clock(previous.get("daily_start_time"))) is not None:
+        return other <= limit < value
+    return False
 
 
 def timing_question(data: Mapping[str, Any], missing: list[str]) -> str | None:

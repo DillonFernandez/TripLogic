@@ -1,4 +1,7 @@
+import asyncio
+import logging
 from datetime import date, datetime, timedelta
+from time import monotonic
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -9,6 +12,21 @@ OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 MAXIMUM_FORECAST_DAYS = 16
+
+logger = logging.getLogger(__name__)
+
+# Forecasts refresh hourly at most, and the model grid is far coarser than
+# 0.01 degrees, so neighbouring venues can share one provider response.
+_CACHE_SECONDS = 600
+_MAXIMUM_CACHED = 256
+_RETRY_DELAYS = (0.6,)
+_MAXIMUM_CONCURRENT = 4
+_OUTAGE_SECONDS = 15
+_cache: dict[tuple, tuple[float, dict[str, Any]]] = {}
+_pending: dict[tuple, asyncio.Future] = {}
+_limits: dict[int, asyncio.Semaphore] = {}
+_outages: dict[int, float] = {}
+_clients: dict[tuple, httpx.AsyncClient] = {}
 
 _CONDITIONS = {
     "Clear sky": {0}, "Mainly clear": {1}, "Partly cloudy": {2}, "Overcast": {3},
@@ -110,6 +128,72 @@ async def get_weather_forecast(
         if end_date < visit_date:
             raise HTTPException(status_code=422, detail="The forecast end date cannot precede its start date.")
 
+    key = (round(latitude, 2), round(longitude, 2), visit_date, end_date or visit_date, id(asyncio.get_running_loop()))
+    cached = _cache.get(key)
+    if cached is not None and cached[0] > monotonic():
+        return cached[1]
+    if (running := _pending.get(key)) is not None:
+        return await asyncio.shield(running)
+    task = asyncio.ensure_future(_fetch_forecast(key[0], key[1], visit_date, end_date))
+    _pending[key] = task
+    try:
+        result = await asyncio.shield(task)
+    finally:
+        _pending.pop(key, None)
+    if len(_cache) >= _MAXIMUM_CACHED:
+        now = monotonic()
+        for old in [item for item, value in _cache.items() if value[0] <= now] or list(_cache)[:_MAXIMUM_CACHED // 4]:
+            _cache.pop(old, None)
+    _cache[key] = (monotonic() + _CACHE_SECONDS, result)
+    return result
+
+
+def _shared_client(loop_id: int) -> httpx.AsyncClient:
+    """Keep connections open, since the provider drops bursts of new ones."""
+    key = (loop_id, id(httpx.AsyncClient))
+    if key not in _clients:
+        _clients.clear()
+        _clients[key] = httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout=8.0, connect=2.5), follow_redirects=True,
+            limits=httpx.Limits(max_connections=_MAXIMUM_CONCURRENT, keepalive_expiry=60),
+        )
+    return _clients[key]
+
+
+async def _request_forecast(params: dict[str, Any]) -> httpx.Response:
+    """Retry transient provider failures instead of reporting missing weather."""
+    loop_id = id(asyncio.get_running_loop())
+    if loop_id not in _limits:
+        _limits.clear()
+        _limits[loop_id] = asyncio.Semaphore(_MAXIMUM_CONCURRENT)
+        _outages.clear()
+    async with _limits[loop_id]:
+        if _outages.get(loop_id, 0) > monotonic():
+            # Queued lookups share one failed connection instead of each waiting it out.
+            raise httpx.ConnectError("Forecast provider unreachable moments ago.")
+        client = _shared_client(loop_id)
+        for delay in (*_RETRY_DELAYS, None):
+            try:
+                response = await client.get(OPEN_METEO_FORECAST_URL, params=params)
+                response.raise_for_status()
+                return response
+            except httpx.HTTPStatusError as error:
+                code = error.response.status_code
+                logger.warning("TRIP_LOGIC_WEATHER status=%s reason=%s", code, error.response.text[:200])
+                if delay is None or (code != 429 and code < 500):
+                    raise
+            except httpx.RequestError as error:
+                logger.warning("TRIP_LOGIC_WEATHER error=%s", type(error).__name__)
+                if delay is None:
+                    _outages[loop_id] = monotonic() + _OUTAGE_SECONDS
+                    raise
+            await asyncio.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+async def _fetch_forecast(
+    latitude: float, longitude: float, visit_date: date, end_date: date | None,
+) -> dict[str, Any]:
     params = {
         "latitude": latitude,
         "longitude": longitude,
@@ -147,19 +231,7 @@ async def get_weather_forecast(
     }
 
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(
-                timeout=15.0,
-                connect=5.0,
-            ),
-            follow_redirects=True,
-        ) as client:
-            response = await client.get(
-                OPEN_METEO_FORECAST_URL,
-                params=params,
-            )
-
-            response.raise_for_status()
+        response = await _request_forecast(params)
 
     except httpx.TimeoutException as error:
         raise HTTPException(

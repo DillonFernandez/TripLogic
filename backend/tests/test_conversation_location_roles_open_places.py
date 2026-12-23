@@ -644,7 +644,7 @@ class ConversationLocationRolesOpenPlacesTests(
         self.assertIsNotNone(pending)
         self.assertFalse(updated.request_groups[0].search_location.verified)
         self.assertIn(
-            "hotel search",
+            "Did you mean Hiriketiya",
             conversation_router._location_clarification_message(pending),
         )
 

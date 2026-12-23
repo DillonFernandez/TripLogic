@@ -470,7 +470,7 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
                 }),
             ]}),
         })})
-        with self.assertRaisesRegex(ContextPatchClarificationRequired, "Which recommendation group"):
+        with self.assertRaisesRegex(ContextPatchClarificationRequired, "Which search should that number apply to"):
             apply_conversation_interpretation(current_context=before, interpretation=locality_correction,
                                               traveller_message="Make Kandy 7")
         with self.assertRaisesRegex(ContextPatchClarificationRequired, "How many results"):

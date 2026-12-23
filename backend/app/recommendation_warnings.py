@@ -21,7 +21,7 @@ def suitability_warnings(place, request=None, unverified_preferences=()):
 
     weather = place.get("weatherSuitability") or {}
     weather_status = {"unsuitable": "conflict", "caution": "caution", "unknown": "unknown"}
-    if weather.get("status") in weather_status and weather.get("message"):
+    if weather.get("status") in weather_status and weather.get("message") and not weather.get("needsDate"):
         add(weather_status[weather["status"]], weather["message"],
             "Forecast for the requested visit period" if weather["status"] != "unknown" else "Forecast evidence unavailable")
 

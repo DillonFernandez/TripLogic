@@ -3,44 +3,83 @@ from __future__ import annotations
 
 import re
 
-from app.conversation_question_builder import QUESTION_BY_MISSING_FIELD
 from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS
 from app.conversation_decisions import MODE_SUPPORT
 
-_SAFE_QUESTIONS = frozenset(question.casefold() for question in QUESTION_BY_MISSING_FIELD.values()) | {
-    "who are you traveling with?",
-    "which start time did you mean?",
-    "what time should the trip start?",
-    "what start time should i keep?",
-    "which start date should i use?",
-    "which details should change?",
-    "what kinds of attractions would you enjoy?",
-    "what would you like to eat?",
-    "what kind of food would you prefer?",
-    "which cuisine would you prefer?",
-    "where would you like to start?",
-    "where would you like to finish?",
-    "what time should we start?",
-    "what time should we finish?",
-}
-_SOCIAL_REPLIES = {
-    "you're welcome!", "you're welcome.", "happy to help!", "glad to help!",
-    "hello!", "hi!", "hey!", "have a great trip!", "goodbye!",
-}
-_CLARIFY = "Which trip detail should I use?"
+UNCLEAR_DETAIL = "Which trip detail should I use?"
+_ANSWER_INTENTS = {"requestAdvice", "askTravelQuestion", "socialChat"}
+
+# Facts the backend holds no evidence for. A sentence carrying one is removed,
+# while ordinary conversation and general travel knowledge pass through.
+_UNSUPPORTED_CLAIMS = re.compile(
+    r"[$€£]\s*\d|\b(?:lkr|usd|eur|gbp|rs\.?)\s*\d|\d[\d,.]*\s*(?:lkr|usd|eur|gbp|rupees?|dollars?|euros?)\b"
+    r"|(?<!feel )(?<![-\w])free\b(?!\s+(?:to|time|day|days|afternoon|morning|evening)\b)|\bguarantee\w*"
+    r"|\b(?:open(?:s|ing)?|clos(?:es|ed|ing))\b[^.!?]*(?:\d|\bdaily\b|\bnoon\b|\bmidnight\b)"
+    r"|\b\d(?:\.\d)?\s*(?:stars?|/\s*(?:5|10)\b|out of (?:5|five|10|ten))|\brated\b|\+?\d[\d\s-]{8,}\d"
+    r"|\b(?:this|that) (?:venue|place|hotel|restaurant|temple)\b[^.!?]*\b(?:ideal|perfect|suitable|safe)\b",
+    re.I,
+)
+_VENUE_ASSURANCE = re.compile(
+    r"\b(?:is|are|it's|has|have|offers?|serves?)\b[^.!?]*\b(?:wheelchair|step-free|halal|allerg\w*|vegan|vegetarian|gluten)", re.I,
+)
+_HEDGED = re.compile(r"\b(?:not|can't|cannot|couldn't|don't|isn't|check|confirm|verify|ask|contact|unverified|if|whether|you|you're|your|i'll|i've)\b", re.I)
+_CAPABILITY = re.compile(r"\btrip logic\b[^.!?]*\b(?:trains?|bus(?:es)?|tuk|book\w*|pay\w*|flights?|reserv\w*)\b", re.I)
+_MEASURED = re.compile(
+    r"(\d+(?:[.,]\d+)?)(?:\s*(?:to|-|–)\s*(\d+(?:[.,]\d+)?))?\s*"
+    r"(?:km|kms|kilomet\w+|met(?:re|er)s?|miles?|minutes?|mins?|hours?|hrs?|°|degrees|%|percent|mm)", re.I,
+)
+_PRESUPPOSED = re.compile(r"\b(?:wheelchair[- ]accessible|step-free|halal|allergy[- ]safe)\s+(?!options?\b|food\b|places?\b|restaurants?\b)\w+", re.I)
+
+
+def _numbers(text: str) -> set[float]:
+    return {float(value) for value in re.findall(r"\d+(?:\.\d+)?", text)}
+
+
+_ESTIMATE = re.compile(r"\b(?:usually|generally|typically|normally|roughly|approximately|approx|around|about|estimated?|on average|often)\b", re.I)
+
+
+def _unsupported(sentence: str, evidence: str, *, strict: bool = False) -> bool:
+    if _UNSUPPORTED_CLAIMS.search(sentence):
+        return True
+    if _VENUE_ASSURANCE.search(sentence) and not _HEDGED.search(sentence):
+        return True
+    if _CAPABILITY.search(sentence) and not re.search(r"\b(?:not|can't|cannot|doesn't|unavailable|isn't|only)\b", sentence, re.I):
+        return True
+    if not strict and _ESTIMATE.search(sentence):
+        return False  # Labelled general guidance, not a verified figure.
+    known = _numbers(evidence)
+    def supported(value: str) -> bool:
+        number = float(value.replace(",", "."))
+        # Whole-number rounding of supplied evidence is still accurate.
+        return number in known or number.is_integer() and any(abs(number - item) <= 0.5 for item in known)
+
+    return any(not supported(value)
+               for match in _MEASURED.finditer(sentence) for value in match.groups() if value)
+
+
+def supported_prose(text: str, evidence: str = "", *, strict: bool = False) -> str:
+    """Drop sentences that state facts no trusted source supplied."""
+    lines = []
+    for line in text.splitlines():
+        sentences = re.split(r"(?<=[.!?])\s+", line.strip())
+        lines.append(" ".join(sentence for sentence in sentences if sentence and not _unsupported(sentence, evidence, strict=strict)))
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
 def safe_model_question(value: str | None) -> str | None:
-    """Keep only question wording with no open slot for a factual claim."""
+    """Keep one natural question that does not smuggle in a factual claim."""
     if not value:
         return None
     normalized = " ".join(value.split())
     # An optional acknowledgement can be removed without changing the question.
     question = re.sub(r"^(?:okay|sure|got it)[.!]\s+", "", normalized, flags=re.I)
-    return question if question.casefold() in _SAFE_QUESTIONS else None
+    if (len(question) > 400 or question.count("?") != 1 or not question.endswith("?")
+            or _unsupported(question, question) or _PRESUPPOSED.search(question)):
+        return None
+    return question
 
 
-def safe_model_uncertainties(values: list[str]) -> list[str]:
+def safe_model_uncertainties(values: list[str], question: str | None = None) -> list[str]:
     safe_values = []
     for value in values:
         if re.search(r"\b(?:requestedcount|requested count)\b", value, re.I) and any(
@@ -49,32 +88,27 @@ def safe_model_uncertainties(values: list[str]) -> list[str]:
         ):
             safe_values.append(f"Requested count exceeds {MAXIMUM_REQUESTED_RECOMMENDATIONS}.")
         else:
-            safe_values.append(safe_model_question(value) or _CLARIFY)
+            safe_values.append(safe_model_question(value) or safe_model_question(question) or UNCLEAR_DETAIL)
     return list(dict.fromkeys(safe_values))
 
 
-def grounded_reply(message: str, proposed: str | None, intent: str) -> str | None:
-    """Render claims from backend capabilities; never try to fact-check raw prose by keywords."""
+def grounded_reply(message: str, proposed: str | None, intent: str, evidence: str = "") -> str | None:
+    """Keep the model's answer, minus any claim that needs evidence it was not given."""
+    if proposed:
+        kept = supported_prose(proposed, f"{evidence} {message}")
+        # A short remnant of a longer answer no longer answers the question.
+        if kept and (kept == proposed.strip() or len(kept) >= max(40, len(proposed) * 0.4)):
+            return kept
+    if intent not in _ANSWER_INTENTS:
+        return None
     text = message.casefold()
     if intent == "socialChat":
-        if proposed and proposed.casefold().replace("’", "'") in _SOCIAL_REPLIES:
-            return proposed
-        if re.search(r"\b(?:thanks|thank you)\b", text):
-            return "You're welcome!"
-        if re.fullmatch(r"\s*(?:hi|hey|hello)[!. ]*", text):
-            return "Hi! What would you like to plan?"
-
-    if notice := routing_capability_reply(message):
-        return notice
-    if notice := unverified_information_reply(message):
+        return "You're welcome!" if re.search(r"\b(?:thanks|thank you)\b", text) else "Hi! What would you like to plan?"
+    if notice := routing_capability_reply(message) or unverified_information_reply(message):
         return notice
     if re.search(r"\b(?:travel modes?|route modes?|transport (?:modes?|options)|driving|walking|cycling)\b", text):
         return MODE_SUPPORT + " Compare the route estimates with the time and effort you want to allow."
-    if intent in {"requestAdvice", "askTravelQuestion"}:
-        return "I don't have verified information to answer that here. I can help narrow the options using your destination, timing and preferences."
-    if proposed and proposed.casefold().replace("’", "'") in _SOCIAL_REPLIES:
-        return proposed
-    return None
+    return "I don't have verified information to answer that here. I can help narrow the options using your destination, timing and preferences."
 
 
 def routing_capability_reply(message: str) -> str | None:
