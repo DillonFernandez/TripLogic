@@ -5,24 +5,19 @@
 
   <p><strong>Conversational, constraint-aware travel discovery and day planning for Sri Lanka.</strong></p>
 
-![Android](https://img.shields.io/badge/Android-34A853?style=flat&logo=android&logoColor=white)
 ![Flutter](https://img.shields.io/badge/Flutter-02569B?style=flat&logo=flutter&logoColor=white)
-![Dart](https://img.shields.io/badge/Dart-0175C2?style=flat&logo=dart&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=flat&logo=kotlin&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat&logo=fastapi&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-DD2C00?style=flat&logo=firebase&logoColor=white)
 ![OpenAI](https://img.shields.io/badge/OpenAI-412991?style=flat)
-![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat&logo=sqlite&logoColor=white)
-![OpenStreetMap](https://img.shields.io/badge/OpenStreetMap-7EBC6F?style=flat&logo=openstreetmap&logoColor=white)
-
-</div>
 
 Trip Logic is an Android app that plans trips in Sri Lanka through conversation. Travellers describe a trip in their own words, confirm a summary, choose from recommended places, and receive a timed itinerary.
 
 The project has two parts: a Flutter client in the repository root and a FastAPI service in `backend/`.
 
 [Features](#features) | [Technology stack](#technology-stack) | [Architecture](#architecture) | [Project structure](#project-structure) | [Getting started](#getting-started) | [Building for Android](#building-for-android) | [Checks and testing](#checks-and-testing) | [Backend API](#backend-api) | [Database](#database) | [AI and data services](#ai-and-data-services) | [Limitations](#limitations) | [Data licences and research](#data-licences-and-research)
+
+</div>
 
 ## Features
 
@@ -131,7 +126,7 @@ OPENAI_MODEL=gpt-6-luna
 | `FIREBASE_CREDENTIALS_PATH` | Yes | Service account file. Use an absolute path, or one relative to the folder the server starts in. |
 | `OPENAI_API_KEY` | Yes | Access to OpenAI |
 | `OPENROUTESERVICE_API_KEY` | Yes | Access to route calculations |
-| `OPENAI_MODEL` | No | Model name. The default is `gpt-5-mini`; development uses `gpt-6-luna`. |
+| `OPENAI_MODEL` | No | Model name. The default is `gpt-6-luna`. |
 | `APP_NAME`, `ENVIRONMENT` | No | Labels returned by the health check |
 | `OVERTURE_INDEX`, `OSM_INDEX` | No | Alternative place indexes, relative to `backend/` |
 
