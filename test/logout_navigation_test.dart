@@ -218,7 +218,7 @@ void main() {
 
   Future<void> logout(WidgetTester tester) async {
     await open(tester, const ProfilePage());
-    final button = find.text('Log out');
+    final button = find.byTooltip('Log out');
     await tester.ensureVisible(button);
     await tester.tap(button);
     await tester.pumpAndSettle();
@@ -298,7 +298,7 @@ void main() {
     expect(find.text('Unable to log out. Please try again.'), findsOneWidget);
     expect(find.byType(SplashIntroPage, skipOffstage: false), findsNothing);
     auth.failSignOut = false;
-    await tester.tap(find.text('Log out'));
+    await tester.tap(find.byTooltip('Log out'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
     await tester.pumpAndSettle();
