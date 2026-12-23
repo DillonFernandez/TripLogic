@@ -54,6 +54,38 @@ class RecommendationGroupView extends StatelessWidget {
                   ],
                 ),
               ),
+              if (recommendations.any(
+                (place) =>
+                    place.id.startsWith('ov:') || place.id.startsWith('osm:'),
+              ))
+                IconButton(
+                  tooltip: 'Place data and licences',
+                  icon: const Icon(Icons.info_outline, size: 20),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Place data'),
+                      content: const SingleChildScrollView(
+                        child: SelectableText(
+                          'Overture Maps Foundation\nCDLA-Permissive-2.0 and CC0-1.0\n'
+                          'https://docs.overturemaps.org/attribution/\n\n'
+                          '© OpenStreetMap contributors · ODbL 1.0\n'
+                          'https://www.openstreetmap.org/copyright\n'
+                          'Sri Lanka extract by Geofabrik. Records were filtered, '
+                          'categorised and deduplicated.\n\n'
+                          'Download the data and licence terms\n'
+                          'https://github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222',
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               if (recommendations.isNotEmpty) ...[
                 const SizedBox(width: 10),
                 Container(
@@ -111,37 +143,6 @@ class RecommendationGroupView extends StatelessWidget {
               if (recommendation != recommendations.last)
                 const SizedBox(height: 12),
             ],
-          if (recommendations.any(
-            (place) =>
-                place.id.startsWith('ov:') || place.id.startsWith('osm:'),
-          ))
-            TextButton(
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text('Place data'),
-                  content: const SingleChildScrollView(
-                    child: SelectableText(
-                      'Overture Maps Foundation\nCDLA-Permissive-2.0 and CC0-1.0\n'
-                      'https://docs.overturemaps.org/attribution/\n\n'
-                      '© OpenStreetMap contributors · ODbL 1.0\n'
-                      'https://www.openstreetmap.org/copyright\n'
-                      'Sri Lanka extract by Geofabrik. Records were filtered, '
-                      'categorised and deduplicated.\n\n'
-                      'Download the data and licence terms\n'
-                      'https://github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222',
-                    ),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Close'),
-                    ),
-                  ],
-                ),
-              ),
-              child: const Text('Overture Maps · © OpenStreetMap contributors'),
-            ),
         ],
       ),
     );
