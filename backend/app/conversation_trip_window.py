@@ -42,14 +42,16 @@ def sri_lanka_now() -> datetime:
 def window_problem(data: Mapping[str, Any], *, now: datetime | None = None) -> str | None:
     """Assess every supplied boundary, including optional hotel-only periods."""
     current = (now or sri_lanka_now()).astimezone(SRI_LANKA_TIMEZONE)
-    first, last = current.date(), current.date() + timedelta(days=MAXIMUM_RECOMMENDATION_DAYS - 1)
+    first, last = current.date(), current.date() + timedelta(days=MAXIMUM_RECOMMENDATION_DAYS)
     start, end = data.get("trip_start_date"), data.get("trip_end_date")
     for label, value in (("start", start), ("end", end)):
         if value is not None and not first <= value <= last:
-            return (f"The trip {label} date must be from {first.strftime('%d %B %Y')} "
+            return (f"I can only plan trips up to {MAXIMUM_RECOMMENDATION_DAYS} days ahead. The trip {label} date must be from {first.strftime('%d %B %Y')} "
                     f"through {last.strftime('%d %B %Y')}, inclusive. Which {label} date should I use?")
     if start is not None and end is not None and end < start:
         return "The end date is before the start date. Which dates should I use?"
+    if start is not None and end is not None and (end - start).days >= MAXIMUM_RECOMMENDATION_DAYS:
+        return f"I can only plan trips of up to {MAXIMUM_RECOMMENDATION_DAYS} days. Which shorter dates should I use?"
     start_time = _clock(data.get("daily_start_time"))
     end_time = _clock(data.get("daily_end_time"))
     if start == first:
@@ -193,7 +195,7 @@ def resolve_timing_details(
     if days is not None:
         count, nights = days
         if count + int(nights) > MAXIMUM_RECOMMENDATION_DAYS:
-            return [*issues, f"The duration exceeds the supported {MAXIMUM_RECOMMENDATION_DAYS}-day trip period. Which shorter period should I use?"]
+            return [*issues, f"I can only plan trips of up to {MAXIMUM_RECOMMENDATION_DAYS} days. How many days should I plan instead?"]
         if may_derive and data.get("trip_start_date") is not None and data.get("trip_end_date") is None:
             data["trip_end_date"] = data["trip_start_date"] + timedelta(days=count if nights else count - 1)
         elif may_derive and data.get("trip_end_date") is not None and data.get("trip_start_date") is None:
@@ -216,7 +218,7 @@ def resolve_timing_details(
             return issues
         return [*issues, "How much time is available exactly? Please give a clear duration or a start and finish time."]
     if seconds > MAXIMUM_RECOMMENDATION_DAYS * 86400:
-        return [*issues, f"The duration exceeds the supported {MAXIMUM_RECOMMENDATION_DAYS}-day trip period. Which shorter period should I use?"]
+        return [*issues, f"I can only plan trips of up to {MAXIMUM_RECOMMENDATION_DAYS} days. How many days should I plan instead?"]
     if may_derive and start is not None and end is None:
         total = _seconds(start) + seconds
         if total >= 86400 and data.get("trip_start_date") is None:

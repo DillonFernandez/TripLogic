@@ -150,14 +150,13 @@ class CoordinateEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app),base_url="http://test")
         self.addAsyncCleanup(self.client.aclose)
         self.providers={name:AsyncMock(return_value=[] if name=="search_places" else {}) for name in
-            ("search_places","get_weather_forecast","get_route_matrix","generate_recommendations")}
+            ("search_places","get_route_matrix","generate_recommendations")}
         stack=ExitStack(); self.addCleanup(stack.close)
         for name,provider in self.providers.items():stack.enter_context(patch.object(main,name,provider))
 
     async def endpoints(self,lat,lon):
         return [
             await self.client.get("/places/search",params={"query":"temples","latitude":lat,"longitude":lon}),
-            await self.client.get("/weather/forecast",params={"latitude":lat,"longitude":lon,"visit_date":date.today().isoformat()}),
             await self.client.post("/routes/matrix",json={"locations":[{"latitude":7.29,"longitude":80.63},{"latitude":lat,"longitude":lon}],"travelMode":"driving"}),
             await self.client.post("/recommendations/generate",json={"recommendationType":"hotel",
                 "location":{"displayName":"Test location","latitude":lat,"longitude":lon,"source":"current"},

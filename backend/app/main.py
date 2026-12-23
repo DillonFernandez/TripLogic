@@ -1,4 +1,3 @@
-from datetime import date
 import math
 import os
 import re
@@ -32,7 +31,7 @@ from app.recommendation_engine import (
 from app.recommendation_models import (
     RecommendationRequest,
 )
-from app.weather import get_weather_forecast, provider_status
+from app.weather import router as weather_router
 from app.conversation_router import router as conversation_router
 from app.traveller_preference_store import router as traveller_preference_router
 
@@ -47,6 +46,7 @@ app = FastAPI(
 app.include_router(conversation_router)
 app.include_router(traveller_preference_router)
 app.include_router(account_router)
+app.include_router(weather_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -116,7 +116,6 @@ async def health_check() -> dict[str, str]:
         "status": "ok",
         "app": settings.app_name,
         "environment": settings.environment,
-        **provider_status,
     }
 
 
@@ -163,43 +162,6 @@ async def search_locations(
         "count": len(locations),
         "locations": locations,
     }
-
-
-@app.get("/weather/forecast", tags=["Weather"])
-async def weather_forecast(
-    latitude: Annotated[
-        float,
-        Query(
-            ge=-90,
-            le=90,
-            description="Destination latitude.",
-        ),
-    ],
-    longitude: Annotated[
-        float,
-        Query(
-            ge=-180,
-            le=180,
-            description="Destination longitude.",
-        ),
-    ],
-    visit_date: Annotated[
-        date,
-        Query(
-            description=("Visit date in YYYY-MM-DD format."),
-        ),
-    ],
-    current_user: Annotated[
-        dict[str, Any],
-        Depends(get_current_user),
-    ],
-) -> dict[str, Any]:
-    _require_supported_coordinates(latitude, longitude)
-    return await get_weather_forecast(
-        latitude=latitude,
-        longitude=longitude,
-        visit_date=visit_date,
-    )
 
 
 @app.get("/places/search", tags=["Places"])

@@ -79,8 +79,8 @@ class MultiDayScheduleTests(IsolatedAsyncioTestCase):
         self.assertEqual(itinerary["days"][0]["travelSeconds"], 288)
         self.reconcile(itinerary)
 
-    async def test_three_days_and_sixteen_days_reconcile_exactly(self):
-        for days in (3, 16):
+    async def test_three_days_and_fourteen_days_reconcile_exactly(self):
+        for days in (3, 14):
             with self.subTest(days=days):
                 context, page = context_for(days)
                 _, route = await self.schedule(context, page)

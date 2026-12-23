@@ -1,5 +1,6 @@
 """Forecast evidence for confirmed trips, scheduled visits and weather questions."""
 import asyncio
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from math import isfinite
@@ -13,7 +14,7 @@ from app.conversation_trip_window import sri_lanka_now, window_problem
 from app.open_meteo import search_sri_lankan_locations
 from app.recommendation_engine import _weather_risk_level
 from app.sri_lanka_boundary import is_supported_coordinate
-from app.weather import MAXIMUM_FORECAST_DAYS, SRI_LANKA_TIMEZONE, WMO_CODES, forecast_conditions, get_weather_forecast
+from app.weather import FORECAST_DAYS_AHEAD, SRI_LANKA_TIMEZONE, WMO_CODES, forecast_conditions, get_weather_forecast
 
 Coordinate = tuple[float, float]
 
@@ -113,13 +114,18 @@ async def load_confirmed_forecasts(context: TravelContext, coordinates: list[Coo
             or window_problem(context.model_dump(mode="python")) is not None):
         return {}
     checked = [point for point in dict.fromkeys(coordinates) if is_supported_coordinate(*point)]
-    capacity = asyncio.Semaphore(6)
+    # Trips may end after the forecast does, and those last days simply have none.
+    final = min(context.trip_end_date, sri_lanka_now().date() + timedelta(days=FORECAST_DAYS_AHEAD))
+    if context.trip_start_date > final:
+        return {}
+    # The phone loads places that are asked for together in one request.
+    capacity = asyncio.Semaphore(30)
 
     async def load(point):
         async with capacity:
             try:
                 return _hourly_forecast(await get_weather_forecast(latitude=point[0], longitude=point[1],
-                    visit_date=context.trip_start_date, end_date=context.trip_end_date))
+                    visit_date=context.trip_start_date, end_date=final))
             except HTTPException:
                 return {}
 
@@ -152,7 +158,8 @@ async def trip_period_forecast(context: TravelContext, itinerary: dict | None) -
 
 
 def coverage_notice(coverage: list[dict], *, limit: int) -> str:
-    lines = []
+    reach, final = _forecast_reach(coverage)
+    lines = [reach] if reach else []
     for item in coverage:
         days = item["days"]
         if not days:
@@ -162,6 +169,8 @@ def coverage_notice(coverage: list[dict], *, limit: int) -> str:
         elevated = [day["date"] for day in days if day["elevatedRiskHours"] >= 3]
         lines.append(item["name"].split(",")[0])
         for day in days:
+            if final and day["date"] > final and day["date"] in missing:
+                continue  # The line above already says the forecast stops here.
             details = forecast_observation_text(day) or ("no forecast available" if day["date"] in missing else "no detailed forecast")
             if day["date"] in partial:
                 details += " · some hours missing"
@@ -187,9 +196,51 @@ def coverage_notice(coverage: list[dict], *, limit: int) -> str:
     return "\n".join([*visible_lines, fallback])
 
 
+def _forecast_reach(coverage: list[dict]) -> tuple[str, str | None]:
+    """Say plainly how much of the trip the weather covers, when it is not all of it."""
+    available = [max(dates) for item in coverage if (dates := [day["date"] for day in item["days"] if day["availableHours"]])]
+    ends = [item["days"][-1]["date"] for item in coverage if item["days"]]
+    if not ends:
+        return "", None
+    if not available:
+        return "The weather couldn't be loaded on your phone. Check your connection, then ask me about the weather.", None
+    final, end = max(available), max(ends)
+    if final >= end:
+        return "", None
+    return f"{_reach_text(final)} There's no forecast yet for {_period(date.fromisoformat(final) + timedelta(days=1), date.fromisoformat(end))}.", final
+
+
+def _reach_text(final: str) -> str:
+    ahead = (date.fromisoformat(final) - sri_lanka_now().date()).days
+    days = "for today" if ahead <= 0 else f"{ahead} day{'s' if ahead != 1 else ''} ahead, up to {_day_label(final)}"
+    return f"The weather can only be checked {days}."
+
+
+def _period(first: date, last: date) -> str:
+    first_label, last_label = _day_label(first.isoformat()), _day_label(last.isoformat())
+    return first_label if first == last else f"{first_label} to {last_label}"
+
+
 def _day_label(value: str) -> str:
     day = date.fromisoformat(value)
     return f"{day:%a} {day.day} {day:%b}"
+
+
+def _hourly_rain(payload: dict) -> dict[datetime, float]:
+    """Millimetres by the hour the rain falls in. The provider stamps the end of that hour."""
+    return {datetime.fromisoformat(row["time"]) - timedelta(hours=1): row["precipitation"]
+            for row in payload.get("hourly", []) if _number(row.get("precipitation"))}
+
+
+def spoken_dates(text: str) -> str:
+    """Write 2027-01-01 as 1 January, as a person would."""
+    def spoken(match):
+        try:
+            day = date.fromisoformat(match[0])
+        except ValueError:
+            return match[0]
+        return f"{day.day} {day:%B}"
+    return re.sub(r"\b\d{4}-\d{2}-\d{2}\b", spoken, text)
 
 
 _DAY_PARTS = (("morning", 6, 12), ("afternoon", 12, 18), ("evening", 18, 23))
@@ -225,7 +276,7 @@ async def coastal_town(name: str) -> _ForecastPoint | None:
 async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -> dict:
     """Collect only provider-returned facts for a question about the weather."""
     now = sri_lanka_now()
-    today, last = now.date(), now.date() + timedelta(days=MAXIMUM_FORECAST_DAYS - 1)
+    today, last = now.date(), now.date() + timedelta(days=FORECAST_DAYS_AHEAD)
     start, end = query.start_date, query.end_date
     if start is None and end is None and not query.current:
         start, end = context.trip_start_date, context.trip_end_date
@@ -236,6 +287,7 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
         start, end = end, start
     evidence = {
         "source": "Open-Meteo", "today": today.isoformat(), "forecastAvailableThrough": last.isoformat(),
+        "forecastDaysAhead": FORECAST_DAYS_AHEAD,
         "requestedStart": start.isoformat(), "requestedEnd": end.isoformat(), "places": [],
     }
     first, final = max(start, today), min(end, last)
@@ -279,6 +331,7 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
         except HTTPException:
             return {"name": place.display_name, "problem": "providerUnavailable"}
         hours = _hourly_forecast(payload)
+        rain = _hourly_rain(payload)
         entry = {"name": place.display_name, "days": []}
         current = payload.get("currentAtRequestTime") or {}
         if first == today and current.get("time"):
@@ -303,14 +356,29 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
             whole = window(6, 23)
             if not whole:
                 continue
+            floor = now.replace(minute=0, second=0, microsecond=0, tzinfo=None)
+            amounts = [amount for stamp, amount in rain.items() if stamp.date() == day and stamp >= floor]
+            if amounts:
+                whole["expectedRainMm"] = round(sum(amounts), 1)
             parts = {label: values for label, begin, finish in _DAY_PARTS if (values := window(begin, finish))}
             entry["days"].append({"date": day.isoformat(), "weekday": f"{day:%A}", **whole,
                                   **({"parts": parts} if (final - first).days < 5 else {})})
         if not entry["days"] and "now" not in entry:
             return {"name": place.display_name, "problem": "providerUnavailable"}
+        # Today is left out when it is partly over, since fewer hours look drier.
+        ranked = sorted((day for day in entry["days"] if "expectedRainMm" in day and (day["date"] != today.isoformat() or now.hour < 6)),
+                        key=lambda day: (day["expectedRainMm"], day.get("precipitationProbabilityMax", 100)))
+        if len(ranked) > 1:
+            entry["driestDay"], entry["wettestDay"] = ranked[0]["date"], ranked[-1]["date"]
         return entry
 
     evidence["places"] = list(await asyncio.gather(*(load(*item) for item in resolved)))
+    reached = [place["days"][-1]["date"] for place in evidence["places"] if place.get("days")]
+    if reached and max(reached) < final.isoformat():
+        # The provider can return fewer days than it normally offers.
+        evidence["forecastAvailableThrough"] = max(reached)
+        evidence["forecastDaysAhead"] = (date.fromisoformat(max(reached)) - today).days
+        evidence["partlyOutsideForecastRange"] = True
     return evidence
 
 
@@ -323,7 +391,8 @@ def weather_fallback_text(evidence: dict) -> str:
     if problem == "datesPassed":
         return f"Those dates have passed. I can check any day from today through {last}."
     if problem == "beyondForecastRange":
-        return f"Forecasts only reach {last}, so I can't check those dates yet. I can check any day up to then."
+        return (f"That's too far ahead for a weather forecast. I can only check up to {FORECAST_DAYS_AHEAD} days ahead, "
+                f"which is {last} right now. Ask me again closer to the date.")
     lines = []
     for place in evidence["places"]:
         name = place["name"]
@@ -333,15 +402,17 @@ def weather_fallback_text(evidence: dict) -> str:
         elif issue == "locationNotVerified":
             lines.append(f"I couldn't find {name} in Sri Lanka. Which nearby town should I check?")
         elif issue == "providerUnavailable":
-            lines.append(f"The weather service didn't return a forecast for {name} just now. Please ask again in a moment.")
+            lines.append(f"I couldn't load the weather for {name} on your phone just now. Check your connection and ask again.")
         else:
             lines.append(f"{name.split(',')[0]} forecast")
             if now := place.get("now"):
                 parts = [", ".join(now.get("conditions", [])), f"{now['temperatureC']:g} °C" if "temperatureC" in now else ""]
                 lines.append("Now: " + " · ".join(filter(None, parts)))
             lines.extend(f"{_day_label(day['date'])}: {forecast_observation_text(day)}" for day in place["days"])
+            if "driestDay" in place:
+                lines.append(f"Driest: {_day_label(place['driestDay'])}. Wettest: {_day_label(place['wettestDay'])}.")
     if evidence.get("partlyOutsideForecastRange"):
-        lines.append(f"Forecasts only reach {last}.")
+        lines.append(_reach_text(evidence["forecastAvailableThrough"]))
     return "\n".join(lines)
 
 

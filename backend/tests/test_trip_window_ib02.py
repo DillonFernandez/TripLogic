@@ -260,14 +260,14 @@ class DurationInterpretationTests(unittest.TestCase):
 
 
 class TripWindowPolicyTests(unittest.TestCase):
-    def test_today_and_day_fifteen_are_inclusive(self):
-        for value in (TODAY,TODAY+timedelta(days=15)):
+    def test_today_and_fourteen_days_ahead_are_inclusive(self):
+        for value in (TODAY,TODAY+timedelta(days=14)):
             self.assertIsNone(window.window_problem({"trip_start_date":value,"trip_end_date":value,
                 "daily_start_time":"11:00:00","daily_end_time":"12:00:00"},now=NOW))
 
     def test_each_supplied_date_is_validated_even_without_the_other(self):
         for key in ("trip_start_date","trip_end_date"):
-            for value in (TODAY-timedelta(days=1),TODAY+timedelta(days=16)):
+            for value in (TODAY-timedelta(days=1),TODAY+timedelta(days=15)):
                 with self.subTest(key=key,value=value):
                     self.assertIsNotNone(window.window_problem({key:value},now=NOW))
 
@@ -405,9 +405,10 @@ class TripWindowConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assert_closed(result)
         self.assertIn("ambiguous",result["assistantMessages"][0]["text"])
 
-    async def test_day_sixteen_and_past_dates_are_clarified_for_each_boundary(self):
-        for start,end in ((TODAY+timedelta(days=16),TODAY+timedelta(days=16)),
-                          (TODAY+timedelta(days=1),TODAY+timedelta(days=16)),
+    async def test_dates_past_fourteen_days_and_past_dates_are_clarified_for_each_boundary(self):
+        for start,end in ((TODAY+timedelta(days=15),TODAY+timedelta(days=15)),
+                          (TODAY+timedelta(days=1),TODAY+timedelta(days=15)),
+                          (TODAY,TODAY+timedelta(days=14)),
                           (TODAY-timedelta(days=1),TODAY)):
             with self.subTest(start=start,end=end):
                 self.context=context()

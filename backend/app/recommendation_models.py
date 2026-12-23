@@ -12,10 +12,11 @@ from pydantic import (
     model_validator,
 )
 from app.trip_constraints import TripConstraint
-from app.weather import MAXIMUM_FORECAST_DAYS
+
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
-MAXIMUM_RECOMMENDATION_DAYS = MAXIMUM_FORECAST_DAYS
+# Trips last up to 14 days and end no later than 14 days from today.
+MAXIMUM_RECOMMENDATION_DAYS = 14
 MAXIMUM_SELECTED_CATEGORIES = 3
 MAXIMUM_CATEGORY_ID_LENGTH = 64
 
@@ -433,7 +434,7 @@ class RecommendationRequest(BaseModel):
         ).date()
 
         final_allowed_date = today + timedelta(
-            days=MAXIMUM_RECOMMENDATION_DAYS - 1,
+            days=MAXIMUM_RECOMMENDATION_DAYS,
         )
 
         if selected_date < today:

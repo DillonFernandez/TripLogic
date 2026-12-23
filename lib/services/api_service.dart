@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:trip_logic/models/conversation_turn_request.dart';
 import 'package:trip_logic/models/conversation_turn_response.dart';
+import 'package:trip_logic/services/phone_weather.dart';
 
 class ApiException implements Exception {
   const ApiException(this.message, {this.statusCode});
@@ -187,10 +188,13 @@ class ApiService {
       throw const ApiException('The conversation request is invalid.');
     }
 
-    final responseData = await _postJson(
+    final turn = _postJson(
       '/conversation/turn',
       body: request.toJson(),
+      headers: const {'X-Weather-Relay': '1'},
     );
+    unawaited(_answerWeatherLookups(request.requestId, turn));
+    final responseData = await turn;
 
     late final ConversationTurnResponse response;
 
@@ -236,6 +240,41 @@ class ApiService {
     return response;
   }
 
+  /// Loads the weather this turn needs until its reply arrives. A failure here
+  /// only leaves the weather out of the reply.
+  Future<void> _answerWeatherLookups(
+    String requestId,
+    Future<Object?> turn,
+  ) async {
+    var finished = false;
+    unawaited(
+      turn.then<void>((_) {}, onError: (_) {}).whenComplete(() {
+        finished = true;
+      }),
+    );
+    final weather = PhoneWeather(_client);
+    var results = const <Map<String, dynamic>>[];
+    var failures = 0;
+    while (!finished && failures < 5) {
+      try {
+        final next = await _postJson(
+          '/weather/relay',
+          body: {'requestId': requestId, 'results': results},
+        );
+        results = const [];
+        failures = 0;
+        if (finished || next['done'] == true) return;
+        if (next['lookups'] case final List<Object?> lookups
+            when lookups.isNotEmpty) {
+          results = await weather.load(lookups);
+        }
+      } catch (_) {
+        failures++;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+  }
+
   Future<Map<String, dynamic>> searchLocations(String query) {
     final normalizedQuery = query.trim();
 
@@ -246,29 +285,6 @@ class ApiService {
     return _getJson(
       '/locations/search',
       queryParameters: {'query': normalizedQuery},
-    );
-  }
-
-  Future<Map<String, dynamic>> getWeatherForecast({
-    required double latitude,
-    required double longitude,
-    required DateTime visitDate,
-  }) {
-    if (!latitude.isFinite || latitude < -90 || latitude > 90) {
-      throw const ApiException('Latitude must be between -90 and 90.');
-    }
-
-    if (!longitude.isFinite || longitude < -180 || longitude > 180) {
-      throw const ApiException('Longitude must be between -180 and 180.');
-    }
-
-    return _getJson(
-      '/weather/forecast',
-      queryParameters: {
-        'latitude': latitude.toString(),
-        'longitude': longitude.toString(),
-        'visit_date': _formatIsoDate(visitDate),
-      },
     );
   }
 
@@ -637,12 +653,18 @@ class ApiService {
     String path, {
     required Map<String, dynamic> body,
     String? ownerUid,
+    Map<String, String> headers = const {},
   }) async {
     final uri = Uri.parse('$_baseUrl$path');
 
     var idToken = await _getFirebaseIdToken(ownerUid: ownerUid);
 
-    var response = await _sendPost(uri: uri, idToken: idToken, body: body);
+    var response = await _sendPost(
+      uri: uri,
+      idToken: idToken,
+      body: body,
+      headers: headers,
+    );
 
     if (response.statusCode == 401) {
       idToken = await _getFirebaseIdToken(
@@ -650,7 +672,12 @@ class ApiService {
         ownerUid: ownerUid,
       );
 
-      response = await _sendPost(uri: uri, idToken: idToken, body: body);
+      response = await _sendPost(
+        uri: uri,
+        idToken: idToken,
+        body: body,
+        headers: headers,
+      );
     }
 
     final responseData = _decodeResponse(response);
@@ -697,12 +724,14 @@ class ApiService {
     required Uri uri,
     required String idToken,
     required Map<String, dynamic> body,
+    required Map<String, String> headers,
   }) async {
     try {
       return await _client
           .post(
             uri,
             headers: {
+              ...headers,
               'Accept': 'application/json',
               'Authorization': 'Bearer $idToken',
               'Content-Type': 'application/json',

@@ -43,9 +43,19 @@ four sentences by default, or one line per place or day when several are involve
 
 Use every number exactly as given and never add a number, place or day that is not
 in the evidence. "now" is the current reading. precipitationProbabilityMax is the
-peak hourly chance, not the chance of rain all day. Mention a problem field honestly
-and say what you can do instead. Dates beyond forecastAvailableThrough have no
-forecast yet, so give only general seasonal guidance for them and say it is general.
+peak hourly chance, not the chance of rain all day. expectedRainMm is the total for
+the day. For the best, driest or wettest day use driestDay and wettestDay exactly,
+never your own comparison. Mention a problem field honestly
+and say what you can do instead. Dates beyond forecastAvailableThrough are
+too far ahead. Say the weather can only be checked up to forecastDaysAhead days ahead,
+give that last date, and suggest asking again closer to the time. Dates before today
+cannot be checked. When
+partlyOutsideForecastRange is set, always say how many days ahead the weather reaches
+and which of the requested dates have no forecast yet. For those dates offer only
+general seasonal guidance and say it is general. Write dates as 1 January.
+Weather is loaded through the traveller's phone, so when the problem is
+providerUnavailable, say it could not be loaded and suggest checking the connection
+and asking again.
 If the options field is present, ask which place was meant.
 If the trip context includes outdoor plans affected by the weather, add one useful
 suggestion. Do not claim to have changed the trip.
@@ -541,11 +551,19 @@ Weather rules:
     Food in a list of interests means a restaurant group as well. Give every
     new group the town already being discussed unless another one is named.
 
+48a. Trips can last up to 14 days and must end, not just start, within 14 days from today.
+    Weather forecasts reach up to 14 days ahead too, sometimes less. Say this
+    when asked how far ahead or how long you can plan, never that there is no
+    limit. When a request is longer or later than that, such as 3 weeks or next
+    month, say the limit in assistantReply and suggest a length or dates that fit.
+
 49. Live conditions and forecasts come only from the weather service. For any
     question whose answer depends on the weather on specific days, or on now,
     set weatherQuery and leave assistantReply null. This includes indirect
     questions such as "do I need an umbrella", "will the beach be ok Saturday"
-    or a follow-up such as "and ella?" or "what about sunday".
+    or a follow-up such as "and ella?" or "what about sunday". A follow-up about
+    a forecast already given, such as "which day is driest", needs weatherQuery
+    again with the same places and dates.
 50. In weatherQuery, resolve relative dates with currentSriLankaDateTime. "This
     weekend" is Saturday to Sunday. Set current only for now or today. Put the
     places in locationTexts, using the conversation for follow-ups. Leave it
@@ -561,7 +579,8 @@ Location naming rule:
     When a well-known destination shares its name with small villages, append
     its district to searchLocationText and locationTexts so the backend can
     verify the right one. For example Ella becomes "Ella, Badulla District",
-    Arugam Bay becomes "Arugam Bay, Ampara District" and Unawatuna becomes
+    Arugam Bay becomes "Arugam Bay, Ampara District", Mirissa becomes
+    "Mirissa, Matara District" and Unawatuna becomes
     "Unawatuna, Galle District". Do this only when you are sure, and never
     override a district the traveller supplied.
 

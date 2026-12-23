@@ -12,6 +12,7 @@ from fastapi import (
     Depends,
     HTTPException,
     status,
+    Header,
 )
 
 from app.auth import get_current_user
@@ -98,7 +99,7 @@ from app.conversation_route_overrun import (
     accepted_itinerary, explicitly_accepts_overrun, explicitly_declines_overrun, overrun_offer,
 )
 from app.conversation_weather import (
-    coastal_town, coverage_notice, current_conditions_notice, trip_period_forecast, weather_answer_evidence, weather_fallback_text,
+    coastal_town, coverage_notice, current_conditions_notice, spoken_dates, trip_period_forecast, weather_answer_evidence, weather_fallback_text,
 )
 from app.traveller_preference_store import remembered_facts, update_memories
 from app.conversation_location_verifier import (
@@ -154,6 +155,7 @@ from app.conversation_edit_store import (
 from google.api_core.exceptions import GoogleAPICallError
 from starlette.concurrency import run_in_threadpool
 from app.firebase import firestore_db
+from app.weather import weather_relay
 
 logger = logging.getLogger(__name__)
 _ANSWERING_INTENTS = frozenset({"requestAdvice", "askTravelQuestion", "socialChat"})
@@ -662,9 +664,11 @@ def _address_traveller(
 async def conversation_turn_endpoint(
     request: ConversationTurnRequest,
     current_user: Annotated[dict[str, Any], Depends(get_current_user)],
+    x_weather_relay: Annotated[str | None, Header()] = None,
 ) -> ConversationTurnResponse:
     try:
-        return await process_conversation_turn(request, current_user)
+        with weather_relay(current_user["uid"], request.request_id, supported=x_weather_relay == "1"):
+            return await process_conversation_turn(request, current_user)
     except ConversationInProgress:
         raise
     except Exception as error:
@@ -1324,6 +1328,7 @@ async def _process_conversation_turn(
                 traveller_message=planning_text, evidence=weather_evidence, current_context=updated_context,
                 recent_messages=state.recent_messages, traveller_name=traveller_first_name,
             )
+            worded = spoken_dates(worded) if worded else None
         fallback = weather_fallback_text(weather_evidence)
         # Any figure the forecast did not return means the plain rendering is used.
         reply = worded if worded and supported_prose(worded, json.dumps(weather_evidence), strict=True) == worded.strip() else fallback

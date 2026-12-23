@@ -45,7 +45,8 @@ flowchart LR
     API <-->|context and transactional responses| DB
     API --> AI[OpenAI structured interpretation]
     API --> PLACES[Overture Maps and OpenStreetMap]
-    API --> WX[Open-Meteo geocoding and forecasts]
+    API --> GEO[Open-Meteo geocoding]
+    C -->|weather the server asks for| WX[Open-Meteo weather]
     API --> ROUTES[OpenRouteService matrix]
 ```
 
@@ -63,7 +64,7 @@ flowchart LR
 | OpenAI | Structured interpretation of traveller messages. Backend validation governs accepted actions and state changes. |
 | Open-Meteo Geocoding | Locality lookup. The backend checks Sri Lankan country membership using the bundled boundary data. |
 | Overture Maps and OpenStreetMap | Venue and landmark search and provider evidence for recommendations |
-| Open-Meteo Forecast | Hourly forecast evidence and available coverage across confirmed trip dates, used in single-day timing |
+| Open-Meteo Forecast | Loaded by the phone, never by the server. The phone collects lookups from `POST /weather/relay` during a chat turn, covering today and the next 14 days. Hourly forecast evidence and available coverage across confirmed trip dates, used in single-day timing |
 | OpenRouteService Matrix | Travel times and distances between verified coordinates, used to assess timing and order stops |
 
 The conversation accepts up to 20 request groups and up to 19 requested recommendations per group. It can evaluate up to eight candidates for a single-day itinerary of up to five stops. When a trip exceeds those limits or provider evidence is missing, the app can report the limit or ask the traveller to narrow the request.
