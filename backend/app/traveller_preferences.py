@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 import re
 
+from app.place_quality import disputed_attraction
+
 
 @dataclass(frozen=True)
 class PreferenceFacet:
@@ -42,6 +44,13 @@ def _normalize(value: str) -> str:
 
 
 def card_facets(place: dict, group: str) -> set[str]:
+    # Saved pages predate quality screening. Keep them readable without learning
+    # from a disputed label when a traveller interacts with an older card.
+    if group == "attraction" and any(
+        isinstance(item, dict) and disputed_attraction(place.get("id"), place.get("name"), item.get("name"))
+        for item in place.get("categories", [])
+    ):
+        return set()
     names = {_normalize(item["name"]) for item in place.get("categories", [])
              if isinstance(item, dict) and isinstance(item.get("name"), str)}
     if group == "attraction" and any(name.endswith(" museum") for name in names):

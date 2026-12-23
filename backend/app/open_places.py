@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.config import get_settings
+from app.place_quality import disputed_attraction
 
 DEFAULT_SEARCH_RADIUS_METERS = 15000
 MAXIMUM_SEARCH_RADIUS_METERS = 100000
@@ -89,6 +90,8 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=?
             """, (lon+dx,lon-dx,lat+dy,lat-dy)):
                 uid,name,kind,label,x,y,locality,address,hours,cuisine,access,sources = row
+                if kind == "attraction" and disputed_attraction(uid, name, label):
+                    continue
                 if ids and not ids.intersection(_parents(kind,label)):
                     continue
                 dist = _distance(y,x,lat,lon)
