@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:trip_logic/models/chat_title.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/conversation_turn_request.dart';
 import 'package:trip_logic/models/conversation_turn_response.dart';
@@ -63,7 +64,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final List<_ChatEntry> _chatHistory = [_ChatEntry('New chat')];
+  final List<_ChatEntry> _chatHistory = [_ChatEntry('New Chat')];
   int _selectedChatIndex = 0;
   late final ApiService _apiService;
   late final ConversationStoreService _conversationStoreService;
@@ -185,7 +186,7 @@ class _HomePageState extends State<HomePage> {
     mergedEntries.addAll(unsavedChats);
 
     if (mergedEntries.isEmpty) {
-      mergedEntries.add(_ChatEntry('New chat'));
+      mergedEntries.add(_ChatEntry('New Chat'));
     }
 
     var newSelectedIndex = -1;
@@ -1114,7 +1115,7 @@ class _HomePageState extends State<HomePage> {
       if (existingBlankIndex >= 0) {
         _selectedChatIndex = existingBlankIndex;
       } else {
-        _chatHistory.insert(0, _ChatEntry('New chat'));
+        _chatHistory.insert(0, _ChatEntry('New Chat'));
         _selectedChatIndex = 0;
       }
     });
@@ -1180,7 +1181,7 @@ class _HomePageState extends State<HomePage> {
       }
 
       if (_chatHistory.isEmpty) {
-        _chatHistory.add(_ChatEntry('New chat'));
+        _chatHistory.add(_ChatEntry('New Chat'));
         _selectedChatIndex = 0;
         return;
       }
@@ -1435,102 +1436,105 @@ class _HomePageState extends State<HomePage> {
     }
 
     final chatEntry = _chatHistory[index];
+    final controller = TextEditingController(text: chatEntry.title);
 
     final newTitle = await showDialog<String?>(
       context: context,
       builder: (context) {
         final theme = Theme.of(context);
         final colorScheme = theme.colorScheme;
-        final controller = TextEditingController(text: chatEntry.title);
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 24,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const TripDialogHeader(
-                    icon: Icons.edit_outlined,
-                    title: 'Rename chat',
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Give this conversation a clearer name.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      hintText: 'Chat name',
-                      prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+        String? problem;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            void save() {
+              final title = validChatTitle(controller.text);
+              if (title == null) {
+                setDialogState(() => problem = chatTitleRule);
+              } else {
+                Navigator.of(context).pop(title);
+              }
+            }
+
+            return Dialog(
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 24,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: theme.colorScheme.onSurface,
-                        ),
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Cancel'),
+                      const TripDialogHeader(
+                        icon: Icons.edit_outlined,
+                        title: 'Rename chat',
                       ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: () =>
-                            Navigator.of(context).pop(controller.text.trim()),
-                        child: const Text('Save'),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Give this conversation a clearer name.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: controller,
+                        autofocus: true,
+                        textInputAction: TextInputAction.done,
+                        inputFormatters: [
+                          LengthLimitingTextInputFormatter(100),
+                        ],
+                        onChanged: (_) {
+                          if (problem != null) {
+                            setDialogState(() => problem = null);
+                          }
+                        },
+                        onSubmitted: (_) => save(),
+                        decoration: InputDecoration(
+                          hintText: 'Chat name',
+                          errorText: problem,
+                          prefixIcon: const Icon(
+                            Icons.chat_bubble_outline_rounded,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: theme.colorScheme.onSurface,
+                            ),
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('Cancel'),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            onPressed: save,
+                            child: const Text('Save'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
 
-    if (newTitle == null) {
-      return;
-    }
-
-    final normalizedTitle = newTitle.trim();
-
-    if (normalizedTitle.isEmpty) {
-      return;
-    }
-
-    final titleWordCount = normalizedTitle
-        .split(RegExp(r'\s+'))
-        .where((word) => word.isNotEmpty)
-        .length;
-
-    if (titleWordCount < 3 || titleWordCount > 5) {
-      if (!mounted) {
-        return;
-      }
-
-      _showWarningMessage('The chat name must contain 3 to 5 words.', inDrawer: fromDrawer);
-
-      return;
-    }
+    if (newTitle == null || !mounted) return;
 
     final previousTitle = chatEntry.title;
 
     setState(() {
-      chatEntry.title = normalizedTitle;
+      chatEntry.title = newTitle;
     });
 
     final chatId = chatEntry.id;
@@ -1553,7 +1557,7 @@ class _HomePageState extends State<HomePage> {
       await _conversationStoreService.updateChatTitle(
         uid: user.uid,
         chatId: chatId,
-        title: normalizedTitle,
+        title: newTitle,
       );
 
       if (!mounted) {
@@ -1639,15 +1643,6 @@ class _HomePageState extends State<HomePage> {
       AppStatus.success,
       Icons.check_circle_outline_rounded,
       duration: const Duration(seconds: 3),
-      inDrawer: inDrawer,
-    );
-  }
-
-  void _showWarningMessage(String message, {bool inDrawer = false}) {
-    _showSnackBar(
-      message,
-      AppStatus.warning,
-      Icons.warning_amber_rounded,
       inDrawer: inDrawer,
     );
   }
@@ -1918,7 +1913,7 @@ class _HomePageState extends State<HomePage> {
         _selectedMessages.isEmpty && _selectedChat.id == null;
 
     final visibleDrawerChats = _chatHistory
-        .where(_hasMeaningfulChatTitle)
+        .where((entry) => entry.id != null || _hasMeaningfulChatTitle(entry))
         .toList();
 
     final pinnedDrawerChats = visibleDrawerChats

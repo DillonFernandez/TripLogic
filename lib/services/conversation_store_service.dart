@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:trip_logic/models/chat_title.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/conversation_turn_request.dart';
 import 'package:trip_logic/models/conversation_turn_response.dart';
@@ -100,7 +101,7 @@ class StoredConversationSummary {
       id: document.id,
       title: storedTitle is String && storedTitle.trim().isNotEmpty
           ? storedTitle.trim()
-          : 'New trip',
+          : 'New Chat',
       pinned: data['pinned'] == true,
       titleManuallyRenamed: data['titleManuallyRenamed'] == true,
       titleAutomaticallyAssigned: data['titleAutomaticallyAssigned'] == true,
@@ -270,7 +271,7 @@ class ConversationStoreService {
   }) async {
     final normalizedUid = uid.trim();
     final normalizedChatId = chatId.trim();
-    final normalizedTitle = title.trim();
+    final normalizedTitle = validChatTitle(title);
 
     if (normalizedUid.isEmpty) {
       throw const ConversationStoreException(
@@ -284,10 +285,8 @@ class ConversationStoreService {
       );
     }
 
-    if (normalizedTitle.isEmpty) {
-      throw const ConversationStoreException(
-        'The conversation title cannot be empty.',
-      );
+    if (normalizedTitle == null) {
+      throw const ConversationStoreException(chatTitleRule);
     }
 
     try {
@@ -350,7 +349,7 @@ class ConversationStoreService {
     required String text,
     String? chatId,
     bool createChat = false,
-    String initialTitle = 'New trip',
+    String initialTitle = 'New Chat',
   }) async {
     final normalizedUid = uid.trim();
     final normalizedText = text.trim();
@@ -464,7 +463,7 @@ class ConversationStoreService {
         if (isNewChat) {
           transaction.set(chatReference, {
             ...chatUpdate,
-            'title': normalizedTitle.isEmpty ? 'New trip' : normalizedTitle,
+            'title': normalizedTitle.isEmpty ? 'New Chat' : normalizedTitle,
             'titleManuallyRenamed': false,
             'titleAutomaticallyAssigned': false,
             'pinned': false,

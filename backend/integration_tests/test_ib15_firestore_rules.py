@@ -218,34 +218,31 @@ class RulesTests(unittest.TestCase):
             }],
         }, before_commit=before_commit)
 
-    def test_title_is_assigned_on_first_message_and_retries_preserve_it(self):
+    def name_chat(self, title):
+        with patch.object(store, "firestore_db", self.admin):
+            return store.save_generated_title(self.chat, title)
+
+    def test_generated_title_is_saved_once_beside_the_reply(self):
         writes, first = self.turn()
         self.check(200, writes)
-        with patch.object(store, "firestore_db", self.admin):
-            state = store.load_conversation_state(uid=self.uid, request=first)
-            store.reserve_execution(state, first)
-        self.assertEqual(self.chat.get().get("title"), "Plan Colombo")
-        self.assertTrue(self.chat.get().get("titleAutomaticallyAssigned"))
-        response = self.persist_response(first)
-        self.assertIsNone(response.suggested_chat_title)
-        with patch.object(store, "firestore_db", self.admin):
-            self.assertEqual(store.get_processed_response(uid=self.uid, request=first), response)
+        self.assertTrue(self.name_chat("Colombo City Trip"))
+        self.assertIsNone(self.persist_response(first).suggested_chat_title)
+        self.assertFalse(self.name_chat("Another Colombo Trip"))
         writes, second = self.turn(sequence=2, revision=1, number=2, fresh=False)
         self.check(200, writes)
-        self.assertIsNone(self.recommended(second, "First Recommendation Title").suggested_chat_title)
-        writes, third = self.turn(sequence=4, revision=2, number=3, fresh=False)
-        self.check(200, writes)
-        self.assertIsNone(self.recommended(third, "Later Recommendation Title").suggested_chat_title)
-        self.assertEqual(self.chat.get().get("title"), "Plan Colombo")
-        self.rename("New chat in Colombo")
+        self.recommended(second, "First Recommendation Title")
+        self.assertEqual(self.chat.get().get("title"), "Colombo City Trip")
         self.assertTrue(self.chat.get().get("titleAutomaticallyAssigned"))
-        self.assertTrue(self.chat.get().get("titleManuallyRenamed"))
+        self.rename("Family In Colombo")
+        self.assertFalse(self.name_chat("Another Colombo Trip"))
+        self.assertEqual(self.chat.get().get("title"), "Family In Colombo")
 
     def test_manual_placeholder_and_legacy_title_survive_first_recommendation(self):
         writes, request = self.turn()
         self.check(200, writes)
         self.rename("New chat named manually")
         self.assertIsNone(self.recommended(request, None).suggested_chat_title)
+        self.assertFalse(self.name_chat("Colombo City Trip"))
         self.assertEqual(self.chat.get().get("title"), "New chat named manually")
         self.assertFalse(self.chat.get().get("titleAutomaticallyAssigned"))
         self.chat.update({"title": "New chat from history",
@@ -254,6 +251,7 @@ class RulesTests(unittest.TestCase):
         writes, second = self.turn(sequence=2, revision=1, number=2, fresh=False)
         self.check(200, writes)
         self.assertIsNone(self.recommended(second, "Replacement Chat Title").suggested_chat_title)
+        self.assertFalse(self.name_chat("Colombo City Trip"))
         self.assertEqual(self.chat.get().get("title"), "New chat from history")
 
     def test_rename_after_backend_load_wins_over_in_flight_recommendation(self):
@@ -262,6 +260,7 @@ class RulesTests(unittest.TestCase):
         result = self.recommended(request, "Ignored Recommendation Title",
                                   before_commit=lambda: self.rename("New trip with family"))
         self.assertIsNone(result.suggested_chat_title)
+        self.assertFalse(self.name_chat("Colombo City Trip"))
         self.assertEqual(self.chat.get().get("title"), "New trip with family")
         self.assertTrue(self.chat.get().get("titleManuallyRenamed"))
 
@@ -299,6 +298,7 @@ class RulesTests(unittest.TestCase):
         self.persist_response(request)
         self.assertEqual(self.chat.get().get("contextRevision"), 1)
         # Rules compare changed keys. Rewriting True would be a no-op.
+        self.assertTrue(self.name_chat("Colombo City Trip"))
         self.assertIs(self.chat.get().get("titleAutomaticallyAssigned"), True)
         turn_message = self.chat.collection("messages").document(request.traveller_message_id)
         self.assertEqual(turn_message.get().get("deliveryStatus"), "delivered")

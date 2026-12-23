@@ -2,7 +2,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
-import re
 from typing import Any
 from uuid import uuid4
 
@@ -25,7 +24,7 @@ from app.firebase import firestore_db
 from app.conversation_context_requirements import refresh_missing_fields
 from app.conversation_recommendation_pages import context_key, matches_pool, restore_page_context
 from app.conversation_legacy_fields import strip_retired_card_data
-from app.conversation_party import composition_without_quantities
+from app.conversation_titles import needs_title
 from app.traveller_preference_store import read_preferences, stage_learning
 
 
@@ -88,11 +87,9 @@ def _reserve_execution(transaction, state, request):
                            _INTERRUPTED_REQUEST)
         return None
     token = uuid4().hex
-    title = _new_chat_title(data, request)
     transaction.update(chat, {
         "activeRequest": {"id": request.request_id, "token": token, "leaseUntil": now + timedelta(minutes=5)},
         "requestProgress": "processing",
-        **({"title": title, "titleAutomaticallyAssigned": True} if title else {}),
     })
     return token
 
@@ -693,8 +690,7 @@ def _persist_response_transaction(
             turn_checkpoint(state, request, strip_retired_card_data(current_pages)),
         )
 
-    assigned_title = _new_chat_title(chat_data, request)
-    response = response.model_copy(update={"suggested_chat_title": assigned_title})
+    response = response.model_copy(update={"suggested_chat_title": None})
     response_payload = response.model_dump(
         by_alias=True,
         mode="json",
@@ -760,10 +756,6 @@ def _persist_response_transaction(
         "updatedAt": response.created_at,
     }
 
-    if assigned_title is not None:
-        chat_updates["title"] = assigned_title
-        chat_updates["titleAutomaticallyAssigned"] = True
-
     transaction.update(
         chat_reference,
         chat_updates,
@@ -789,24 +781,18 @@ def _persist_response_transaction(
     return response
 
 
-def _new_chat_title(chat_data: dict[str, Any], request: ConversationTurnRequest) -> str | None:
-    # Absent flags identify legacy titles whose provenance cannot be recovered.
-    if (request.operation is not ConversationTurnOperation.SEND_MESSAGE
-            or request.traveller_message_sequence != 0
-            or chat_data.get("titleAutomaticallyAssigned") is not False
-            or chat_data.get("titleManuallyRenamed") is not False
-            or str(chat_data.get("title", "")).strip().casefold() not in {"", "new chat", "new trip"}):
-        return None
-    text = composition_without_quantities(request.text) or ""
-    text = re.sub(r"https?://\S+|\S+@\S+", " ", text, flags=re.I)
-    text = re.sub(r"^(?:(?:hi|hey|hello|please)\b[\s,!.]*|"
-                  r"(?:can you|could you|i want to|i would like to|help me)\s+)+", "", text, flags=re.I)
-    words = re.findall(r"[^\W\d_]+(?:['’\-][^\W\d_]+)*", text)
-    title_words = words[:6]
-    while title_words and title_words[-1].casefold() in {"and", "for", "from", "in", "on", "or", "to", "with"}:
-        title_words.pop()
-    title = " ".join(title_words)[:100].strip()
-    return (title[0].upper() + title[1:]) if title else "Travel planning chat"
+@firestore.transactional
+def _save_generated_title(transaction, chat, title: str) -> bool:
+    data = chat.get(transaction=transaction).to_dict() or {}
+    if data.get("deletedAt") is not None or not needs_title(data):
+        return False
+    transaction.update(chat, {"title": title, "titleAutomaticallyAssigned": True})
+    return True
+
+
+def save_generated_title(chat, title: str) -> bool:
+    """Name the chat unless it was renamed, already named or deleted meanwhile."""
+    return _save_generated_title(firestore_db.transaction(), chat, title)
 
 
 def turn_checkpoint(

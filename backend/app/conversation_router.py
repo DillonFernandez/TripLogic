@@ -129,6 +129,7 @@ from app.conversation_question_builder import (
     build_next_question,
     is_relevant_question,
 )
+from app.conversation_titles import start_chat_title
 from app.conversation_trip_window import TIMING_FIELDS, window_problem
 from app.trip_constraints import constraint_problem, literal_constraint_turn
 from app.conversation_alternatives import AlternativeRequest, alternative_request, offer_alternatives
@@ -748,6 +749,7 @@ async def _process_conversation_turn(
                 return reservation
             request._execution_token = reservation
             state = replace(state, execution_token=reservation)
+        start_chat_title(state, request)
     else:
         state = edit.state
 
