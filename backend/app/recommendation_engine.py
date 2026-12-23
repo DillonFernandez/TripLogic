@@ -28,7 +28,7 @@ from app.conversation_itinerary_timing import (
 from app.weather import WMO_CODES, forecast_conditions, get_weather_forecast
 from app.venue_accessibility import ACCESS_ORDER, AccessibilityAssessment, assess_venue_accessibility
 from app.trip_constraints import constraint_access_needs, evaluate_constraints
-from app.recommendation_warnings import suitability_warnings
+from app.recommendation_warnings import has_conflict, suitability_warnings
 from app.traveller_preferences import FACETS, card_facets
 
 DEFAULT_RECOMMENDATION_RESULTS = 6
@@ -1268,7 +1268,7 @@ async def _collect_candidates(
     if candidates:
         return without_repeats([
             candidate for candidate in candidates if candidate["id"] not in excluded_place_ids
-        ])[:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
+        ], request.recommendation_type)[:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
 
     if search_errors:
         first_error = search_errors[0]
@@ -1777,8 +1777,7 @@ def _score_candidates(
             overlap = card_facets(candidate, request.recommendation_type) & request.usual_preferences.keys()
             matches = sorted(key for key in overlap if request.usual_preferences[key] == "like")
             avoidances = sorted(overlap - set(matches))
-            has_conflict = any(item["status"] == "conflict" for item in candidate["suitabilityWarnings"])
-            usual_order[id(candidate)] = (has_conflict, bool(avoidances), -len(matches))
+            usual_order[id(candidate)] = (has_conflict(candidate), bool(avoidances), -len(matches))
             if matches or avoidances:
                 candidate["usualPreferenceEvidence"] = {
                     "matches": [FACETS[key].label for key in matches],

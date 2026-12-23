@@ -8,7 +8,7 @@ from app.conversation_alternatives import REFERENCE_QUESTION, AlternativeRequest
 from app.conversation_models import TravelContext
 from app.conversation_recommendation_pages import context_key, new_state
 from app.conversation_selections import apply_selections
-from app.recommendation_warnings import suitability_warnings
+from app.recommendation_warnings import has_conflict, suitability_warnings
 from test_recommendation_pages_ib08 import group, ranked
 
 
@@ -119,7 +119,15 @@ class WarningsTests(TestCase):
         }
         request = SimpleNamespace(visit_date=date(2026, 12, 17), start_time=time(9))
         warnings = suitability_warnings(place, request, ("allergen separation",))
-        self.assertEqual(len(warnings), 5)
+        self.assertEqual(len(warnings), 4)
+        # Weather and travel time are not warnings unless the traveller asked about them.
+        self.assertFalse(any("Rain" in warn["message"] for warn in warnings))
+        unasked = {"route": {"available": False}, "weatherSuitability": {"status": "unsuitable", "message": "Heavy rain."}}
+        self.assertEqual(suitability_warnings(unasked, request), [])
+        self.assertTrue(has_conflict(unasked))
+        request.conversation_timing = (240, None, ())
+        self.assertEqual([warn["message"] for warn in suitability_warnings(unasked, request)],
+                         ["Travel feasibility could not be verified."])
         self.assertIn("Venue operator (2026-12-01)", [warn["evidence"] for warn in warnings])
         self.assertFalse(any("opening" in warn["message"].casefold() for warn in warnings))
         self.assertTrue(any(warn["status"] == "unknown" and "allergen separation" in warn["message"] for warn in warnings))

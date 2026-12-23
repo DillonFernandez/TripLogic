@@ -60,7 +60,8 @@ def apply_forecast(cards, request, tier):
                 continue
             facets = card_facets(card, "attraction")
             warnings = card.get("suitabilityWarnings", [])
-            if len(facets) != 1 or any(item.get("status") != "unknown" for item in warnings):
+            if len(facets) != 1 or any(item.get("status") != "unknown" for item in warnings) or (
+                    card.get("weatherSuitability") or {}).get("status") in ("caution", "unsuitable"):
                 continue
             key = next(iter(facets))
             if key not in probabilities or key in preferences:

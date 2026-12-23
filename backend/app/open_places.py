@@ -13,7 +13,10 @@ from fastapi import HTTPException
 
 from app.config import get_settings
 from app.place_address import display_address, town_names
-from app.place_quality import disputed_attraction, kept_apart, same_place, same_place_metres, spelling_key, true_label
+from app.place_quality import (
+    confirmed_metres, confirmed_names, disputed_attraction, kept_apart, plain_name, repeated_name_metres, same_place,
+    same_place_metres, spelling_key, true_label, without_town,
+)
 from app.sri_lanka_boundary import is_near_coast
 
 DEFAULT_SEARCH_RADIUS_METERS = 15000
@@ -128,22 +131,73 @@ def _misplaced_copies(*indexes):
     return frozenset(copies)
 
 
+_STREET_WORDS = {"road", "street", "mawatha", "lane", "lanka", "place", "main"}
+
+
+@lru_cache(maxsize=1)
+def _pinned_twice(*indexes):
+    """Names that two records in the whole country share, with how far apart they may be.
+
+    The same street address at both pins shows one place that was mapped twice. Different
+    addresses show two places. A restaurant without that proof may be a branch.
+    """
+    towns, names = _town_words(*indexes), {}
+    for path in indexes:
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            for name, kind, address, y, x in db.execute("SELECT name, kind, address, lat, lon FROM places"):
+                names.setdefault((_key(name), kind), []).append((name, address or "", y, x))
+    twice = {}
+    for (key, kind), pair in names.items():
+        if len(pair) != 2 or spelling_key(pair[0][0]) is None:
+            continue
+        one, other = (_key(address) for _,address,_,_ in pair)
+        streets = [{w for w in text.split() if len(w) > 3} - towns - _STREET_WORDS for text in (one, other)]
+        if one and one == other and streets[0]:
+            metres = 10_000
+        elif streets[0] and streets[1] and not streets[0] & streets[1]:
+            continue
+        else:
+            metres = {"restaurant": 500, "hotel": 10_000}.get(kind, 5000)
+        if _distance(*pair[0][2:], *pair[1][2:]) <= metres:
+            twice[key, kind] = metres
+    return twice
+
+
 def prepare_place_names():
     indexes = get_settings().overture_index, get_settings().osm_index
     _town_words(*indexes)
     _misplaced_copies(*indexes)
+    _pinned_twice(*indexes)
     town_names(*indexes)
 
 
 class _KeptPlaces:
     """Places already shown, to recognise another record of the same one."""
 
-    def __init__(self):
-        self._spelled, self._cells = {}, {}
-        self._towns = _town_words(get_settings().overture_index, get_settings().osm_index)
+    def __init__(self, kind):
+        indexes = get_settings().overture_index, get_settings().osm_index
+        self._spelled, self._cells, self._names, self._bare = {}, {}, {}, {}
+        self._kind, self._towns, self._twice = kind, _town_words(*indexes), _pinned_twice(*indexes)
+
+    def _named_alike(self, name, label, y, x):
+        """The same name mapped twice, with and without its town, or confirmed as one place."""
+        reach = {plain_name(name): self._twice.get((_key(name), self._kind), 0),
+                 **dict.fromkeys(confirmed_names(name), confirmed_metres(label))}
+        for other, metres in reach.items():
+            for a,b,value in self._names.get(other, ()):
+                if _distance(y,x,a,b) <= metres:
+                    return value
+        if bare := without_town(name, self._towns):
+            for a,b,metres,record,value,town in self._bare.get(bare[0], ()):
+                if (_distance(y,x,a,b) <= min(repeated_name_metres(name, label), metres)
+                        and (not town or not bare[1] or town == bare[1]) and not kept_apart(name, record[0])):
+                    return value
+        return None
 
     def find(self, name, label, y, x):
         label = true_label(name, label)
+        if (value := self._named_alike(name, label, y, x)) is not None:
+            return value
         for a,b,metres,record,value in self._spelled.get(spelling_key(name) or (), ()):
             if _distance(y,x,a,b) <= min(same_place_metres(label), metres) and not kept_apart(name, record[0]):
                 return value
@@ -159,6 +213,10 @@ class _KeptPlaces:
         if spelled := spelling_key(name):
             self._spelled.setdefault(spelled, []).append(entry)
         self._cells.setdefault(self._around(label, y, x)[4], []).append(entry)
+        if plain := plain_name(name):
+            self._names.setdefault(plain, []).append((y,x,value))
+        if bare := without_town(name, self._towns):
+            self._bare.setdefault(bare[0], []).append((y,x,repeated_name_metres(name, label),(name,label),value,bare[1]))
 
     @staticmethod
     def _around(label, y, x):
@@ -168,9 +226,9 @@ class _KeptPlaces:
         return [(beach,row+i,column+j) for i in (-1,0,1) for j in (-1,0,1)]
 
 
-def without_repeats(places):
+def without_repeats(places, kind):
     """Drop later copies of a place that separate searches returned under other records."""
-    kept, seen = [], _KeptPlaces()
+    kept, seen = [], _KeptPlaces(kind)
     for place in places:
         label = (place.get("categories") or [{}])[0].get("name") or ""
         y, x = place.get("latitude"), place.get("longitude")
@@ -183,6 +241,26 @@ def without_repeats(places):
             seen.add(place["name"], label, y, x, place)
         kept.append(place)
     return kept
+
+
+def share_places(rankings, kind):
+    """Give each place to one of several lists. The lists take turns, each with its best place left."""
+    seen, shared = _KeptPlaces(kind), [[] for _ in rankings]
+    waiting = [iter(places) for places in rankings]
+    while waiting_lists := [i for i, places in enumerate(waiting) if places is not None]:
+        for i in waiting_lists:
+            for place in waiting[i]:
+                label = (place.get("categories") or [{}])[0].get("name") or ""
+                y, x, name = place.get("latitude"), place.get("longitude"), place.get("name")
+                if name and y is not None and x is not None:
+                    if seen.find(name, label, y, x) is not None:
+                        continue
+                    seen.add(name, label, y, x, place)
+                shared[i].append(place)
+                break
+            else:
+                waiting[i] = None
+    return shared
 
 
 def _search(lat, lon, radius, limit, sort, near, query, ids):
@@ -236,7 +314,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
         nearby = seen.setdefault((identity,kind), [])
         if any(_distance(y,x,a,b) <= 35 for a,b in nearby):
             continue
-        same = places.get(kind) or places.setdefault(kind, _KeptPlaces())
+        same = places.get(kind) or places.setdefault(kind, _KeptPlaces(kind))
         if same.find(name, label, y, x):
             continue
         nearby.append((y,x))

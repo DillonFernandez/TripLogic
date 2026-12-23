@@ -117,7 +117,22 @@ _CONFIRMED_SAME = _pairs("""
     the drop inn | drop hostel
     thuruliya lodge | thuruliya hotel
     south ceylon restaurant | south ceylon bakery
+    buhari hotel | buhari restaurant
+    mjm hotel | mjm hotel and restaurant
+    torrington park | torrington public park
+    dutch museum | dutch colonial museum
+    beira lake linear park | linear park
+    beira lake linear park | linear park beira lake
+    linear park | linear park beira lake
+    maritime museum | the national maritime museum galle
+    maritime museum | dutch warehouse national maritime museum
+    the national maritime museum galle | dutch warehouse national maritime museum
+    national museum galle | national museum fort
+    jetavana museum | muzeum jetavana
+    apple five | motel apple five
 """)
+_CONFIRMED_NAMES = {name: frozenset().union(*(pair for pair in _CONFIRMED_SAME if name in pair)) - {name}
+                    for pair in _CONFIRMED_SAME for name in pair}
 # Aqua Pizza and Aqua Pazza are neighbours. The web did not show that the others are one place.
 _KEPT_APART = _pairs("""
     aqua pizza | aqua pazza
@@ -148,6 +163,43 @@ def _pair(one, other):
 
 def kept_apart(one, other):
     return _pair(one, other) in _KEPT_APART
+
+
+def plain_name(name):
+    return " ".join(_latin_words(name) or ())
+
+
+def confirmed_names(name):
+    """Other names that were checked to be this same place."""
+    return _CONFIRMED_NAMES.get(plain_name(name), frozenset())
+
+
+def confirmed_metres(label):
+    # The Beira Lake park runs along the shore for over two kilometres.
+    return 2500 if label == "Park" else 250
+
+
+def without_town(name, towns):
+    """Split "KFC Batticaloa" into KFC and the town that the name ends with."""
+    words = re.sub(r"(?<=.) (?:sri lanka|srilanka)$", "", plain_name(name)).split()
+    end = len(words)
+    while end > 1 and words[end - 1] in towns:
+        end -= 1
+    own = words[:end]
+    while len(own) > 1 and own[-1] in _SMALL_WORDS:
+        own.pop()
+    if own and own[0] == "the":
+        own = own[1:]
+    if not own or len(own) == 1 and own[0] in _GENERIC:
+        return None
+    return " ".join(own), " ".join(words[end:])
+
+
+def repeated_name_metres(name, label):
+    """How far apart two pins of one name may be. Branches of a chain can be streets apart."""
+    if spelling_key(name) is None:
+        return 35  # Separate shrines can share a name such as Buddha Statue.
+    return SAME_PLACE_METERS if _family(label)[0] == "eating" else 500
 
 
 def true_label(name, label):

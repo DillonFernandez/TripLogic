@@ -97,7 +97,7 @@ class SelectionTests(unittest.TestCase):
         reply = self.apply("Select the first temple, the second temple, the third temple, both nature places, and Hill Shrine.")
         self.assertEqual(len(self.context.selected_place_ids), 6)
         self.assertIn("t-6", self.context.selected_place_ids)
-        self.assertIn("heavy rain", reply)
+        self.assertNotIn("heavy rain", reply)  # The traveller did not ask about the weather.
         self.assertIn("All 6 choices are saved", reply)
         self.assertIn("5 stops", reply)
         self.context = TravelContext.model_validate_json(self.context.model_dump_json())

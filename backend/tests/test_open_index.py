@@ -9,7 +9,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app.config import get_settings
-from app.open_places import _distance, _has_conflicting_locality, search_places, without_repeats
+from app.open_places import _distance, _has_conflicting_locality, search_places, share_places, without_repeats
 from app.place_address import display_address
 from app.place_quality import same_place, spelling_key
 from app.recommendation_engine import generate_recommendations
@@ -43,16 +43,36 @@ class OpenIndexTests(IsolatedAsyncioTestCase):
             with self.subTest(one=one): self.assertFalse(same_place((one,label),(other,label),metres,towns))
         pizzerias = [dict(id=name, name=name, latitude=6.9188, longitude=79.8553, categories=[dict(name="Restaurant")])
                      for name in ("Aqua Pizza","AQUA Pazza")]
-        self.assertEqual(len(without_repeats(pizzerias)), 2)
+        self.assertEqual(len(without_repeats(pizzerias, "restaurant")), 2)
 
     def test_copies_from_separate_searches_are_merged(self):
         def place(uid, name, label, lat, match):
             return dict(id=uid, name=name, latitude=lat, longitude=79.84, categories=[dict(name=label)], matchedCategories=[match])
         result = without_repeats([place("a","Dutch Fort","Fort",7.2100,"forts"), place("b","Dutch Fort","Historic and Protected Site",7.2105,"history"),
                                   place("c","Dutch Fort","Fort",7.2600,"forts"), place("d","Buddha Statue","Temple",7.2100,"temples"),
-                                  place("e","Buddha Statue","Temple",7.2105,"temples")])
+                                  place("e","Buddha Statue","Temple",7.2105,"temples")], "attraction")
         self.assertEqual([p["id"] for p in result], ["a","c","d","e"])
         self.assertEqual(result[0]["matchedCategories"], ["forts","history"])
+
+    def test_one_place_with_and_without_its_town_or_a_confirmed_second_name_is_shown_once(self):
+        def shown(kind, label, one, other, metres):
+            places = [dict(id=str(i), name=name, latitude=7+i*metres/111195, longitude=81.0, categories=[dict(name=label)])
+                      for i, name in enumerate((one, other))]
+            return len(without_repeats(places, kind))
+        for case in (("restaurant","Fast Food","KFC","KFC Batticaloa",66), ("attraction","Beach","Browns Beach Negombo","Browns Beach",477),
+                     ("attraction","Park","Gregory Park","Gregory Park, Nuwara Eliya",451), ("restaurant","Restaurant","Buhari Hotel","Buhari Restaurant",8),
+                     ("attraction","Museum","Dutch Museum","Dutch Colonial Museum",15)):
+            with self.subTest(case=case): self.assertEqual(shown(*case), 1)
+        for case in (("restaurant","Fast Food","KFC Colombo","KFC Kandy",100), ("restaurant","Fast Food","KFC","KFC Batticaloa",400),
+                     ("attraction","Beach","Madiha Beach","Madiha Surf Beach",788), ("attraction","Waterfall","Ramboda Lower Falls","Ramboda Middle Falls",183),
+                     ("attraction","Park","Children's Park","Children's Park",13000)):
+            with self.subTest(case=case): self.assertEqual(shown(*case), 2)
+
+    def test_lists_take_turns_and_never_share_a_place(self):
+        beach = lambda name, lat: dict(id=name, name=name, latitude=lat, longitude=80.45, categories=[dict(name="Beach")])
+        weligama, mirissa, polhena = beach("Weligama Beach", 5.97), beach("Mirissa Beach", 5.944), beach("Polhena Beach", 5.936)
+        lists = share_places([[weligama, mirissa, polhena], [dict(mirissa, id="other"), weligama]], "attraction")
+        self.assertEqual([[p["id"] for p in places] for places in lists], [["Weligama Beach","Polhena Beach"], ["other"]])
 
     def test_locality(self):
         for actual, conflict in [("Kandy", False), ("Kandy City", False), ("Matale", True),

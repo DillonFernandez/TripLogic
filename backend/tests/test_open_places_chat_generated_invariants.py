@@ -480,7 +480,10 @@ class GeneratedOpenPlacesChatInvariantTests(
                     )
                     self.assertEqual(
                         call.kwargs["requested_count"],
-                        group.requested_count,
+                        # Groups of one kind search further, so that they can share places.
+                        conversation_recommendation_runner.MAXIMUM_ROUTE_MATRIX_CANDIDATES
+                        if sum(other.kind == group.kind for other in confirmed.request_groups) > 1
+                        else group.requested_count,
                     )
                     self.assertEqual(
                         request.location.locality_name,

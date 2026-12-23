@@ -91,6 +91,7 @@ from app.conversation_selections import (
 )
 from app.conversation_navigation import navigation_plan
 from app.conversation_combined_requests import literal_combined_discovery, literal_duration_and_groups, literal_modified_deadline
+from app.recommendation_warnings import has_conflict
 from app.traveller_preferences import (
     preference_labels,
     REUSE_QUESTION, collect_events, explicit_card_acceptance, reuse_reply, usual_preferences,
@@ -1514,8 +1515,7 @@ async def _process_conversation_turn(
                         [identity] = added
                         anchors = [(group_id, cards[identity]) for group_id, cards in selection_state["selectedResults"].items()
                                    if identity in cards]
-                        if len(anchors) == 1 and any(item["status"] == "conflict"
-                                                     for item in anchors[0][1].get("suitabilityWarnings", [])):
+                        if len(anchors) == 1 and has_conflict(anchors[0][1]):
                             notice, recommendation_groups, alternative_state = offer_alternatives(
                                 AlternativeRequest(None), updated_context, selection_state, saved_groups,
                                 anchor_identity=(anchors[0][0], identity),
@@ -1913,9 +1913,7 @@ async def _process_conversation_turn(
         new_pages = new_recommendation_page_state(updated_context, assistant_id, recommendation_groups)
         for group in recommendation_groups:
             for place in group["result"]["topRecommendations"]:
-                if not place.get("explicitlyRequested") or not any(
-                    item["status"] == "conflict" for item in place.get("suitabilityWarnings", [])
-                ):
+                if not place.get("explicitlyRequested") or not has_conflict(place):
                     continue
                 notice, _, alternative_state = offer_alternatives(
                     AlternativeRequest(None), updated_context, new_pages, recommendation_groups,

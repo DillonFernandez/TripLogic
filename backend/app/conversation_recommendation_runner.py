@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from typing import Any
 from fastapi import HTTPException
 
@@ -8,7 +9,11 @@ from app.conversation_models import TravelContext
 from app.conversation_recommendation_adapter import (
     build_recommendation_tasks,
 )
+from app.open_places import share_places
 from app.recommendation_engine import (
+    DEFAULT_RECOMMENDATION_RESULTS,
+    MAXIMUM_ROUTE_MATRIX_CANDIDATES,
+    TOP_RECOMMENDATION_RESULTS,
     generate_recommendations,
 )
 from app.traveller_preferences import usual_preferences
@@ -38,18 +43,25 @@ async def generate_conversation_recommendations(
                 fyp_demo=fyp_demo and traveller_preferences.get("learningEnabled", True) is True,
             )
 
+    # Groups of one kind can reach the same places, so each looks further and they share the results.
+    kinds = Counter(task.request.recommendation_type for task in tasks)
+    sharing = [] if include_internal_route_matrix else [
+        index for index, task in enumerate(tasks) if kinds[task.request.recommendation_type] > 1]
+
     results = await asyncio.gather(
         *[
             generate_recommendations(
                 task.request,
-                requested_count=task.requested_count,
+                requested_count=MAXIMUM_ROUTE_MATRIX_CANDIDATES if index in sharing else task.requested_count,
                 include_internal_route_matrix=(include_internal_route_matrix),
                 explicit_place_name=task.traveller_query,
             )
-            for task in tasks
+            for index, task in enumerate(tasks)
         ],
         return_exceptions=True,
     )
+
+    await asyncio.to_thread(_share_between_groups, tasks, results, sharing)
 
     grouped_results: list[dict[str, Any]] = []
 
@@ -83,6 +95,27 @@ async def generate_conversation_recommendations(
         )
 
     return grouped_results
+
+
+def _share_between_groups(tasks, results, sharing: list[int]) -> None:
+    """Show each place in one group only."""
+    by_kind: dict[str, list[int]] = {}
+    for index in sharing:
+        if isinstance(results[index], dict):
+            by_kind.setdefault(tasks[index].request.recommendation_type, []).append(index)
+    for kind, indexes in by_kind.items():
+        rankings = [[*results[i].get("topRecommendations", []), *results[i].get("moreRecommendations", [])]
+                    for i in indexes]
+        for index, before, places in zip(indexes, rankings, share_places(rankings, kind)):
+            places = [{**place, "rank": rank} for rank, place in enumerate(places, 1)][
+                :tasks[index].requested_count or DEFAULT_RECOMMENDATION_RESULTS]
+            results[index] = {
+                **results[index], "count": len(places),
+                "topRecommendations": places[:TOP_RECOMMENDATION_RESULTS],
+                "moreRecommendations": places[TOP_RECOMMENDATION_RESULTS:],
+                **({"message": "The places found here are already shown in another group."}
+                   if before and not places else {}),
+            }
 
 
 def _limit_recommendation_result(

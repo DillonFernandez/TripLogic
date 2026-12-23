@@ -592,6 +592,10 @@ Memory rules:
     vegetarian diet to dietaryRequirements of a new restaurant group, or a
     remembered mobility need to accessibilityNeeds. Never apply one that the
     latest message or this trip contradicts.
+    Remembered likes and savedPreferences only fill in a request that leaves the
+    kind of place open, such as "places to visit in Galle". When the traveller
+    names a kind, use only what they named: "beaches in Weligama" from someone
+    who likes temples has the preference beaches and nothing else.
     Use memoryUpdates remember for lasting facts useful in future trips: diet
     and allergies, mobility, usual companions, travel style, strong likes and
     dislikes, preferred transport. Set explicit true when asked to remember.

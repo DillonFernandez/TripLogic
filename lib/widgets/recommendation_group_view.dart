@@ -221,7 +221,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
           status: _weatherStatus(weather?.status),
           text: 'Visit forecast: $forecast',
         ),
-      if (weather?.message != null)
+      if (recommendation.forecast == null && weather?.message != null)
         _InformationRow(
           icon: _weatherIcon(weather!.status),
           status: _weatherStatus(weather.status),

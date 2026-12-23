@@ -1,10 +1,19 @@
-"""Material suitability findings with the evidence needed to interpret them."""
+"""Requests that a place does not meet or that could not be confirmed, with the evidence."""
+
+
+def has_conflict(place):
+    """Whether something rules the place out, including bad weather, which is not a card warning."""
+    return ((place.get("weatherSuitability") or {}).get("status") == "unsuitable"
+            or any(item["status"] == "conflict" for item in place.get("suitabilityWarnings", [])))
 
 
 def suitability_warnings(place, request=None, unverified_preferences=()):
     if request is None and "suitabilityWarnings" in place:
         return place["suitabilityWarnings"]
     warnings = []
+    # Travel time is a warning only when the traveller gave the time they have.
+    timing = getattr(request, "conversation_timing", None)
+    time_limited = bool(timing and timing[0] is not None)
 
     def add(status, text, source):
         warnings.append({"status": status, "message": text, "evidence": source})
@@ -12,14 +21,8 @@ def suitability_warnings(place, request=None, unverified_preferences=()):
     route = place.get("route") or {}
     if route.get("timeFeasible") is False:
         add("conflict", "Travel, visit and extra time for delays exceed the available time.", "Directed route estimate and trip timing")
-    elif route.get("available") is not True and (route or request is not None and request.visit_date is not None):
+    elif route.get("available") is not True and time_limited:
         add("unknown", "Travel feasibility could not be verified.", "Complete route estimate unavailable")
-
-    weather = place.get("weatherSuitability") or {}
-    weather_status = {"unsuitable": "conflict", "caution": "caution", "unknown": "unknown"}
-    if weather.get("status") in weather_status and weather.get("message") and not weather.get("needsDate"):
-        add(weather_status[weather["status"]], weather["message"],
-            "Forecast for the requested visit period" if weather["status"] != "unknown" else "Forecast evidence unavailable")
 
     access = place.get("venueAccessibility") or {}
     access_status = {"unsuitable": "conflict", "limited": "caution", "unknown": "unknown"}
