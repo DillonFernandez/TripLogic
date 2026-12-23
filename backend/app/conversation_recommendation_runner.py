@@ -19,6 +19,7 @@ async def generate_conversation_recommendations(
     *,
     include_internal_route_matrix: bool = False,
     traveller_preferences: dict | None = None,
+    fyp_demo: bool = False,
 ) -> list[dict[str, Any]]:
     """
     Generate recommendations for every confirmed request group.
@@ -34,6 +35,7 @@ async def generate_conversation_recommendations(
         for task in tasks:
             task.request.attach_usual_preferences(
                 usual_preferences(traveller_preferences, context, groups[task.request_group_id]),
+                fyp_demo=fyp_demo and traveller_preferences.get("learningEnabled", True) is True,
             )
 
     results = await asyncio.gather(

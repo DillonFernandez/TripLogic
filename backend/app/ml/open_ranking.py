@@ -25,7 +25,13 @@ def _isolated():
 
 def rank_open_peers(cards, request, tier):
     """Keep unsupported slots, constraints, preference precedence and scores fixed."""
-    if request.recommendation_type != "attraction" or not request.usual_preferences or not _isolated():
+    if request.recommendation_type != "attraction" or not request.usual_preferences:
+        return
+    if getattr(request, "fyp_demo", False):
+        from app.ml.fyp import apply_forecast
+        apply_forecast(cards, request, tier)
+        return
+    if not _isolated():
         return
     model = load_ranker(enabled=True)
     if model is None:

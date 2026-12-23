@@ -1285,6 +1285,10 @@ async def _process_conversation_turn(
                 if updated_context.request_groups:
                     preference_options = ({"traveller_preferences": profile}
                                           if profile and updated_context.use_usual_preferences else {})
+                    if preference_options and profile.get("learningEnabled", True) is True:
+                        from app.ml.fyp import authorized
+                        if authorized(current_user):
+                            preference_options["fyp_demo"] = True
                     recommendation_groups = await generate_conversation_recommendations(
                         updated_context, include_internal_route_matrix=False,
                         **preference_options,

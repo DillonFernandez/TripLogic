@@ -1,5 +1,7 @@
 from datetime import date
 import math
+import os
+import re
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -108,7 +110,9 @@ class RouteMatrixRequest(BaseModel):
 
 @app.get("/health", tags=["System"])
 async def health_check() -> dict[str, str]:
+    revision = os.getenv("RENDER_GIT_COMMIT", "")
     return {
+        **({"revision": revision} if re.fullmatch(r"[a-f0-9]{40}", revision) else {}),
         "status": "ok",
         "app": settings.app_name,
         "environment": settings.environment,

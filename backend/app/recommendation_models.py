@@ -294,6 +294,7 @@ class RecommendationRequest(BaseModel):
     _accessibility_needs: tuple[str, ...] = PrivateAttr(default=())
     _custom_constraints: tuple[TripConstraint, ...] = PrivateAttr(default=())
     _usual_preferences: dict[str, str] = PrivateAttr(default_factory=dict)
+    _fyp_demo: bool = PrivateAttr(default=False)
     _party_context: tuple[str | None, tuple[int, ...]] | None = PrivateAttr(default=None)
     _provider_filters: tuple[PlaceFilter, ...] = PrivateAttr(
         default=(),
@@ -643,8 +644,13 @@ class RecommendationRequest(BaseModel):
     def attach_custom_constraints(self, items: tuple[TripConstraint, ...]) -> None:
         self._custom_constraints = items
 
-    def attach_usual_preferences(self, values: dict[str, str]) -> None:
+    def attach_usual_preferences(self, values: dict[str, str], *, fyp_demo: bool = False) -> None:
         self._usual_preferences = values
+        self._fyp_demo = fyp_demo
+
+    @property
+    def fyp_demo(self) -> bool:
+        return self._fyp_demo
 
     @property
     def usual_preferences(self) -> dict[str, str]:

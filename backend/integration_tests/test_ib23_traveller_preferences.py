@@ -45,6 +45,85 @@ class TravellerPreferenceIntegrationTests(TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         return result.json()
 
+    def test_fyp_authenticated_forecast(self):
+        import time
+        from firebase_admin import auth
+        from app.ml import fyp
+        from app.auth import get_current_user
+        from fastapi.security import HTTPAuthorizationCredentials
+        from app.traveller_preferences import collect_events
+        from app.traveller_preference_store import read_preferences
+        from app.conversation_models import TravelContext
+        from app.conversation_recommendation_runner import generate_conversation_recommendations
+
+        uid = "fyp-" + uuid4().hex
+        email, password = uuid4().hex + "@example.test", uuid4().hex
+        auth.create_user(uid=uid, email=email, password=password)
+        auth.set_custom_user_claims(uid, {"tripLogicFyp": fyp.VERSION, "tripLogicFypUntil": int(time.time()) + 1800})
+        token = httpx.post(
+            f"http://{self.auth}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key",
+            json={"email": email, "password": password, "returnSecureToken": True},
+        ).raise_for_status().json()["idToken"]
+        self.owner = {"Authorization": "Bearer " + token}
+        claims = asyncio.run(get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)))
+        self.assertTrue(fyp.authorized(claims))
+        self.assertEqual(claims["uid"], uid)
+        context = TravelContext(
+            stage="confirmed", isConfirmed=True, useUsualPreferences=True,
+            requestGroups=[{"id": "places", "kind": "attraction", "query": "attractions", "requestedCount": 15,
+                            "searchLocation": {"displayName": "Colombo", "source": "searched",
+                                               "latitude": 6.9106, "longitude": 79.8612,
+                                               "countryCode": "LK", "verified": True}}],
+        )
+
+        def results(consent=True, demo=True):
+            with patch.object(fyp, "predict", wraps=fyp.predict) as inference:
+                groups = asyncio.run(generate_conversation_recommendations(
+                    context.model_copy(update={"use_usual_preferences": consent}),
+                    traveller_preferences=read_preferences(firestore_db, uid),
+                    fyp_demo=demo and fyp.authorized(claims),
+                ))
+                result = groups[0]["result"]
+                self.assertTrue(result["topRecommendations"])
+                return inference.call_args, [c["id"] for c in result["topRecommendations"] + result["moreRecommendations"]]
+
+        @firestore.transactional
+        def record(transaction, card):
+            events = collect_events("session", [("attraction", card["id"], "like", card)])
+            update = stage_learning(transaction, firestore_db, uid, {}, events)
+            if update:
+                transaction.set(*update)
+            return bool(update)
+
+        path = "/traveller-preferences"
+        cards = self.api.get("/places/search?query=museum&category_ids=museum&latitude=6.9271&longitude=79.8612",
+                             headers=self.owner).json()["places"]
+        self.assertTrue(record(firestore_db.transaction(), cards[0]))
+        self.assertFalse(record(firestore_db.transaction(), cards[0]))
+        self.assertIsNone(results()[0])
+        self.assertTrue(record(firestore_db.transaction(), cards[1]))
+        self.assertIsNone(results(False)[0])
+        with TestClient(app) as client:
+            profile = client.get(path, headers=self.owner).json()
+            self.assertEqual(profile["learned"], {"museums": "like"})
+            self.assertFalse(client.get(path, headers=self.other).json()["learned"])
+        baseline_call, baseline = results(demo=False)
+        self.assertIsNone(baseline_call)
+        call, forecast = results()
+        self.assertEqual(call.args, ("museums",))
+        self.assertEqual(len(baseline), len(forecast))
+        self.assertNotEqual(baseline, forecast)
+        self.assertEqual(results()[1], forecast)
+        self.assertEqual(results(demo=False)[1], baseline)
+        edited = self.change(profile, action="setManual", facet="museums", value="avoid")
+        self.assertIsNone(results()[0])
+        changed = self.change(edited, action="setManual", facet="beaches", value="like")
+        self.assertEqual(results()[0].args, ("beaches",))
+        disabled = self.change(changed, action="setLearning", enabled=False)
+        self.assertIsNone(results()[0])
+        self.change(disabled, action="reset", confirmed=True)
+        self.assertIsNone(results()[0])
+
     def test_owner_controls_old_account_and_other_users_see_only_their_own_data(self):
         path = "/traveller-preferences"
         self.assertEqual(self.api.get(path).status_code, 401)
