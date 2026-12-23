@@ -87,9 +87,7 @@ class ApiService {
 
   static const Set<String> _supportedPlaceSortOptions = {
     'RELEVANCE',
-    'RATING',
     'DISTANCE',
-    'POPULARITY',
   };
 
   static const int _maximumRouteLocations = 20;

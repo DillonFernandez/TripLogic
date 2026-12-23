@@ -45,7 +45,7 @@ from app.conversation_recommendation_adapter import (  # noqa: E402
     ConversationRecommendationAdapterError,
 )
 from app.conversation_router import _is_simple_confirmation  # noqa: E402
-from app.foursquare_categories import (  # noqa: E402
+from app.place_categories import (  # noqa: E402
     HOTEL_CATEGORY_ID,
     RESTAURANT_CATEGORY_ID,
 )
@@ -150,7 +150,7 @@ def _awaiting_context(context: TravelContext) -> TravelContext:
     return TravelContext.model_validate(data)
 
 
-class GeneratedFoursquareChatInvariantTests(
+class GeneratedOpenPlacesChatInvariantTests(
     unittest.IsolatedAsyncioTestCase
 ):
     async def test_ten_thousand_generated_valid_chat_states(self) -> None:
@@ -492,7 +492,7 @@ class GeneratedFoursquareChatInvariantTests(
                     )
                     self.assertNotIn("roomCount", request_payload)
                     self.assertNotIn("providerFilterKey", request_payload)
-                    self.assertNotIn("fsqCategoryIds", request_payload)
+                    self.assertNotIn("providerCategoryIds", request_payload)
                     self.assertIsNone(request.visit_duration_minutes)
 
                     if confirmed.starting_location is None:

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -5,6 +7,13 @@ plugins {
     // END: FlutterFire Configuration
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val localVerification = providers.gradleProperty("tripLogicLocalVerification").orNull == "true"
+val uploadProperties = rootProject.file("key.properties")
+val signing = Properties()
+if (!localVerification && uploadProperties.isFile) {
+    uploadProperties.inputStream().use { signing.load(it) }
 }
 
 android {
@@ -28,11 +37,33 @@ android {
         versionName = flutter.versionName
     }
 
+    if (!localVerification && uploadProperties.isFile) {
+        signingConfigs.create("upload") {
+            fun required(name: String) = signing.getProperty(name)?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("Missing signing property: $name")
+            storeFile = rootProject.file(required("storeFile"))
+            storePassword = required("storePassword")
+            keyAlias = required("keyAlias")
+            keyPassword = required("keyPassword")
+            require(!keyAlias.equals("androiddebugkey", ignoreCase = true))
+            require(storeFile!!.isFile && !storeFile!!.name.equals("debug.keystore", ignoreCase = true))
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (localVerification) signingConfigs.getByName("debug")
+                else signingConfigs.findByName("upload")
+            if (localVerification) versionNameSuffix = "-local-verification"
+        }
+    }
+}
+
+// Never silently substitute a debug key for a missing upload key.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        check(localVerification || uploadProperties.isFile) {
+            "Release signing requires android/key.properties. For local QA only, set -PtripLogicLocalVerification=true."
         }
     }
 }

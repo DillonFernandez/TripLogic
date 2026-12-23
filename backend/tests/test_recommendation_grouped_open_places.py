@@ -1,4 +1,4 @@
-"""Grouped Foursquare provider-filter contracts for recommendations."""
+"""Grouped Open Places provider-filter contracts for recommendations."""
 
 from __future__ import annotations
 
@@ -19,13 +19,13 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app import foursquare, recommendation_engine  # noqa: E402
-from app.foursquare_categories import (  # noqa: E402
+from app import recommendation_engine  # noqa: E402
+from app.place_categories import (  # noqa: E402
     GENERIC_ATTRACTION_GROUPS,
     HOTEL_CATEGORY_ID,
 )
 from app.recommendation_models import (  # noqa: E402
-    FoursquareProviderFilter,
+    PlaceFilter,
     RecommendationCategory,
     RecommendationLocation,
     RecommendationRequest,
@@ -36,11 +36,11 @@ REAL_ASYNC_CLIENT = httpx.AsyncClient
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 
 
-class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
+class GroupedPlaceFilterTests(unittest.IsolatedAsyncioTestCase):
     def _build_attraction_request(
         self,
         *,
-        provider_filters: tuple[FoursquareProviderFilter, ...] = (),
+        provider_filters: tuple[PlaceFilter, ...] = (),
         categories: list[RecommendationCategory] | None = None,
     ) -> RecommendationRequest:
         tomorrow = datetime.now(SRI_LANKA_TIMEZONE).date() + timedelta(days=1)
@@ -72,40 +72,23 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
         request: RecommendationRequest,
         *,
         results: list[dict[str, Any]] | None = None,
-    ) -> tuple[list[dict[str, Any]], list[httpx.Request]]:
-        requests: list[httpx.Request] = []
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        requests = []
 
-        def handler(http_request: httpx.Request) -> httpx.Response:
-            requests.append(http_request)
-            return httpx.Response(
-                200,
-                json={"results": results or []},
-                request=http_request,
-            )
+        async def capture(**params):
+            requests.append(params)
+            return results or []
 
-        def make_client(**kwargs: Any) -> httpx.AsyncClient:
-            return REAL_ASYNC_CLIENT(
-                transport=httpx.MockTransport(handler),
-                **kwargs,
-            )
-
-        secret = Mock()
-        secret.get_secret_value.return_value = "contract-test-key"
-        settings = SimpleNamespace(foursquare_api_key=secret)
-
-        with (
-            patch.object(foursquare.httpx, "AsyncClient", side_effect=make_client),
-            patch.object(foursquare, "get_settings", return_value=settings),
-        ):
+        with patch.object(recommendation_engine, "search_places", side_effect=capture):
             candidates = await recommendation_engine._collect_candidates(request)
 
         return candidates, requests
 
-    async def test_eight_id_group_produces_exactly_one_http_request(self) -> None:
+    async def test_eight_id_group_produces_exactly_one_search_call(self) -> None:
         category_ids = GENERIC_ATTRACTION_GROUPS["heritage_and_culture"]
         request = self._build_attraction_request(
             provider_filters=(
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="attractions",
                     categoryIds=category_ids,
                 ),
@@ -117,7 +100,7 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(category_ids), 8)
         self.assertEqual(len(requests), 1)
         self.assertEqual(
-            requests[0].url.params["fsq_category_ids"],
+            ",".join(requests[0]["category_ids"]),
             ",".join(category_ids),
         )
 
@@ -126,11 +109,11 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
         second_group = GENERIC_ATTRACTION_GROUPS["landscapes_and_water"]
         request = self._build_attraction_request(
             provider_filters=(
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="attractions",
                     categoryIds=first_group,
                 ),
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="nature attractions",
                     categoryIds=second_group,
                 ),
@@ -142,14 +125,14 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(first_group) + len(second_group), 16)
         self.assertEqual(len(requests), 2)
         self.assertEqual(
-            [request.url.params["fsq_category_ids"] for request in requests],
+            [",".join(request["category_ids"]) for request in requests],
             [",".join(first_group), ",".join(second_group)],
         )
 
     async def test_grouped_filter_preserves_supplied_query_text(self) -> None:
         request = self._build_attraction_request(
             provider_filters=(
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="temples",
                     categoryIds=GENERIC_ATTRACTION_GROUPS[
                         "heritage_and_culture"
@@ -160,7 +143,7 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
 
         _, requests = await self._collect_provider_requests(request)
 
-        self.assertEqual(requests[0].url.params["query"], "temples")
+        self.assertEqual(requests[0]["query"], "temples")
 
     async def test_legacy_single_category_id_caller_remains_supported(self) -> None:
         request = self._build_attraction_request(
@@ -176,21 +159,21 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(requests), 1)
         self.assertEqual(
-            requests[0].url.params["fsq_category_ids"],
+            ",".join(requests[0]["category_ids"]),
             HOTEL_CATEGORY_ID,
         )
-        self.assertEqual(requests[0].url.params["query"], "hotel")
+        self.assertEqual(requests[0]["query"], "hotel")
 
     async def test_grouped_search_still_deduplicates_provider_places(self) -> None:
         request = self._build_attraction_request(
             provider_filters=(
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="attractions",
                     categoryIds=GENERIC_ATTRACTION_GROUPS[
                         "heritage_and_culture"
                     ],
                 ),
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="nature attractions",
                     categoryIds=GENERIC_ATTRACTION_GROUPS[
                         "landscapes_and_water"
@@ -199,7 +182,7 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         place = {
-            "fsq_place_id": "same-place",
+            "id": "same-place",
             "name": "Same Place",
             "latitude": 7.2906,
             "longitude": 80.6337,
@@ -228,7 +211,7 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
     def test_provider_filter_accepts_eight_ids_and_deduplicates(self) -> None:
         category_ids = GENERIC_ATTRACTION_GROUPS["heritage_and_culture"]
 
-        provider_filter = FoursquareProviderFilter(
+        provider_filter = PlaceFilter(
             query="attractions",
             categoryIds=(
                 *category_ids,
@@ -239,7 +222,7 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider_filter.category_ids, category_ids)
 
     def test_provider_filter_allows_category_only_constraint(self) -> None:
-        provider_filter = FoursquareProviderFilter(
+        provider_filter = PlaceFilter(
             categoryIds=GENERIC_ATTRACTION_GROUPS["heritage_and_culture"],
         )
 
@@ -250,10 +233,10 @@ class GroupedFoursquareProviderFilterTests(unittest.IsolatedAsyncioTestCase):
         for query in (None, "", "   "):
             with self.subTest(query=query):
                 with self.assertRaises(ValidationError):
-                    FoursquareProviderFilter(query=query)
+                    PlaceFilter(query=query)
 
     def test_provider_filters_are_not_public_request_fields(self) -> None:
-        provider_filter = FoursquareProviderFilter(
+        provider_filter = PlaceFilter(
             query="attractions",
             categoryIds=GENERIC_ATTRACTION_GROUPS[
                 "heritage_and_culture"

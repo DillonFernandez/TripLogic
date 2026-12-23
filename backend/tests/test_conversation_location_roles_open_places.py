@@ -1,4 +1,4 @@
-"""Location-role contracts for conversation-driven Foursquare discovery."""
+"""Location-role contracts for conversation-driven Open Places discovery."""
 
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ os.environ.setdefault("OPENROUTESERVICE_API_KEY", "location-contract-test-key")
 from app import (  # noqa: E402
     conversation_location_verifier,
     conversation_router,
-    foursquare,
     open_meteo,
     recommendation_engine,
 )
@@ -68,7 +67,7 @@ from app.conversation_question_builder import (  # noqa: E402
 from app.conversation_recommendation_adapter import (  # noqa: E402
     build_recommendation_tasks,
 )
-from app.foursquare_categories import (  # noqa: E402
+from app.place_categories import (  # noqa: E402
     GENERIC_ATTRACTION_GROUPS,
     HOTEL_CATEGORY_ID,
     RESTAURANT_CATEGORY_ID,
@@ -79,7 +78,7 @@ SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 REAL_ASYNC_CLIENT = httpx.AsyncClient
 
 
-class ConversationLocationRolesFoursquareTests(
+class ConversationLocationRolesOpenPlacesTests(
     unittest.IsolatedAsyncioTestCase
 ):
     def _location(
@@ -391,7 +390,7 @@ class ConversationLocationRolesFoursquareTests(
     async def test_open_meteo_geocoding_keeps_lk_filter_and_admin_metadata(
         self,
     ) -> None:
-        requests: list[httpx.Request] = []
+        requests: list[dict[str, Any]] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
             requests.append(request)
@@ -692,46 +691,29 @@ class ConversationLocationRolesFoursquareTests(
         self.assertIsNone(task.request.route_origin)
         self.assertIsNone(context.starting_location)
 
-    async def test_foursquare_http_ll_uses_verified_search_locality(self) -> None:
+    async def test_open_places_coordinates_uses_verified_search_locality(self) -> None:
         context = self._context(
             kind=TravelRequestKind.ATTRACTION,
             search_location=self._location("Galle", 6.0461, 80.2103),
             origin=self._location("Colombo", 6.93548, 79.84868),
         )
         task = build_recommendation_tasks(context)[0]
-        requests: list[httpx.Request] = []
+        requests = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return httpx.Response(
-                200,
-                content=json.dumps({"results": []}).encode("utf-8"),
-                request=request,
-            )
+        async def capture(**params):
+            requests.append(params)
+            return []
 
-        def make_client(**kwargs: Any) -> httpx.AsyncClient:
-            return REAL_ASYNC_CLIENT(
-                transport=httpx.MockTransport(handler),
-                **kwargs,
-            )
-
-        secret = Mock()
-        secret.get_secret_value.return_value = "location-contract-key"
-        settings = SimpleNamespace(foursquare_api_key=secret)
-
-        with (
-            patch.object(foursquare.httpx, "AsyncClient", side_effect=make_client),
-            patch.object(foursquare, "get_settings", return_value=settings),
-        ):
+        with patch.object(recommendation_engine, "search_places", side_effect=capture):
             await recommendation_engine._collect_candidates(task.request)
 
         self.assertEqual(len(requests), 4)
         self.assertEqual(
-            {request.url.params["ll"] for request in requests},
-            {"6.0461,80.2103"},
+            {(request["latitude"], request["longitude"]) for request in requests},
+            {(6.0461,80.2103)},
         )
         self.assertEqual(
-            [request.url.params["fsq_category_ids"] for request in requests],
+            [",".join(request["category_ids"]) for request in requests],
             [",".join(group) for group in GENERIC_ATTRACTION_GROUPS.values()],
         )
 
@@ -775,7 +757,7 @@ class ConversationLocationRolesFoursquareTests(
                     )
                 )
 
-    async def test_ors_uses_origin_while_foursquare_location_remains_search(self) -> None:
+    async def test_ors_uses_origin_while_open_places_location_remains_search(self) -> None:
         context = self._context(
             search_location=self._location("Galle", 6.0461, 80.2103),
             origin=self._location("Colombo", 6.93548, 79.84868),

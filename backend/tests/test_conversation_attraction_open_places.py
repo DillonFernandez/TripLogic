@@ -1,4 +1,4 @@
-"""Conversation-path contracts for active Foursquare attraction taxonomy."""
+"""Conversation-path contracts for active Open Places attraction taxonomy."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app import foursquare, recommendation_engine  # noqa: E402
+from app import recommendation_engine  # noqa: E402
 from app.conversation_models import (  # noqa: E402
     TravelContext,
     TravelContextStage,
@@ -32,7 +32,7 @@ from app.conversation_recommendation_adapter import (  # noqa: E402
     ConversationRecommendationTask,
     build_recommendation_tasks,
 )
-from app.foursquare_categories import (  # noqa: E402
+from app.place_categories import (  # noqa: E402
     CATEGORIES_BY_ID,
     GENERIC_ATTRACTION_GROUPS,
     INTENT_CATEGORY_PRESETS,
@@ -43,7 +43,7 @@ REAL_ASYNC_CLIENT = httpx.AsyncClient
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 
 
-class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
+class ConversationAttractionOpenPlacesTests(unittest.IsolatedAsyncioTestCase):
     def _build_task(
         self,
         *,
@@ -87,31 +87,14 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
         task: ConversationRecommendationTask,
         *,
         results: list[dict[str, Any]] | None = None,
-    ) -> tuple[list[dict[str, Any]], list[httpx.Request]]:
-        requests: list[httpx.Request] = []
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        requests = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return httpx.Response(
-                200,
-                json={"results": results or []},
-                request=request,
-            )
+        async def capture(**params):
+            requests.append(params)
+            return results or []
 
-        def make_client(**kwargs: Any) -> httpx.AsyncClient:
-            return REAL_ASYNC_CLIENT(
-                transport=httpx.MockTransport(handler),
-                **kwargs,
-            )
-
-        secret = Mock()
-        secret.get_secret_value.return_value = "contract-test-key"
-        settings = SimpleNamespace(foursquare_api_key=secret)
-
-        with (
-            patch.object(foursquare.httpx, "AsyncClient", side_effect=make_client),
-            patch.object(foursquare, "get_settings", return_value=settings),
-        ):
+        with patch.object(recommendation_engine, "search_places", side_effect=capture):
             candidates = await recommendation_engine._collect_candidates(task.request)
 
         return candidates, requests
@@ -135,18 +118,18 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(grouped_ids), 28)
         self.assertTrue(grouped_ids.issubset(CATEGORIES_BY_ID))
 
-    async def test_generic_discovery_produces_four_grouped_http_requests(self) -> None:
+    async def test_generic_discovery_produces_four_grouped_search_calls(self) -> None:
         task = self._build_task()
 
         _, requests = await self._collect_provider_requests(task)
 
         self.assertEqual(len(requests), 4)
         self.assertEqual(
-            [request.url.params["fsq_category_ids"] for request in requests],
+            [",".join(request["category_ids"]) for request in requests],
             [",".join(group) for group in GENERIC_ATTRACTION_GROUPS.values()],
         )
         self.assertEqual(
-            {"query" in request.url.params for request in requests},
+            {request.get("query") is not None for request in requests},
             {False},
         )
 
@@ -173,7 +156,7 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
                     {None},
                 )
 
-    def test_query_only_generic_signals_are_not_sent_to_foursquare(self) -> None:
+    def test_query_only_generic_signals_are_not_sent_to_open_places(self) -> None:
         for signal in ("surprise me", "anything", "choose for me"):
             with self.subTest(signal=signal):
                 task = self._build_task(query=signal)
@@ -187,7 +170,7 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
                     {None},
                 )
 
-    async def test_generic_signal_http_requests_omit_query(self) -> None:
+    async def test_generic_signal_search_calls_omit_query(self) -> None:
         for signal in (
             "surprise me",
             "choose for me",
@@ -203,7 +186,7 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(len(requests), 4)
                 self.assertTrue(
-                    all("query" not in request.url.params for request in requests)
+                    all(request.get("query") is None for request in requests)
                 )
 
     def test_all_fifteen_specific_intents_use_verified_presets(self) -> None:
@@ -313,7 +296,7 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(requests), 2)
         self.assertEqual(
-            [request.url.params["fsq_category_ids"] for request in requests],
+            [",".join(request["category_ids"]) for request in requests],
             [",".join(group) for group in expected_groups],
         )
         self.assertNotEqual(
@@ -343,7 +326,7 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
                     {expected_query},
                 )
 
-    async def test_specific_intent_http_requests_keep_useful_query(self) -> None:
+    async def test_specific_intent_search_calls_keep_useful_query(self) -> None:
         cases = (
             ("Buddhist temples", "buddhist temples"),
             ("waterfalls", "waterfalls"),
@@ -360,14 +343,14 @@ class ConversationAttractionFoursquareTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertTrue(requests)
                 self.assertEqual(
-                    {request.url.params["query"] for request in requests},
+                    {request["query"] for request in requests},
                     {expected_query},
                 )
 
     async def test_candidate_matches_preserve_generic_group_provenance(self) -> None:
         task = self._build_task()
         place = {
-            "fsq_place_id": "same-place",
+            "id": "same-place",
             "name": "Same Place",
             "latitude": 7.2906,
             "longitude": 80.6337,

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.conversation_preference_rules import activity_presets, food_cuisine_key, food_exclusion_key
-from app.foursquare_categories import INTENT_CATEGORY_PRESETS
+from app.place_categories import INTENT_CATEGORY_PRESETS
 from app.recommendation_models import RecommendationRequest
 
 _ACCESSIBILITY_TERMS = re.compile(

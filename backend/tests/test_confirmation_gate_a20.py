@@ -62,7 +62,7 @@ class ConfirmationGateA20Tests(unittest.IsolatedAsyncioTestCase):
         self.acceptance_history = False
         self.interpreter = SimpleNamespace(interpret=AsyncMock())
         # These controlled boundaries stand in for the existing provider chain.
-        # No provider algorithms, Foursquare behavior, or unrelated features are tested.
+        # No provider algorithms, Open Places behavior, or unrelated features are tested.
         self.places = AsyncMock(side_effect=lambda: self.events.append("places"))
         self.weather = AsyncMock(side_effect=lambda: self.events.append("weather"))
         self.routes = AsyncMock(side_effect=lambda: self.events.append("routes"))

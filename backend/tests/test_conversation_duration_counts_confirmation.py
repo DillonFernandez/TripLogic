@@ -581,7 +581,7 @@ class DurationCountConfirmationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Preferences: Boutique hotels", summary)
         self.assertNotIn("requestedCount", summary)
         self.assertNotIn("room", summary.casefold())
-        self.assertNotIn("4d4b7105d754a06374d81259", summary)
+        self.assertNotIn("restaurant", summary)
 
     def test_simple_confirmation_remains_concise(self) -> None:
         context = refresh_missing_fields(

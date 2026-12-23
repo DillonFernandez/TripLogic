@@ -1,4 +1,4 @@
-"""Find scheduled visit slots using the existing Foursquare hours contract."""
+"""Find scheduled visit slots using the existing Open Places hours contract."""
 
 from datetime import date, datetime, time, timedelta
 

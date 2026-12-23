@@ -21,7 +21,7 @@ from app.conversation_preference_rules import (
     food_exclusion_key,
     provider_preferences,
 )
-from app.foursquare_categories import (
+from app.place_categories import (
     GENERIC_ATTRACTION_GROUPS,
     HOTEL_CATEGORY_ID,
     INTENT_CATEGORY_PRESETS,
@@ -29,7 +29,7 @@ from app.foursquare_categories import (
     strip_generic_attraction_signals,
 )
 from app.recommendation_models import (
-    FoursquareProviderFilter,
+    PlaceFilter,
     RecommendationCategory,
     RecommendationLocation,
     RecommendationRequest,
@@ -63,7 +63,7 @@ NEGATIVE_PREFERENCE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-FOURSQUARE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND: dict[
+PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND: dict[
     TravelRequestKind,
     tuple[tuple[str, ...], ...],
 ] = {
@@ -72,7 +72,7 @@ FOURSQUARE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND: dict[
     TravelRequestKind.ATTRACTION: tuple(GENERIC_ATTRACTION_GROUPS.values()),
 }
 
-FOURSQUARE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND: dict[
+PLACE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND: dict[
     TravelRequestKind,
     tuple[str, ...],
 ] = {
@@ -82,7 +82,7 @@ FOURSQUARE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND: dict[
         for category_id in category_group
     )
     for kind, category_groups in (
-        FOURSQUARE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND.items()
+        PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND.items()
     )
 }
 
@@ -228,7 +228,7 @@ def _build_group_request(
     )
 
     provider_filters = tuple(
-        FoursquareProviderFilter(
+        PlaceFilter(
             query=search_query,
             categoryIds=category_ids,
             provenanceKey=provenance_key,
@@ -561,7 +561,7 @@ def _provider_category_groups(
     if group.kind is not TravelRequestKind.ATTRACTION:
         return tuple(
             (None, category_ids)
-            for category_ids in FOURSQUARE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND[
+            for category_ids in PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND[
                 group.kind
             ]
         )

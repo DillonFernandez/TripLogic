@@ -13,7 +13,7 @@ from app.conversation_models import (
     TravelLocationSource,
 )
 from app.open_meteo import search_sri_lankan_locations
-from app.foursquare import search_places
+from app.open_places import search_places
 from app.sri_lanka_boundary import is_supported_coordinate
 
 

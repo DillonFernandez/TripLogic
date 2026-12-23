@@ -104,7 +104,7 @@ class RecommendationLocation(BaseModel):
 
 
 class RecommendationOpeningInterval(BaseModel):
-    """One verified Foursquare regular-hours interval."""
+    """One verified Open Places regular-hours interval."""
 
     day: int = Field(
         ge=1,
@@ -156,14 +156,8 @@ class RecommendationOpeningHours(BaseModel):
 
 
 class RecommendationPlaceMetadata(BaseModel):
-    """Optional Foursquare metadata exposed with a recommendation place."""
+    """Optional Open Places metadata exposed with a recommendation place."""
 
-    rating: float | None = Field(
-        default=None,
-        ge=0.0,
-        le=10.0,
-        description="Optional Foursquare rating on its native 0-to-10 scale.",
-    )
     hours: RecommendationOpeningHours | None = None
 
     model_config = ConfigDict(
@@ -177,7 +171,7 @@ class RecommendationCategory(BaseModel):
         default=None,
         max_length=MAXIMUM_CATEGORY_ID_LENGTH,
         description=(
-            "Legacy optional Foursquare category identifier. "
+            "Legacy optional Open Places category identifier. "
             "Backend provider filters are preferred."
         ),
     )
@@ -214,22 +208,22 @@ class RecommendationCategory(BaseModel):
         return normalized_value
 
 
-class FoursquareProviderFilter(BaseModel):
-    """Backend-only query and verified Foursquare category group."""
+class PlaceFilter(BaseModel):
+    """Backend-only query and verified Open Places category group."""
 
     query: str | None = Field(
         default=None,
         min_length=2,
         max_length=100,
         description=(
-            "Optional human-readable text sent to Foursquare Place Search."
+            "Optional human-readable text sent to Open Places Place Search."
         ),
     )
 
     category_ids: tuple[str, ...] = Field(
         default_factory=tuple,
         alias="categoryIds",
-        description="Verified backend-owned Foursquare category identifiers.",
+        description="Verified backend-owned Open Places category identifiers.",
     )
 
     provenance_key: str | None = Field(
@@ -287,7 +281,7 @@ class FoursquareProviderFilter(BaseModel):
     @model_validator(mode="after")
     def validate_provider_constraint(
         self,
-    ) -> "FoursquareProviderFilter":
+    ) -> "PlaceFilter":
         if self.query is None and not self.category_ids:
             raise ValueError(
                 "A provider query or at least one category ID is required."
@@ -301,7 +295,7 @@ class RecommendationRequest(BaseModel):
     _custom_constraints: tuple[TripConstraint, ...] = PrivateAttr(default=())
     _usual_preferences: dict[str, str] = PrivateAttr(default_factory=dict)
     _party_context: tuple[str | None, tuple[int, ...]] | None = PrivateAttr(default=None)
-    _provider_filters: tuple[FoursquareProviderFilter, ...] = PrivateAttr(
+    _provider_filters: tuple[PlaceFilter, ...] = PrivateAttr(
         default=(),
     )
     _route_origin: RecommendationLocation | None = PrivateAttr(
@@ -567,15 +561,15 @@ class RecommendationRequest(BaseModel):
     @property
     def provider_filters(
         self,
-    ) -> tuple[FoursquareProviderFilter, ...]:
+    ) -> tuple[PlaceFilter, ...]:
         """Return backend-owned filters excluded from request serialization."""
 
         return self._provider_filters
 
     def attach_provider_filters(
         self,
-        provider_filters: list[FoursquareProviderFilter]
-        | tuple[FoursquareProviderFilter, ...],
+        provider_filters: list[PlaceFilter]
+        | tuple[PlaceFilter, ...],
     ) -> None:
         """Attach trusted backend filters after public request validation."""
 

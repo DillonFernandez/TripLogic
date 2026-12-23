@@ -8,7 +8,7 @@ from app.conversation_models import (
     TravelRequestGroup,
     TravelRequestKind,
 )
-from app.foursquare_categories import (
+from app.place_categories import (
     ATTRACTION_INTENT_ALIASES,
     normalize_attraction_intent_text,
     resolve_attraction_intent_presets,

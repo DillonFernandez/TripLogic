@@ -14,7 +14,7 @@ from app.conversation_models import TravelContext, TravelContextStage, TravelReq
 from app.conversation_preference_rules import request_preference_problem
 from app.conversation_recommendation_adapter import build_recommendation_tasks
 from app.conversation_store import ConversationState, _read_travel_context
-from app.foursquare_categories import HOTEL_CATEGORY_ID, INTENT_CATEGORY_PRESETS
+from app.place_categories import HOTEL_CATEGORY_ID, INTENT_CATEGORY_PRESETS
 from app.main import app
 from app.recommendation_engine import generate_recommendations
 

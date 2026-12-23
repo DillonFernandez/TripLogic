@@ -123,7 +123,7 @@ def ranked_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
         result = group["result"]
         unique = {}
         for place in [*result.get("topRecommendations", []), *result.get("moreRecommendations", [])]:
-            if identity := place.get("fsqId") or place.get("id"):
+            if identity := place.get("id"):
                 unique.setdefault(identity, place)
         places = list(unique.values())
         count = group.get("requestedCount")
@@ -153,7 +153,8 @@ def constraint_ranking_key(context: TravelContext) -> str | None:
 
 
 def matches_pool(state: dict, groups: Any) -> bool:
-    return isinstance(groups, list) and _digest(groups) == state.get("poolDigest")
+    return (isinstance(groups, list) and _digest(groups) == state.get("poolDigest")
+            and groups == strip_retired_card_data(groups))
 
 
 def next_page(
@@ -194,7 +195,7 @@ def next_page(
     cursor = state["cursors"][key]
     if rejection:
         window_start = state.get("pageStarts", {}).get(key, max(0, cursor - PAGE_SIZE))
-        displayed = [place.get("fsqId") or place.get("id") for place in places[window_start:cursor]]
+        displayed = [place.get("id") for place in places[window_start:cursor]]
         previous_rejections = state.get("rejectedResults", {})
         known = previous_rejections.get(key, [])
         rejected = list(dict.fromkeys([*known, *(identity for identity in displayed if identity)]))

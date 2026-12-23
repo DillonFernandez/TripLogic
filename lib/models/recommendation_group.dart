@@ -122,7 +122,6 @@ class PlaceRecommendation {
     this.latitude,
     this.longitude,
     this.distanceMeters,
-    this.rating,
     this.hours,
     this.telephone,
     this.website,
@@ -139,6 +138,13 @@ class PlaceRecommendation {
   }) : categories = List<RecommendationPlaceCategory>.unmodifiable(categories);
 
   factory PlaceRecommendation.fromJson(Map<String, dynamic> json) {
+    final identifier = _stringValue(json['id']) ?? '';
+    if (RegExp(r'^[0-9a-fA-F]{24}$').hasMatch(identifier)) {
+      return PlaceRecommendation(
+        id: identifier,
+        name: 'Archived place — search again to refresh',
+      );
+    }
     final rawCategories = json['categories'];
 
     final categories = <RecommendationPlaceCategory>[];
@@ -182,7 +188,6 @@ class PlaceRecommendation {
       latitude: _doubleValue(json['latitude']),
       longitude: _doubleValue(json['longitude']),
       distanceMeters: _integerValue(json['distanceMeters']),
-      rating: _ratingValue(json['rating']),
       hours: parsedHours?.hasVerifiedData == true ? parsedHours : null,
       telephone: _stringValue(json['telephone']),
       website: _stringValue(json['website']),
@@ -228,7 +233,6 @@ class PlaceRecommendation {
   final double? latitude;
   final double? longitude;
   final int? distanceMeters;
-  final double? rating;
   final RecommendationOpeningHours? hours;
 
   final String? telephone;
@@ -642,16 +646,6 @@ double? _doubleValue(dynamic value) {
   }
 
   return null;
-}
-
-double? _ratingValue(dynamic value) {
-  final rating = _doubleValue(value);
-
-  if (rating == null || rating < 0 || rating > 10) {
-    return null;
-  }
-
-  return rating;
 }
 
 bool _isHoursTime(String value, {required bool allow24}) {

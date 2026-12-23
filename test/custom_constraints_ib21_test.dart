@@ -41,7 +41,7 @@ void main() {
             ],
             'explanation': List.filled(
               10,
-              'OpenRouteService, Foursquare and Open-Meteo supplied data.',
+              'OpenRouteService, Overture Maps and Open-Meteo supplied data.',
             ).join(' '),
           },
         ],
@@ -64,7 +64,7 @@ void main() {
     expect(description, contains('Falls outside a preferred constraint'));
     expect(description, contains('18 min, 1.12 km'));
     expect(
-      find.textContaining(RegExp(r'OpenRouteService|Foursquare|Open-Meteo')),
+      find.textContaining(RegExp(r'OpenRouteService|Overture Maps|Open-Meteo')),
       findsNothing,
     );
   });

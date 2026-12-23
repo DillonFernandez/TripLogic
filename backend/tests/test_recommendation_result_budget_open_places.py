@@ -1,4 +1,4 @@
-"""Foursquare discovery-pool and requested-output count contracts."""
+"""Open Places discovery-pool and requested-output count contracts."""
 
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ from app.conversation_models import (  # noqa: E402
 from app.conversation_recommendation_adapter import (  # noqa: E402
     ConversationRecommendationTask,
 )
-from app.foursquare import MAXIMUM_SEARCH_RESULTS  # noqa: E402
-from app.foursquare_categories import (  # noqa: E402
+from app.open_places import MAXIMUM_SEARCH_RESULTS  # noqa: E402
+from app.place_categories import (  # noqa: E402
     GENERIC_ATTRACTION_GROUPS,
     HOTEL_CATEGORY_ID,
     INTENT_CATEGORY_PRESETS,
@@ -39,7 +39,7 @@ from app.foursquare_categories import (  # noqa: E402
 )
 from app.openrouteservice import MAXIMUM_MATRIX_LOCATIONS  # noqa: E402
 from app.recommendation_models import (  # noqa: E402
-    FoursquareProviderFilter,
+    PlaceFilter,
     RecommendationCategory,
     RecommendationLocation,
     RecommendationRequest,
@@ -49,14 +49,14 @@ from app.recommendation_models import (  # noqa: E402
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 
 
-class RecommendationResultBudgetFoursquareTests(unittest.IsolatedAsyncioTestCase):
+class RecommendationResultBudgetOpenPlacesTests(unittest.IsolatedAsyncioTestCase):
     def _provider_filters(
         self,
         recommendation_type: str,
-    ) -> tuple[FoursquareProviderFilter, ...]:
+    ) -> tuple[PlaceFilter, ...]:
         if recommendation_type == "hotel":
             return (
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="hotel",
                     categoryIds=(HOTEL_CATEGORY_ID,),
                 ),
@@ -64,14 +64,14 @@ class RecommendationResultBudgetFoursquareTests(unittest.IsolatedAsyncioTestCase
 
         if recommendation_type == "restaurant":
             return (
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="restaurants",
                     categoryIds=(RESTAURANT_CATEGORY_ID,),
                 ),
             )
 
         return tuple(
-            FoursquareProviderFilter(
+            PlaceFilter(
                 categoryIds=category_ids,
                 provenanceKey=f"generic:{group_name}",
             )
@@ -82,7 +82,7 @@ class RecommendationResultBudgetFoursquareTests(unittest.IsolatedAsyncioTestCase
         self,
         recommendation_type: str = "attraction",
         *,
-        provider_filters: tuple[FoursquareProviderFilter, ...] | None = None,
+        provider_filters: tuple[PlaceFilter, ...] | None = None,
     ) -> RecommendationRequest:
         tomorrow = datetime.now(SRI_LANKA_TIMEZONE).date() + timedelta(days=1)
         common_fields: dict[str, Any] = {
@@ -100,9 +100,7 @@ class RecommendationResultBudgetFoursquareTests(unittest.IsolatedAsyncioTestCase
             ],
         }
 
-        if recommendation_type == "hotel":
-            common_fields["travellers"] = 2
-        else:
+        if recommendation_type != "hotel":
             common_fields.update(
                 {
                     "visitDate": tomorrow,
@@ -383,6 +381,7 @@ class RecommendationResultBudgetFoursquareTests(unittest.IsolatedAsyncioTestCase
             request,
             requested_count=10,
             include_internal_route_matrix=False,
+            explicit_place_name=task.traveller_query,
         )
         self.assertEqual(grouped_results[0]["result"]["count"], 10)
 
@@ -479,7 +478,7 @@ class RecommendationResultBudgetFoursquareTests(unittest.IsolatedAsyncioTestCase
             "hotel": self._provider_filters("hotel"),
             "restaurant": self._provider_filters("restaurant"),
             "attraction": (
-                FoursquareProviderFilter(
+                PlaceFilter(
                     query="museums",
                     categoryIds=INTENT_CATEGORY_PRESETS["museums"],
                     provenanceKey="intent:museums",

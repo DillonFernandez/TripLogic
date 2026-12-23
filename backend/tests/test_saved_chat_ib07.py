@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
 import httpx
+from google.cloud import firestore
 
 from test_conversation_decisions_ib03 import context
 from app import conversation_router as router, conversation_store as store
@@ -31,7 +32,12 @@ class Document:
 
 class MemoryTransaction:
     def update(self, ref, payload):
-        ref.records[ref.key].update(payload)
+        record = ref.records[ref.key]
+        for key, value in payload.items():
+            if value is firestore.DELETE_FIELD:
+                record.pop(key, None)
+            else:
+                record[key] = value
 
     def set(self, ref, payload):
         ref.records[ref.key] = dict(payload)

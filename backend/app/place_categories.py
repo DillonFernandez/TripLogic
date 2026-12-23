@@ -1,15 +1,4 @@
-"""Verified, immutable Foursquare provider taxonomy used by Trip Logic.
-
-Source: Foursquare Places Open Source / Pro / Premium category taxonomy
-https://docs.foursquare.com/data-products/docs/categories
-
-Places API version: 2025-06-17
-Taxonomy accessed: 2026-08-28
-
-Only deterministic backend code may select these provider identifiers.  The
-conversation recommendation adapter resolves already-structured traveller
-text through the immutable generic groups and intent aliases in this module.
-"""
+"""Immutable Trip Logic search intents with local semantic identifiers."""
 
 from __future__ import annotations
 
@@ -20,8 +9,8 @@ from types import MappingProxyType
 from typing import Mapping
 
 
-class FoursquareCategoryFamily(str, Enum):
-    """Trip Logic family for a verified Foursquare category."""
+class PlaceCategoryFamily(str, Enum):
+    """Trip Logic family for a verified Open Places category."""
 
     HOTEL = "hotel"
     RESTAURANT = "restaurant"
@@ -39,553 +28,553 @@ class FoursquareCategoryFamily(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class FoursquareCategory:
-    """One verified Foursquare category and its Trip Logic classification."""
+class PlaceCategory:
+    """One verified Open Places category and its Trip Logic classification."""
 
     provider_category_id: str
     official_name: str
-    family: FoursquareCategoryFamily
+    family: PlaceCategoryFamily
     generic_discovery: bool = False
     parent_name: str | None = None
 
 
-HOTEL_CATEGORY = FoursquareCategory(
-    provider_category_id="4bf58dd8d48988d1fa931735",
+HOTEL_CATEGORY = PlaceCategory(
+    provider_category_id="kindhotel",
     official_name="Hotel",
-    family=FoursquareCategoryFamily.HOTEL,
+    family=PlaceCategoryFamily.HOTEL,
     parent_name="Lodging",
 )
 
-RESTAURANT_CATEGORY = FoursquareCategory(
-    provider_category_id="4d4b7105d754a06374d81259",
+RESTAURANT_CATEGORY = PlaceCategory(
+    provider_category_id="kindrestaurant",
     official_name="Restaurant",
-    family=FoursquareCategoryFamily.RESTAURANT,
+    family=PlaceCategoryFamily.RESTAURANT,
     parent_name="Dining and Drinking",
 )
 
 
-ATTRACTION_CATEGORIES: tuple[FoursquareCategory, ...] = (
+ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
     # Museums
-    FoursquareCategory(
-        "4bf58dd8d48988d181941735",
+    PlaceCategory(
+        "museum",
         "Museum",
-        FoursquareCategoryFamily.MUSEUMS,
+        PlaceCategoryFamily.MUSEUMS,
         generic_discovery=True,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d18f941735",
+    PlaceCategory(
+        "artmuseum",
         "Art Museum",
-        FoursquareCategoryFamily.MUSEUMS,
+        PlaceCategoryFamily.MUSEUMS,
         parent_name="Museum",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d190941735",
+    PlaceCategory(
+        "historymuseum",
         "History Museum",
-        FoursquareCategoryFamily.MUSEUMS,
+        PlaceCategoryFamily.MUSEUMS,
         parent_name="Museum",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d191941735",
+    PlaceCategory(
+        "sciencemuseum",
         "Science Museum",
-        FoursquareCategoryFamily.MUSEUMS,
+        PlaceCategoryFamily.MUSEUMS,
         parent_name="Museum",
     ),
     # Art and culture
-    FoursquareCategory(
-        "4bf58dd8d48988d1e2931735",
+    PlaceCategory(
+        "artgallery",
         "Art Gallery",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         generic_discovery=True,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a32",
+    PlaceCategory(
+        "culturalcenter",
         "Cultural Center",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         generic_discovery=True,
         parent_name="Community and Government",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d1f2931735",
+    PlaceCategory(
+        "performingartsvenue",
         "Performing Arts Venue",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d5734db",
+    PlaceCategory(
+        "amphitheater",
         "Amphitheater",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Performing Arts Venue",
     ),
-    FoursquareCategory(
-        "5032792091d4c4b30a586d5c",
+    PlaceCategory(
+        "concerthall",
         "Concert Hall",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Performing Arts Venue",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d136941735",
+    PlaceCategory(
+        "operahouse",
         "Opera House",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Performing Arts Venue",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d137941735",
+    PlaceCategory(
+        "theater",
         "Theater",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Performing Arts Venue",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d573532",
+    PlaceCategory(
+        "exhibit",
         "Exhibit",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "507c8c4091d498d9fc8c67a9",
+    PlaceCategory(
+        "publicart",
         "Public Art",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         generic_discovery=True,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b79ed",
+    PlaceCategory(
+        "outdoorsculpture",
         "Outdoor Sculpture",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Public Art",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b79ee",
+    PlaceCategory(
+        "streetart",
         "Street Art",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Public Art",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d166941735",
+    PlaceCategory(
+        "sculpturegarden",
         "Sculpture Garden",
-        FoursquareCategoryFamily.ART_AND_CULTURE,
+        PlaceCategoryFamily.ART_AND_CULTURE,
         parent_name="Landmarks and Outdoors",
     ),
     # Heritage and landmarks
-    FoursquareCategory(
-        "4deefb944765f83613cdba6e",
+    PlaceCategory(
+        "historicandprotectedsite",
         "Historic and Protected Site",
-        FoursquareCategoryFamily.HERITAGE,
+        PlaceCategoryFamily.HERITAGE,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d12d941735",
+    PlaceCategory(
+        "monument",
         "Monument",
-        FoursquareCategoryFamily.HERITAGE,
+        PlaceCategoryFamily.HERITAGE,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "5642206c498e4bfca532186c",
+    PlaceCategory(
+        "memorialsite",
         "Memorial Site",
-        FoursquareCategoryFamily.HERITAGE,
+        PlaceCategoryFamily.HERITAGE,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a14",
+    PlaceCategory(
+        "palace",
         "Palace",
-        FoursquareCategoryFamily.HERITAGE,
+        PlaceCategoryFamily.HERITAGE,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "50aaa49e4b90af0d42d5de11",
+    PlaceCategory(
+        "castle",
         "Castle",
-        FoursquareCategoryFamily.HERITAGE,
+        PlaceCategoryFamily.HERITAGE,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d15d941735",
+    PlaceCategory(
+        "lighthouse",
         "Lighthouse",
-        FoursquareCategoryFamily.HERITAGE,
+        PlaceCategoryFamily.HERITAGE,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d1df941735",
+    PlaceCategory(
+        "bridge",
         "Bridge",
-        FoursquareCategoryFamily.HERITAGE,
+        PlaceCategoryFamily.HERITAGE,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d573547",
+    PlaceCategory(
+        "fountain",
         "Fountain",
-        FoursquareCategoryFamily.HERITAGE,
+        PlaceCategoryFamily.HERITAGE,
         parent_name="Landmarks and Outdoors",
     ),
     # Spiritual places
-    FoursquareCategory(
-        "4bf58dd8d48988d131941735",
+    PlaceCategory(
+        "spiritualcenter",
         "Spiritual Center",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         generic_discovery=True,
         parent_name="Community and Government",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a3e",
+    PlaceCategory(
+        "buddhisttemple",
         "Buddhist Temple",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a3f",
+    PlaceCategory(
+        "hindutemple",
         "Hindu Temple",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d132941735",
+    PlaceCategory(
+        "church",
         "Church",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d138941735",
+    PlaceCategory(
+        "mosque",
         "Mosque",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "4eb1d80a4b900d56c88a45ff",
+    PlaceCategory(
+        "shrine",
         "Shrine",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a40",
+    PlaceCategory(
+        "monastery",
         "Monastery",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d13a941735",
+    PlaceCategory(
+        "temple",
         "Temple",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d5734fc",
+    PlaceCategory(
+        "confuciantemple",
         "Confucian Temple",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "5bae9231bedf3950379f89c9",
+    PlaceCategory(
+        "sikhtemple",
         "Sikh Temple",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d139941735",
+    PlaceCategory(
+        "synagogue",
         "Synagogue",
-        FoursquareCategoryFamily.SPIRITUAL,
+        PlaceCategoryFamily.SPIRITUAL,
         parent_name="Spiritual Center",
     ),
     # Scenic places. Mountain is classified as a natural feature below.
-    FoursquareCategory(
-        "4bf58dd8d48988d165941735",
+    PlaceCategory(
+        "sceniclookout",
         "Scenic Lookout",
-        FoursquareCategoryFamily.SCENIC,
+        PlaceCategoryFamily.SCENIC,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "5bae9231bedf3950379f89cd",
+    PlaceCategory(
+        "hill",
         "Hill",
-        FoursquareCategoryFamily.SCENIC,
+        PlaceCategoryFamily.SCENIC,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d5734c3",
+    PlaceCategory(
+        "waterfront",
         "Waterfront",
-        FoursquareCategoryFamily.SCENIC,
+        PlaceCategoryFamily.SCENIC,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
     # Parks and gardens
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a22",
+    PlaceCategory(
+        "botanicalgarden",
         "Botanical Garden",
-        FoursquareCategoryFamily.PARKS_AND_GARDENS,
+        PlaceCategoryFamily.PARKS_AND_GARDENS,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d15a941735",
+    PlaceCategory(
+        "garden",
         "Garden",
-        FoursquareCategoryFamily.PARKS_AND_GARDENS,
+        PlaceCategoryFamily.PARKS_AND_GARDENS,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d163941735",
+    PlaceCategory(
+        "park",
         "Park",
-        FoursquareCategoryFamily.PARKS_AND_GARDENS,
+        PlaceCategoryFamily.PARKS_AND_GARDENS,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a21",
+    PlaceCategory(
+        "nationalpark",
         "National Park",
-        FoursquareCategoryFamily.PARKS_AND_GARDENS,
+        PlaceCategoryFamily.PARKS_AND_GARDENS,
         generic_discovery=True,
         parent_name="Park",
     ),
-    FoursquareCategory(
-        "63be6904847c3692a84b9be0",
+    PlaceCategory(
+        "naturalpark",
         "Natural Park",
-        FoursquareCategoryFamily.PARKS_AND_GARDENS,
+        PlaceCategoryFamily.PARKS_AND_GARDENS,
         generic_discovery=True,
         parent_name="Park",
     ),
-    FoursquareCategory(
-        "5bae9231bedf3950379f89d0",
+    PlaceCategory(
+        "stateorprovincialpark",
         "State or Provincial Park",
-        FoursquareCategoryFamily.PARKS_AND_GARDENS,
+        PlaceCategoryFamily.PARKS_AND_GARDENS,
         parent_name="Park",
     ),
-    FoursquareCategory(
-        "63be6904847c3692a84b9be1",
+    PlaceCategory(
+        "urbanpark",
         "Urban Park",
-        FoursquareCategoryFamily.PARKS_AND_GARDENS,
+        PlaceCategoryFamily.PARKS_AND_GARDENS,
         parent_name="Park",
     ),
     # Natural features
-    FoursquareCategory(
-        "4eb1d4d54b900d56c88a45fc",
+    PlaceCategory(
+        "mountain",
         "Mountain",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d573560",
+    PlaceCategory(
+        "waterfall",
         "Waterfall",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d1e2941735",
+    PlaceCategory(
+        "beach",
         "Beach",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d161941735",
+    PlaceCategory(
+        "lake",
         "Lake",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4eb1d4dd4b900d56c88a45fd",
+    PlaceCategory(
+        "river",
         "River",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d573511",
+    PlaceCategory(
+        "cave",
         "Cave",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a23",
+    PlaceCategory(
+        "forest",
         "Forest",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "50aaa4314b90af0d42d5de10",
+    PlaceCategory(
+        "island",
         "Island",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d160941735",
+    PlaceCategory(
+        "hotspring",
         "Hot Spring",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d573544",
+    PlaceCategory(
+        "bay",
         "Bay",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d573541",
+    PlaceCategory(
+        "reservoir",
         "Reservoir",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "5fac018b99ce226e27fe7573",
+    PlaceCategory(
+        "dam",
         "Dam",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d1e0941735",
+    PlaceCategory(
+        "harborormarina",
         "Harbor or Marina",
-        FoursquareCategoryFamily.NATURAL_FEATURES,
+        PlaceCategoryFamily.NATURAL_FEATURES,
         parent_name="Landmarks and Outdoors",
     ),
     # Wildlife. Nature Preserve is grouped here because it is the closest
     # verified provider category for wildlife reserves and sanctuaries.
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a13",
+    PlaceCategory(
+        "naturepreserve",
         "Nature Preserve",
-        FoursquareCategoryFamily.WILDLIFE,
+        PlaceCategoryFamily.WILDLIFE,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d17b941735",
+    PlaceCategory(
+        "zoo",
         "Zoo",
-        FoursquareCategoryFamily.WILDLIFE,
+        PlaceCategoryFamily.WILDLIFE,
         generic_discovery=True,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "4fceea171983d5d06c3e9823",
+    PlaceCategory(
+        "aquarium",
         "Aquarium",
-        FoursquareCategoryFamily.WILDLIFE,
+        PlaceCategoryFamily.WILDLIFE,
         generic_discovery=True,
         parent_name="Arts and Entertainment",
     ),
     # Trails and outdoor visitor activities
-    FoursquareCategory(
-        "4bf58dd8d48988d159941735",
+    PlaceCategory(
+        "hikingtrail",
         "Hiking Trail",
-        FoursquareCategoryFamily.TRAILS_AND_OUTDOORS,
+        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
         generic_discovery=True,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "56aa371be4b08b9a8d57355e",
+    PlaceCategory(
+        "biketrail",
         "Bike Trail",
-        FoursquareCategoryFamily.TRAILS_AND_OUTDOORS,
+        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b7a12",
+    PlaceCategory(
+        "divespot",
         "Dive Spot",
-        FoursquareCategoryFamily.TRAILS_AND_OUTDOORS,
+        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d1e3941735",
+    PlaceCategory(
+        "surfspot",
         "Surf Spot",
-        FoursquareCategoryFamily.TRAILS_AND_OUTDOORS,
+        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "50328a4b91d4c4b30a586d6b",
+    PlaceCategory(
+        "rockclimbingspot",
         "Rock Climbing Spot",
-        FoursquareCategoryFamily.TRAILS_AND_OUTDOORS,
+        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
         parent_name="Landmarks and Outdoors",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d1e4941735",
+    PlaceCategory(
+        "campground",
         "Campground",
-        FoursquareCategoryFamily.TRAILS_AND_OUTDOORS,
+        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
         parent_name="Landmarks and Outdoors",
     ),
     # Family attractions and activities
-    FoursquareCategory(
-        "4bf58dd8d48988d182941735",
+    PlaceCategory(
+        "amusementpark",
         "Amusement Park",
-        FoursquareCategoryFamily.FAMILY,
+        PlaceCategoryFamily.FAMILY,
         generic_discovery=True,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "5109983191d435c0d71c2bb1",
+    PlaceCategory(
+        "attraction",
         "Attraction",
-        FoursquareCategoryFamily.FAMILY,
+        PlaceCategoryFamily.FAMILY,
         parent_name="Amusement Park",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d193941735",
+    PlaceCategory(
+        "waterpark",
         "Water Park",
-        FoursquareCategoryFamily.FAMILY,
+        PlaceCategoryFamily.FAMILY,
         generic_discovery=True,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "4bf58dd8d48988d1e1931735",
+    PlaceCategory(
+        "arcade",
         "Arcade",
-        FoursquareCategoryFamily.FAMILY,
+        PlaceCategoryFamily.FAMILY,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "5f2c2834b6d05514c704451e",
+    PlaceCategory(
+        "escaperoom",
         "Escape Room",
-        FoursquareCategoryFamily.FAMILY,
+        PlaceCategoryFamily.FAMILY,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b79ea",
+    PlaceCategory(
+        "gokarttrack",
         "Go Kart Track",
-        FoursquareCategoryFamily.FAMILY,
+        PlaceCategoryFamily.FAMILY,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "52e81612bcbc57f1066b79eb",
+    PlaceCategory(
+        "minigolfcourse",
         "Mini Golf Course",
-        FoursquareCategoryFamily.FAMILY,
+        PlaceCategoryFamily.FAMILY,
         parent_name="Arts and Entertainment",
     ),
     # Educational visitor attractions
-    FoursquareCategory(
-        "4bf58dd8d48988d192941735",
+    PlaceCategory(
+        "planetarium",
         "Planetarium",
-        FoursquareCategoryFamily.EDUCATIONAL,
+        PlaceCategoryFamily.EDUCATIONAL,
         generic_discovery=True,
         parent_name="Arts and Entertainment",
     ),
-    FoursquareCategory(
-        "5744ccdfe4b0c0459246b4d9",
+    PlaceCategory(
+        "observatory",
         "Observatory",
-        FoursquareCategoryFamily.EDUCATIONAL,
+        PlaceCategoryFamily.EDUCATIONAL,
         generic_discovery=True,
         parent_name="Community and Government",
     ),
 )
 
 
-ALL_FOURSQUARE_CATEGORIES: tuple[FoursquareCategory, ...] = (
+ALL_PLACE_CATEGORIES: tuple[PlaceCategory, ...] = (
     HOTEL_CATEGORY,
     RESTAURANT_CATEGORY,
     *ATTRACTION_CATEGORIES,
 )
 
-CATEGORIES_BY_ID: Mapping[str, FoursquareCategory] = MappingProxyType(
+CATEGORIES_BY_ID: Mapping[str, PlaceCategory] = MappingProxyType(
     {
         category.provider_category_id: category
-        for category in ALL_FOURSQUARE_CATEGORIES
+        for category in ALL_PLACE_CATEGORIES
     }
 )
 
-CATEGORIES_BY_OFFICIAL_NAME: Mapping[str, FoursquareCategory] = MappingProxyType(
-    {category.official_name: category for category in ALL_FOURSQUARE_CATEGORIES}
+CATEGORIES_BY_OFFICIAL_NAME: Mapping[str, PlaceCategory] = MappingProxyType(
+    {category.official_name: category for category in ALL_PLACE_CATEGORIES}
 )
 
-if len(CATEGORIES_BY_ID) != len(ALL_FOURSQUARE_CATEGORIES):
-    raise RuntimeError("Foursquare provider category IDs must be unique.")
+if len(CATEGORIES_BY_ID) != len(ALL_PLACE_CATEGORIES):
+    raise RuntimeError("Open Places provider category IDs must be unique.")
 
-if len(CATEGORIES_BY_OFFICIAL_NAME) != len(ALL_FOURSQUARE_CATEGORIES):
-    raise RuntimeError("Foursquare official category names must be unique.")
+if len(CATEGORIES_BY_OFFICIAL_NAME) != len(ALL_PLACE_CATEGORIES):
+    raise RuntimeError("Open Places official category names must be unique.")
 
 
 def _category_ids(*official_names: str) -> tuple[str, ...]:

@@ -43,7 +43,7 @@ from app.conversation_recommendation_adapter import (  # noqa: E402
     build_recommendation_tasks,
 )
 from app.conversation_store import ConversationState  # noqa: E402
-from app.foursquare_categories import RESTAURANT_CATEGORY_ID  # noqa: E402
+from app.place_categories import RESTAURANT_CATEGORY_ID  # noqa: E402
 
 
 class ConversationConfirmationDispatchTests(

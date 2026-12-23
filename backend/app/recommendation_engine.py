@@ -7,14 +7,14 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 
-from app.foursquare import (
-    MAXIMUM_SEARCH_RESULTS as FOURSQUARE_MAXIMUM_SEARCH_RESULTS,
+from app.open_places import (
+    MAXIMUM_SEARCH_RESULTS as PLACE_MAXIMUM_SEARCH_RESULTS,
     create_search_client,
     search_places,
 )
 from app.openrouteservice import MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
 from app.recommendation_models import (
-    FoursquareProviderFilter,
+    PlaceFilter,
     RecommendationCategory,
     RecommendationRequest,
     SRI_LANKA_TIMEZONE,
@@ -940,7 +940,7 @@ def _build_explanation(
 
 def _provider_searches(
     request: RecommendationRequest,
-) -> tuple[tuple[FoursquareProviderFilter, RecommendationCategory], ...]:
+) -> tuple[tuple[PlaceFilter, RecommendationCategory], ...]:
     if request.provider_filters:
         return tuple(
             (
@@ -961,7 +961,7 @@ def _provider_searches(
 
     return tuple(
         (
-            FoursquareProviderFilter(
+            PlaceFilter(
                 query=category.name,
                 categoryIds=((category.id,) if category.id is not None else ()),
             ),
@@ -972,7 +972,7 @@ def _provider_searches(
 
 
 def _provider_match(
-    provider_filter: FoursquareProviderFilter,
+    provider_filter: PlaceFilter,
     category: RecommendationCategory,
 ) -> dict[str, Any]:
     match: dict[str, Any] = {
@@ -998,13 +998,13 @@ def _provider_search_result_limit(provider_search_count: int) -> int:
 
     return min(
         fair_share,
-        FOURSQUARE_MAXIMUM_SEARCH_RESULTS,
+        PLACE_MAXIMUM_SEARCH_RESULTS,
     )
 
 
 def _uses_generic_attraction_discovery(
     provider_searches: tuple[
-        tuple[FoursquareProviderFilter, RecommendationCategory],
+        tuple[PlaceFilter, RecommendationCategory],
         ...,
     ],
 ) -> bool:
@@ -1016,7 +1016,7 @@ def _uses_generic_attraction_discovery(
 
 
 def _provider_search_identity(
-    provider_filter: FoursquareProviderFilter,
+    provider_filter: PlaceFilter,
     *,
     latitude: float,
     longitude: float,
@@ -1024,7 +1024,7 @@ def _provider_search_identity(
     radius: int,
     limit: int,
 ) -> tuple[Any, ...]:
-    """Identify requests that are equivalent at the Foursquare boundary."""
+    """Identify requests that are equivalent at the Open Places boundary."""
 
     return (
         provider_filter.query,
@@ -1082,7 +1082,7 @@ async def _collect_candidates(
             else locality_name
         )
 
-    unique_provider_filters: list[FoursquareProviderFilter] = []
+    unique_provider_filters: list[PlaceFilter] = []
     unique_search_index_by_identity: dict[tuple[Any, ...], int] = {}
     logical_to_unique_search_indexes: list[int] = []
 
@@ -1238,7 +1238,7 @@ async def _collect_candidates(
             key=lambda candidate: (
                 candidate.get(
                     "bestSearchPosition",
-                    FOURSQUARE_MAXIMUM_SEARCH_RESULTS,
+                    PLACE_MAXIMUM_SEARCH_RESULTS,
                 ),
                 candidate.get("name", ""),
             )
@@ -1774,20 +1774,25 @@ def _score_candidates(
 
         return duration if duration is not None else float("inf")
 
-    candidates.sort(
-        key=lambda candidate: (
+    def eligibility_tier(candidate):
+        return (
             ACCESS_ORDER.get(candidate.get("venueAccessibility", {}).get("status"), 0),
             usual_order.get(id(candidate), (False, False, 0)),
+        )
+
+    candidates.sort(
+        key=lambda candidate: (
+            eligibility_tier(candidate),
             -float(candidate.get("score", 0)),
             sort_duration(candidate),
             str(candidate.get("name", "")),
         )
     )
 
-    for index, candidate in enumerate(
-        candidates,
-        start=1,
-    ):
+    from app.ml.open_ranking import rank_open_peers
+
+    rank_open_peers(candidates, request, eligibility_tier)
+    for index, candidate in enumerate(candidates, start=1):
         candidate["rank"] = index
 
 

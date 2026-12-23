@@ -1,4 +1,4 @@
-"""Long fixed-seed mutation sequences for Foursquare chat acceptance."""
+"""Long fixed-seed mutation sequences for Open Places chat acceptance."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ from app.conversation_models import (  # noqa: E402
     TravellerType,
 )
 from app.conversation_router import _is_simple_confirmation  # noqa: E402
-from app.foursquare_categories import (  # noqa: E402
+from app.place_categories import (  # noqa: E402
     HOTEL_CATEGORY_ID,
     RESTAURANT_CATEGORY_ID,
 )
@@ -172,7 +172,7 @@ def _interpretation(request_groups_patch: dict[str, object]) -> ConversationInte
     )
 
 
-class FoursquareChatStateMachineAcceptanceTests(
+class OpenPlacesChatStateMachineAcceptanceTests(
     unittest.IsolatedAsyncioTestCase
 ):
     async def test_long_generated_mutation_sequences(self) -> None:

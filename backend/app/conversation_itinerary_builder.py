@@ -628,8 +628,7 @@ def _extract_candidates(
                 continue
 
             raw_id = (
-                place.get("fsqId")
-                or place.get("id")
+                place.get("id")
                 or (f"{name.strip().casefold()}:" f"{latitude:.6f}:{longitude:.6f}")
             )
 

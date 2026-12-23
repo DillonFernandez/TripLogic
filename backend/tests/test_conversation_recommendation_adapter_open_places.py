@@ -1,4 +1,4 @@
-"""Foursquare category contracts for conversation recommendation tasks."""
+"""Open Places category contracts for conversation recommendation tasks."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app import foursquare, recommendation_engine  # noqa: E402
+from app import recommendation_engine  # noqa: E402
 from app.conversation_models import (  # noqa: E402
     TravelContext,
     TravelContextStage,
@@ -31,12 +31,12 @@ from app.conversation_models import (  # noqa: E402
     TravelRequestKind,
 )
 from app.conversation_recommendation_adapter import (  # noqa: E402
-    FOURSQUARE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND,
-    FOURSQUARE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND,
+    PLACE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND,
+    PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND,
     ConversationRecommendationTask,
     build_recommendation_tasks,
 )
-from app.foursquare_categories import (  # noqa: E402
+from app.place_categories import (  # noqa: E402
     GENERIC_ATTRACTION_GROUPS,
     INTENT_CATEGORY_PRESETS,
 )
@@ -45,9 +45,9 @@ from app.foursquare_categories import (  # noqa: E402
 REAL_ASYNC_CLIENT = httpx.AsyncClient
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 
-OFFICIAL_FOURSQUARE_CATEGORY_IDS = {
-    TravelRequestKind.HOTEL: ("4bf58dd8d48988d1fa931735",),
-    TravelRequestKind.RESTAURANT: ("4d4b7105d754a06374d81259",),
+OFFICIAL_PLACE_CATEGORY_IDS = {
+    TravelRequestKind.HOTEL: ("kindhotel",),
+    TravelRequestKind.RESTAURANT: ("kindrestaurant",),
     TravelRequestKind.ATTRACTION: tuple(
         category_id
         for category_group in GENERIC_ATTRACTION_GROUPS.values()
@@ -56,7 +56,7 @@ OFFICIAL_FOURSQUARE_CATEGORY_IDS = {
 }
 
 
-class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase):
+class ConversationRecommendationOpenPlacesTests(unittest.IsolatedAsyncioTestCase):
     def _build_task(
         self,
         *,
@@ -100,50 +100,33 @@ class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase
     async def _collect_provider_requests(
         self,
         task: ConversationRecommendationTask,
-    ) -> list[httpx.Request]:
-        requests: list[httpx.Request] = []
+    ) -> list[dict[str, Any]]:
+        requests = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return httpx.Response(
-                200,
-                json={"results": []},
-                request=request,
-            )
+        async def capture(**params):
+            requests.append(params)
+            return []
 
-        def make_client(**kwargs: Any) -> httpx.AsyncClient:
-            return REAL_ASYNC_CLIENT(
-                transport=httpx.MockTransport(handler),
-                **kwargs,
-            )
-
-        secret = Mock()
-        secret.get_secret_value.return_value = "contract-test-key"
-        settings = SimpleNamespace(foursquare_api_key=secret)
-
-        with (
-            patch.object(foursquare.httpx, "AsyncClient", side_effect=make_client),
-            patch.object(foursquare, "get_settings", return_value=settings),
-        ):
+        with patch.object(recommendation_engine, "search_places", side_effect=capture):
             candidates = await recommendation_engine._collect_candidates(task.request)
 
         self.assertEqual(candidates, [])
         return requests
 
-    def test_centralized_mapping_uses_official_foursquare_category_ids(self) -> None:
+    def test_centralized_mapping_uses_official_open_places_category_ids(self) -> None:
         self.assertEqual(
-            FOURSQUARE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND,
-            OFFICIAL_FOURSQUARE_CATEGORY_IDS,
+            PLACE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND,
+            OFFICIAL_PLACE_CATEGORY_IDS,
         )
         self.assertEqual(
-            FOURSQUARE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND,
+            PLACE_CATEGORY_GROUPS_BY_TRAVEL_REQUEST_KIND,
             {
                 TravelRequestKind.HOTEL: (
-                    (OFFICIAL_FOURSQUARE_CATEGORY_IDS[TravelRequestKind.HOTEL][0],),
+                    (OFFICIAL_PLACE_CATEGORY_IDS[TravelRequestKind.HOTEL][0],),
                 ),
                 TravelRequestKind.RESTAURANT: (
                     (
-                        OFFICIAL_FOURSQUARE_CATEGORY_IDS[
+                        OFFICIAL_PLACE_CATEGORY_IDS[
                             TravelRequestKind.RESTAURANT
                         ][0],
                     ),
@@ -164,7 +147,7 @@ class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase
         self.assertEqual(task.request.category_names, ["hotel"])
         self.assertEqual(
             [provider_filter.category_ids for provider_filter in task.request.provider_filters],
-            [("4bf58dd8d48988d1fa931735",)],
+            [("kindhotel",)],
         )
 
     def test_restaurant_task_uses_restaurant_filter_without_generic_query(self) -> None:
@@ -178,7 +161,7 @@ class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase
         self.assertIsNone(task.request.provider_filters[0].query)
         self.assertEqual(
             [provider_filter.category_ids for provider_filter in task.request.provider_filters],
-            [("4d4b7105d754a06374d81259",)],
+            [("kindrestaurant",)],
         )
 
     def test_attraction_task_uses_four_generic_filters_and_valid_query(self) -> None:
@@ -251,7 +234,7 @@ class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase
         category_sets = {
             kind: set(category_ids)
             for kind, category_ids in (
-                FOURSQUARE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND.items()
+                PLACE_CATEGORY_IDS_BY_TRAVEL_REQUEST_KIND.items()
             )
         }
 
@@ -266,13 +249,13 @@ class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase
             with self.subTest(kind=kind.value):
                 self.assertTrue(category_ids.isdisjoint(unrelated_ids))
 
-    async def test_adapter_categories_reach_foursquare_http_parameters(self) -> None:
+    async def test_adapter_categories_reach_open_places_search_arguments(self) -> None:
         task_inputs = (
             (
                 TravelRequestKind.HOTEL,
                 "hotels",
                 "hotel",
-                ((OFFICIAL_FOURSQUARE_CATEGORY_IDS[TravelRequestKind.HOTEL][0],),),
+                ((OFFICIAL_PLACE_CATEGORY_IDS[TravelRequestKind.HOTEL][0],),),
             ),
             (
                 TravelRequestKind.RESTAURANT,
@@ -280,7 +263,7 @@ class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase
                 None,
                 (
                     (
-                        OFFICIAL_FOURSQUARE_CATEGORY_IDS[
+                        OFFICIAL_PLACE_CATEGORY_IDS[
                             TravelRequestKind.RESTAURANT
                         ][0],
                     ),
@@ -302,18 +285,18 @@ class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase
 
                 self.assertEqual(
                     [
-                        request.url.params["fsq_category_ids"]
+                        ",".join(request["category_ids"])
                         for request in requests
                     ],
                     [",".join(category_group) for category_group in category_groups],
                 )
                 if provider_query is None:
                     self.assertTrue(
-                        all("query" not in request.url.params for request in requests)
+                        all(request.get("query") is None for request in requests)
                     )
                 else:
                     self.assertEqual(
-                        {request.url.params["query"] for request in requests},
+                        {request["query"] for request in requests},
                         {provider_query},
                     )
                 self.assertEqual(
@@ -321,7 +304,7 @@ class ConversationRecommendationFoursquareTests(unittest.IsolatedAsyncioTestCase
                     len(category_groups),
                 )
 
-    def test_recommendation_engine_contains_no_foursquare_id_literals(self) -> None:
+    def test_recommendation_engine_contains_no_open_places_id_literals(self) -> None:
         engine_source = inspect.getsource(recommendation_engine)
 
         self.assertIsNone(

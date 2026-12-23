@@ -44,7 +44,7 @@ flowchart LR
     API -->|verify token| AUTH[Firebase Authentication]
     API <-->|context and transactional responses| DB
     API --> AI[OpenAI structured interpretation]
-    API --> PLACES[Foursquare Places]
+    API --> PLACES[Overture Maps and OpenStreetMap]
     API --> WX[Open-Meteo geocoding and forecasts]
     API --> ROUTES[OpenRouteService matrix]
 ```
@@ -62,7 +62,7 @@ flowchart LR
 | Firebase Authentication and Cloud Firestore | Email/password identity, authenticated chat reads and writes, profiles, context revisions and durable turn results |
 | OpenAI | Structured interpretation of traveller messages. Backend validation governs accepted actions and state changes. |
 | Open-Meteo Geocoding | Locality lookup. The backend checks Sri Lankan country membership using the bundled boundary data. |
-| Foursquare Places | Venue and landmark search and provider evidence for recommendations |
+| Overture Maps and OpenStreetMap | Venue and landmark search and provider evidence for recommendations |
 | Open-Meteo Forecast | Hourly forecast evidence and available coverage across confirmed trip dates, used in single-day timing |
 | OpenRouteService Matrix | Travel times and distances between verified coordinates, used to assess timing and order stops |
 
@@ -76,7 +76,7 @@ The conversation accepts up to 20 request groups and up to 19 requested recommen
 | Backend | Python, FastAPI, Uvicorn, Pydantic and HTTPX |
 | Identity and storage | Firebase Authentication, Cloud Firestore and Firebase Admin SDK |
 | Language interpretation | OpenAI Responses API with structured parsing |
-| Travel data | Foursquare Places, Open-Meteo Geocoding and Forecast, OpenRouteService Matrix |
+| Travel data | Overture Maps and OpenStreetMap, Open-Meteo Geocoding and Forecast, OpenRouteService Matrix |
 | Device services | Android foreground location through the Flutter client, local preferences for app settings |
 
 The verified development configuration sets `OPENAI_MODEL=gpt-6-luna` (GPT-6 Luna). The backend reads `OPENAI_MODEL` and defaults to `gpt-5-mini` when the setting is omitted. Package declarations and pins are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
@@ -103,7 +103,7 @@ run_trip_logic.ps1        Windows emulator development launcher
 Use Flutter with a Dart SDK compatible with the `^3.12.2` constraint in `pubspec.yaml`, Android SDK tooling with Java 17, and Python with virtual environment support. Set up a Firebase development project with Email/Password Authentication and Firestore.
 
 1. In `backend/`, create a virtual environment and install `requirements.txt`.
-2. Set `FIREBASE_CREDENTIALS_PATH`, `OPENAI_API_KEY`, `FOURSQUARE_API_KEY` and `OPENROUTESERVICE_API_KEY` in a local `backend/.env`. Set `OPENAI_MODEL` explicitly for the intended configuration. Keep secrets and Firebase Admin credentials outside version control.
+2. Set `FIREBASE_CREDENTIALS_PATH`, `OPENAI_API_KEY` and `OPENROUTESERVICE_API_KEY` in a local `backend/.env` or in the hosting environment. Set `OPENAI_MODEL` explicitly for the intended configuration. Keep secrets and Firebase Admin credentials outside version control. The [two Sri Lanka indexes and licence notices](backend/data/places-20261222/README.md) ship with the backend. Leave `OVERTURE_INDEX` and `OSM_INDEX` unset to use this pair.
 3. Provide the ignored FlutterFire configuration files `lib/firebase_options.dart` and `android/app/google-services.json` for the same Firebase project used by the backend.
 4. Start FastAPI from `backend/`, then start Flutter from the repository root.
 

@@ -179,7 +179,7 @@ Context extraction rules:
     and explain naturally that Trip Logic can currently return up to
     {MAXIMUM_REQUESTED_RECOMMENDATIONS} verified recommendations. Ask whether
     to proceed with {MAXIMUM_REQUESTED_RECOMMENDATIONS}. This is a current
-    downstream route-enrichment capacity, never a Foursquare provider limit.
+    downstream route-enrichment capacity, never a Open Places provider limit.
 39. "No hotels", "remove hotels", and equivalent negative scope remove the
     hotel request group. They never mean requestedCount=0. Apply the same
     rule to another recommendation kind when the traveller removes it.

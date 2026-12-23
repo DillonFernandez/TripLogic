@@ -26,12 +26,16 @@ class Settings(BaseSettings):
         validation_alias="ENVIRONMENT",
     )
 
+    overture_index: Path = Field(default=Path("data/places-20261222/overture.sqlite"), validation_alias="OVERTURE_INDEX")
+    osm_index: Path = Field(default=Path("data/places-20261222/osm.sqlite"), validation_alias="OSM_INDEX")
+
+    @field_validator("overture_index", "osm_index")
+    @classmethod
+    def resolve_index(cls, value: Path) -> Path:
+        return (BACKEND_DIRECTORY / value).resolve()
+
     firebase_credentials_path: Path = Field(
         validation_alias="FIREBASE_CREDENTIALS_PATH",
-    )
-
-    foursquare_api_key: SecretStr = Field(
-        validation_alias="FOURSQUARE_API_KEY",
     )
 
     openrouteservice_api_key: SecretStr = Field(
@@ -72,7 +76,6 @@ class Settings(BaseSettings):
         return resolved_path
 
     @field_validator(
-        "foursquare_api_key",
         "openrouteservice_api_key",
         "openai_api_key",
     )

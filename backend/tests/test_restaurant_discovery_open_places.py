@@ -1,4 +1,4 @@
-"""Restaurant discovery and preference contracts for Foursquare."""
+"""Restaurant discovery and preference contracts for Open Places."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 os.environ.setdefault("OPENROUTESERVICE_API_KEY", "restaurant-contract-test-key")
 
-from app import foursquare, recommendation_engine  # noqa: E402
+from app import recommendation_engine  # noqa: E402
 from app.conversation_context_patcher import (  # noqa: E402
     apply_conversation_interpretation,
 )
@@ -53,7 +53,7 @@ from app.conversation_recommendation_adapter import (  # noqa: E402
 from app.conversation_preference_rules import (  # noqa: E402
     build_request_preference_question,
 )
-from app.foursquare_categories import (  # noqa: E402
+from app.place_categories import (  # noqa: E402
     ATTRACTION_CATEGORIES,
     GENERIC_ATTRACTION_GROUPS,
     HOTEL_CATEGORY_ID,
@@ -65,7 +65,7 @@ from app.foursquare_categories import (  # noqa: E402
 REAL_ASYNC_CLIENT = httpx.AsyncClient
 
 
-class RestaurantDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
+class RestaurantDiscoveryOpenPlacesTests(unittest.IsolatedAsyncioTestCase):
     def _location(
         self,
         name: str = "Kandy",
@@ -137,31 +137,14 @@ class RestaurantDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(build_request_preference_question(context))
 
-    async def _http_requests(self, request) -> list[httpx.Request]:
-        requests: list[httpx.Request] = []
+    async def _search_calls(self, request) -> list[dict[str, Any]]:
+        requests = []
 
-        def handler(raw_request: httpx.Request) -> httpx.Response:
-            requests.append(raw_request)
-            return httpx.Response(
-                200,
-                json={"results": []},
-                request=raw_request,
-            )
+        async def capture(**params):
+            requests.append(params)
+            return []
 
-        def make_client(**kwargs: Any) -> httpx.AsyncClient:
-            return REAL_ASYNC_CLIENT(
-                transport=httpx.MockTransport(handler),
-                **kwargs,
-            )
-
-        secret = Mock()
-        secret.get_secret_value.return_value = "contract-test-key"
-        settings = SimpleNamespace(foursquare_api_key=secret)
-
-        with (
-            patch.object(foursquare.httpx, "AsyncClient", side_effect=make_client),
-            patch.object(foursquare, "get_settings", return_value=settings),
-        ):
+        with patch.object(recommendation_engine, "search_places", side_effect=capture):
             await recommendation_engine._collect_candidates(request)
 
         return requests
@@ -303,14 +286,15 @@ class RestaurantDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(task.request.provider_filters[0].query)
 
-        requests = await self._http_requests(task.request)
+        requests = await self._search_calls(task.request)
 
         self.assertEqual(len(requests), 1)
-        params = requests[0].url.params
-        self.assertNotIn("query", params)
+        params = requests[0]
+        self.assertIsNone(params["query"])
         self.assertEqual(params["near"], "Kandy, Sri Lanka")
-        self.assertNotIn("ll", params)
-        self.assertEqual(params["fsq_category_ids"], RESTAURANT_CATEGORY_ID)
+        self.assertIn("latitude", params)
+        self.assertIn("longitude", params)
+        self.assertEqual(",".join(params["category_ids"]), RESTAURANT_CATEGORY_ID)
 
     def test_positive_cuisine_preferences_create_meaningful_queries(self) -> None:
         cases = (
@@ -455,7 +439,9 @@ class RestaurantDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(candidate["route"]["available"])
         self.assertIsNone(candidate["route"]["travelMode"])
         self.assertIsNone(candidate["weather"])
-        self.assertNotIn("vegan", candidate["explanation"].casefold())
+        explanation = candidate["explanation"].casefold()
+        self.assertIn("could not verify these requested details: vegan.", explanation)
+        self.assertEqual(explanation.count("vegan"), 1)
         self.assertNotIn("dietaryCompatibility", candidate)
         self.assertIsNone(candidate.get("hours"))
 
@@ -496,8 +482,8 @@ class RestaurantDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_prior_stage_contracts_remain_unchanged(self) -> None:
-        self.assertEqual(HOTEL_CATEGORY_ID, "4bf58dd8d48988d1fa931735")
-        self.assertEqual(RESTAURANT_CATEGORY_ID, "4d4b7105d754a06374d81259")
+        self.assertEqual(HOTEL_CATEGORY_ID, "kindhotel")
+        self.assertEqual(RESTAURANT_CATEGORY_ID, "kindrestaurant")
         self.assertEqual(len(ATTRACTION_CATEGORIES), 76)
         self.assertEqual(len(GENERIC_ATTRACTION_GROUPS), 4)
         self.assertEqual(

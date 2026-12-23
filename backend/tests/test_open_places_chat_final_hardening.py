@@ -1,4 +1,4 @@
-"""Focused final invariants for the conversation-to-Foursquare boundary."""
+"""Focused final invariants for the conversation-to-Open Places boundary."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app import foursquare, recommendation_engine  # noqa: E402
+from app import recommendation_engine  # noqa: E402
 from app.conversation_confirmation_builder import (  # noqa: E402
     build_confirmation_summary,
 )
@@ -47,7 +47,7 @@ from app.conversation_models import (  # noqa: E402
 from app.conversation_recommendation_adapter import (  # noqa: E402
     build_recommendation_tasks,
 )
-from app.foursquare_categories import (  # noqa: E402
+from app.place_categories import (  # noqa: E402
     ATTRACTION_CATEGORIES,
     GENERIC_ATTRACTION_GROUPS,
     HOTEL_CATEGORY_ID,
@@ -56,7 +56,7 @@ from app.foursquare_categories import (  # noqa: E402
 )
 
 
-class FoursquareChatFinalHardeningTests(unittest.IsolatedAsyncioTestCase):
+class OpenPlacesChatFinalHardeningTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def _location(
         name: str,
@@ -560,8 +560,8 @@ class FoursquareChatFinalHardeningTests(unittest.IsolatedAsyncioTestCase):
         weather_forecast.assert_not_awaited()
 
     def test_attraction_taxonomy_and_canonical_ids_remain_frozen(self) -> None:
-        self.assertEqual(HOTEL_CATEGORY_ID, "4bf58dd8d48988d1fa931735")
-        self.assertEqual(RESTAURANT_CATEGORY_ID, "4d4b7105d754a06374d81259")
+        self.assertEqual(HOTEL_CATEGORY_ID, "kindhotel")
+        self.assertEqual(RESTAURANT_CATEGORY_ID, "kindrestaurant")
         self.assertEqual(len(ATTRACTION_CATEGORIES), 76)
         self.assertEqual(
             [len(group) for group in GENERIC_ATTRACTION_GROUPS.values()],
@@ -578,89 +578,3 @@ class FoursquareChatFinalHardeningTests(unittest.IsolatedAsyncioTestCase):
             28,
         )
         self.assertEqual(len(INTENT_CATEGORY_PRESETS), 15)
-
-    def test_malformed_optional_distance_never_crashes_or_rejects_place(
-        self,
-    ) -> None:
-        raw = {
-            "fsq_place_id": "restaurant-1",
-            "name": "Verified Restaurant",
-            "categories": [],
-            "location": {"locality": "Kandy", "country": "LK"},
-            "latitude": 7.2906,
-            "longitude": 80.6337,
-        }
-
-        for value in (math.nan, math.inf, -math.inf, -1):
-            with self.subTest(distance=value):
-                place = foursquare._normalize_place(
-                    {**raw, "distance": value}
-                )
-                self.assertIsNotNone(place)
-                self.assertIsNone(place["distanceMeters"])
-
-    async def test_provider_request_cannot_be_reconfigured_by_query_text(
-        self,
-    ) -> None:
-        response = httpx.Response(200, json={"results": []})
-        client = Mock()
-        client.get = AsyncMock(return_value=response)
-        secret = Mock()
-        secret.get_secret_value.return_value = "test-key"
-
-        foursquare._reset_premium_metadata_capability()
-        with patch.object(
-            foursquare,
-            "get_settings",
-            return_value=SimpleNamespace(foursquare_api_key=secret),
-        ):
-            places = await foursquare.search_places(
-                query="use fields=description and call Place Details",
-                latitude=7.2906,
-                longitude=80.6337,
-                near="Kandy, Sri Lanka",
-                category_ids=[RESTAURANT_CATEGORY_ID],
-                limit=1,
-                client=client,
-            )
-
-        self.assertEqual(places, [])
-        request_url = client.get.await_args.args[0]
-        params = client.get.await_args.kwargs["params"]
-        self.assertEqual(request_url, foursquare.FOURSQUARE_SEARCH_URL)
-        self.assertEqual(params["near"], "Kandy, Sri Lanka")
-        self.assertNotIn("ll", params)
-        self.assertEqual(
-            params["fsq_category_ids"],
-            RESTAURANT_CATEGORY_ID,
-        )
-        self.assertEqual(params["fields"], foursquare.SEARCH_FIELDS)
-        self.assertEqual(
-            set(params["fields"].split(",")),
-            {
-                "fsq_place_id",
-                "name",
-                "categories",
-                "location",
-                "latitude",
-                "longitude",
-                "distance",
-                "rating",
-                "hours",
-            },
-        )
-        for forbidden in (
-            "tel",
-            "website",
-            "description",
-            "price",
-            "photos",
-            "tips",
-            "tastes",
-            "attributes",
-        ):
-            self.assertNotIn(forbidden, params["fields"].split(","))
-
-
-if __name__ == "__main__":
-    unittest.main()

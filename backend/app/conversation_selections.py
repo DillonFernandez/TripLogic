@@ -89,7 +89,7 @@ def _available_results(state: dict, groups: list[dict[str, Any]]) -> list[Result
         result = group["result"]
         places = [*result["topRecommendations"], *result["moreRecommendations"]]
         for index, place in enumerate(places):
-            identity = place.get("fsqId") or place.get("id")
+            identity = place.get("id")
             if isinstance(identity, str) and isinstance(place.get("name"), str):
                 results.append(Result(key, identity, place, index < state["cursors"][key]
                                       or identity in state.get("alternativeDisplays", {}).get(key, ())))

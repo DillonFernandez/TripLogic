@@ -44,6 +44,8 @@ def _normalize(value: str) -> str:
 def card_facets(place: dict, group: str) -> set[str]:
     names = {_normalize(item["name"]) for item in place.get("categories", [])
              if isinstance(item, dict) and isinstance(item.get("name"), str)}
+    if group == "attraction" and any(name.endswith(" museum") for name in names):
+        names.add("museum")
     return {key for key, facet in FACETS.items() if facet.group == group and names.intersection(facet.categories)}
 
 
@@ -78,6 +80,9 @@ def aggregate_events(profile: dict, events: list[tuple[str, str, tuple[str, ...]
 def collect_events(chat_id: str, cards: list[tuple[str, str, str, dict]]) -> list[tuple[str, str, tuple[str, ...]]]:
     events: dict[tuple[str, str], set[str]] = {}
     for group, identity, polarity, place in cards:
+        from app.conversation_legacy_fields import legacy_card
+        if legacy_card(place):
+            continue
         card = sha256(f"{chat_id}/{identity}".encode()).hexdigest()
         for key in card_facets(place, group):
             events.setdefault((key, polarity), set()).add(card)

@@ -1,0 +1,97 @@
+"""Contracts against installed national snapshots and disposable edge cases."""
+import sqlite3
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import IsolatedAsyncioTestCase, skipUnless
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from app.config import get_settings
+from app.open_places import _hours, _distance, _has_conflicting_locality, search_places
+from app.recommendation_engine import generate_recommendations
+from app.recommendation_models import RecommendationRequest, PlaceFilter
+
+
+class OpenIndexTests(IsolatedAsyncioTestCase):
+    def test_hours(self):
+        self.assertIsNone(_hours("Mo-Fr 08:30-18:00; PH off"))
+        self.assertIsNone(_hours("Mo 28:00-06:00"))
+        self.assertIsNone(_hours(""))
+        self.assertEqual(len(_hours("24/7")["regular"]), 7)
+        self.assertTrue(all(t["allDay"] for t in _hours("24/7")["regular"]))
+        self.assertEqual([r["day"] for r in _hours("Sa-Mo 08:00-17:00")["regular"]], [6, 7, 1])
+        self.assertTrue(_hours("Mo 20:00-02:00")["regular"][0]["overnight"])
+        self.assertEqual(len(_hours("Mo 09:00-12:00; Mo 13:00-18:00")["regular"]), 2)
+
+    def test_locality(self):
+        for actual, conflict in [("Kandy", False), ("Kandy City", False), ("Matale", True),
+                                 ("", False), ("මහනුවර", False)]:
+            self.assertEqual(_has_conflicting_locality({"locality": actual}, expected_locality="Kandy"), conflict)
+
+    async def test_validation_and_no_remote_fallback(self):
+        args = dict(query="museum", latitude=7.29, longitude=80.63)
+        for overlay in ({"radius": 0}, {"radius": 100001}, {"limit": 51}, {"query": "a"},
+                        {"query": None}, {"longitude": float("nan")}, {"latitude": True},
+                        {"sort": "UNSUPPORTED"}, {"category_ids": ["' OR TRUE"]}):
+            with self.assertRaises(HTTPException) as error:
+                await search_places(**{**args, **overlay})
+            self.assertEqual(error.exception.status_code, 422)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "missing.sqlite"
+            with patch("app.open_places.get_settings", return_value=SimpleNamespace(overture_index=path, osm_index=path)):
+                with self.assertRaises(HTTPException) as error:
+                    await search_places(**args)
+                self.assertEqual(error.exception.status_code, 503)
+                self.assertFalse(path.exists())
+
+    async def test_primary_first_radius_locality_and_deduplication(self):
+        with TemporaryDirectory() as folder:
+            files = [Path(folder) / name for name in ("primary", "secondary")]
+            for i, path in enumerate(files):
+                db = sqlite3.connect(path)
+                db.executescript("""
+                    CREATE TABLE places(uid,name,kind,label,lon,lat,locality,address,hours,cuisine,access,sources);
+                    CREATE VIRTUAL TABLE spatial USING rtree(id,minx,maxx,miny,maxy);
+                    PRAGMA user_version=1;
+                """)
+                for n, (name, town, x) in enumerate([("Same", "Kandy", 80.6301-i*.0001),
+                                                      ("Wrong", "Matale", 80.63), ("Far", "", 81.0),
+                                                      ("Other"+str(i), "", 80.631)]):
+                    db.execute("INSERT INTO places VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                               (str(i)+str(n), name, "hotel", "Hotel", x, 7.29, town, "", "", "", "", ""))
+                    db.execute("INSERT INTO spatial VALUES(?,?,?,?,?)", (n+1, x, x, 7.29, 7.29))
+                db.commit()
+                db.close()
+            with patch("app.open_places.get_settings", return_value=SimpleNamespace(overture_index=files[0], osm_index=files[1])):
+                result = await search_places(category_ids=["hotel"], latitude=7.29, longitude=80.63,
+                                             near="Kandy, Sri Lanka", radius=500, sort="DISTANCE")
+                self.assertEqual([r["id"] for r in result], ["00","03","13"])
+                self.assertIsNone(result[-1]["location"]["locality"])
+                self.assertIsNone(result[-1]["hours"])
+                self.assertEqual(await search_places(query="' OR 1=1",latitude=7.29,longitude=80.63), [])
+
+
+@skipUnless(get_settings().overture_index.is_file() and get_settings().osm_index.is_file(),
+            "National extracts required for offline acceptance")
+class InstalledDataTests(IsolatedAsyncioTestCase):
+    async def test_real_discovery_without_route_origin(self):
+        for kind, category in (("attraction","museum"), ("restaurant","restaurant"), ("hotel","hotel")):
+            request = RecommendationRequest.model_validate({
+                "recommendationType": kind,
+                "location": {"displayName":"Kandy","localityName":"Kandy","countryCode":"LK",
+                             "latitude":7.2906,"longitude":80.6337,"source":"selected"},
+                "categories":[{"name":kind}],
+            })
+            request.attach_provider_filters([PlaceFilter(categoryIds=(category,))])
+            result = await generate_recommendations(request, requested_count=7)
+            cards = result["topRecommendations"] + result["moreRecommendations"]
+            self.assertGreaterEqual(len(cards), 3)
+            self.assertLessEqual(len(cards), 7)
+            self.assertEqual(len(set(c["id"] for c in cards)), len(cards))
+            for card in cards:
+                self.assertTrue(card["id"].startswith(("osm:", "ov:")))
+                self.assertFalse(card["route"]["available"])
+                self.assertIn("attribution", card)
+                self.assertLessEqual(_distance(card["latitude"], card["longitude"], 7.2906, 80.6337), 25000)

@@ -52,7 +52,7 @@ ShortText = Annotated[
 
 # The current recommendation pipeline can enrich at most 19 candidates
 # because one of 20 ORS matrix locations is reserved for the route origin.
-# This is not a Foursquare provider limit.
+# This is not a Open Places provider limit.
 MAXIMUM_REQUESTED_RECOMMENDATIONS = 19
 MAXIMUM_REQUEST_GROUPS = 20
 

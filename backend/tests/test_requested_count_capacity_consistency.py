@@ -18,6 +18,10 @@ if str(BACKEND_ROOT) not in sys.path:
 from app.conversation_confirmation_builder import (  # noqa: E402
     build_confirmation_summary,
 )
+from app.conversation_context_patcher import (  # noqa: E402
+    ContextPatchClarificationRequired,
+    apply_conversation_interpretation,
+)
 from app.conversation_context_requirements import (  # noqa: E402
     refresh_missing_fields,
 )
@@ -116,28 +120,24 @@ class RequestedCountCapacityConsistencyTests(unittest.TestCase):
                 self.assertEqual(extracted.requested_count, count)
 
     def test_twenty_cannot_enter_confirmable_structured_state(self) -> None:
-        for model, fields in (
-            (
-                TravelRequestGroup,
-                {
-                    "id": "group-20",
-                    "kind": "attraction",
-                    "query": "attractions",
-                    "requestedCount": 20,
-                },
-            ),
-            (
-                ExtractedRequestGroup,
-                {
-                    "kind": "attraction",
-                    "query": "attractions",
-                    "requestedCount": 20,
-                },
-            ),
-        ):
-            with self.subTest(model=model.__name__):
-                with self.assertRaises(ValidationError):
-                    model.model_validate(fields)
+        fields = {"kind": "attraction", "query": "attractions", "requestedCount": 20}
+        with self.assertRaises(ValidationError):
+            TravelRequestGroup.model_validate({"id": "group-20", **fields})
+
+        # IB08 retains oversized intent until the patcher can ask for clarification.
+        interpretation = ConversationInterpretation.model_validate({
+            "action": "continueCurrentRequest",
+            "contextPatch": {"requestGroups": {"operation": "add", "groups": [fields]}},
+        })
+        context = TravelContext()
+        before = context.model_dump()
+        with self.assertRaisesRegex(ContextPatchClarificationRequired, "19 results per item"):
+            apply_conversation_interpretation(
+                current_context=context,
+                interpretation=interpretation,
+                traveller_message="Find 20 attractions",
+            )
+        self.assertEqual(context.model_dump(), before)
 
     def test_twenty_intent_is_preserved_as_clarification_not_count(self) -> None:
         interpretation = ConversationInterpretation.model_validate(
@@ -176,7 +176,7 @@ class RequestedCountCapacityConsistencyTests(unittest.TestCase):
             "leave requestedCount null",
             "set requiresClarification true",
             "return up to\n    19 verified recommendations",
-            "never a Foursquare provider limit",
+            "never a Open Places provider limit",
         ):
             self.assertIn(required_text, INTERPRETER_INSTRUCTIONS)
 
@@ -191,7 +191,7 @@ class RequestedCountCapacityConsistencyTests(unittest.TestCase):
                 self.assertIn("up to 19 verified recommendations", message)
                 self.assertIn("Would you like me to use 19?", message)
                 self.assertNotIn("requestedCount", message)
-                self.assertNotIn("Foursquare", message)
+                self.assertNotIn("Open Places", message)
 
     def test_confirmation_and_task_are_exact_at_nineteen(self) -> None:
         context = self._attraction_context(19)

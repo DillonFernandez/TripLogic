@@ -1610,7 +1610,7 @@ async def _process_conversation_turn(
                     continue
                 notice, _, alternative_state = offer_alternatives(
                     AlternativeRequest(None), updated_context, new_pages, recommendation_groups,
-                    anchor_identity=(group["requestGroupId"], place.get("fsqId") or place.get("id")),
+                    anchor_identity=(group["requestGroupId"], place.get("id")),
                 )
                 if notice:
                     assistant_text += "\n\n" + notice
@@ -1632,7 +1632,7 @@ async def _process_conversation_turn(
                 learning_cards.extend(
                     (kind, identity, "avoid", place)
                     for place in [*result["topRecommendations"], *result["moreRecommendations"]]
-                    if (identity := place.get("fsqId") or place.get("id")) in new_identities
+                    if (identity := place.get("id")) in new_identities
                 )
 
     navigation = (

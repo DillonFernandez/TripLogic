@@ -1,6 +1,8 @@
 """Verify IB23 with real Firebase Auth and Firestore emulators."""
 
+import asyncio
 import os
+from unittest.mock import patch
 from uuid import uuid4
 from unittest import TestCase
 
@@ -9,6 +11,7 @@ import httpx
 
 from app.firebase import firestore_db
 from app.main import app
+from app.ml.attractions import load_ranker
 from app.traveller_preference_store import reference, stage_learning
 from google.cloud import firestore
 
@@ -70,6 +73,98 @@ class TravellerPreferenceIntegrationTests(TestCase):
             self.assertEqual(httpx.delete(path, headers=headers).status_code, 403)
         valid = self.api.get("/traveller-preferences", headers=self.owner).json()
         self.assertEqual(valid["manual"], {"museums": "like"})
+
+    @patch.dict(os.environ, TRIP_LOGIC_ML_EXPERIMENT="signed-v2")
+    def test_open_places_after_authenticated_replay_and_manual_override(self):
+        from app.open_places import search_places
+        from app.recommendation_engine import _score_candidates
+        from app.recommendation_models import RecommendationRequest
+        from app.traveller_preferences import collect_events
+        from copy import deepcopy
+
+        async def places(category):
+            return await search_places(latitude=6.9271, longitude=79.8612,
+                                       category_ids=[category], radius=25000, limit=10)
+
+        museums = asyncio.run(places("museum"))
+        beaches = asyncio.run(places("beach"))
+        self.assertGreaterEqual(len(museums), 3)
+        self.assertTrue(beaches)
+        path = "/traveller-preferences"
+
+        @firestore.transactional
+        def reject(transaction, card):
+            events = collect_events("test", [("attraction", card["id"], "avoid", card)])
+            update = stage_learning(transaction, firestore_db, self.uid, {}, events)
+            if update:
+                transaction.set(*update)
+            return bool(update)
+
+        def first(headers):
+            with TestClient(app) as client:
+                profile = client.get(path, headers=headers).json()
+            request = RecommendationRequest.model_validate({
+                "recommendationType": "attraction",
+                "location": {"displayName": "Colombo", "countryCode": "LK", "latitude": 6.9271,
+                             "longitude": 79.8612, "source": "selected"},
+                "categories": [{"name": "attractions"}],
+            })
+            request.attach_usual_preferences({**profile["learned"], **profile["manual"]})
+            cards = deepcopy([museums[2], beaches[0]])
+            _score_candidates(request, cards)
+            return cards[0]["id"]
+
+        initial = first(self.other)
+        self.assertTrue(reject(firestore_db.transaction(), museums[0]))
+        self.assertFalse(reject(firestore_db.transaction(), museums[0]))
+        self.assertEqual(first(self.owner), initial)
+        self.assertTrue(reject(firestore_db.transaction(), museums[1]))
+        self.assertEqual(first(self.owner), beaches[0]["id"])
+        saved = self.api.get(path, headers=self.owner).json()
+        self.assertEqual(saved["learned"], {"museums": "avoid"})
+        self.change(saved, action="setManual", facet="museums", value="like")
+        self.assertEqual(first(self.owner), museums[2]["id"])
+        self.assertEqual(first(self.other), initial)
+
+    def test_offline_direction_after_authenticated_reload_and_replay(self):
+        # Independent test events only. No venue, provider or production input.
+        model = load_ranker(enabled=True)
+        path = "/traveller-preferences"
+
+        @firestore.transactional
+        def reject(transaction, identity):
+            staged = stage_learning(transaction, firestore_db, self.uid, {},
+                                    [("museums", "avoid", (identity,))])
+            if staged:
+                transaction.set(*staged)
+            return staged is not None
+
+        def delta(headers):
+            with TestClient(app) as client:
+                response = client.get(path, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            data = response.json()
+            choices = data["learned"] if data["learningEnabled"] else {}
+            value = data["manual"].get("museums", choices.get("museums"))
+            return model.preference_delta("Museums", value)
+
+        self.assertTrue(reject(firestore_db.transaction(), "first"))
+        self.assertFalse(reject(firestore_db.transaction(), "first"))
+        self.assertEqual(delta(self.owner), 0)
+        self.assertTrue(reject(firestore_db.transaction(), "second"))
+        self.assertLess(delta(self.owner), 0)
+        self.assertEqual(delta(self.other), 0)
+        saved = self.api.get(path, headers=self.owner).json()
+        manual = self.change(saved, action="setManual", facet="museums", value="like")
+        self.assertGreater(delta(self.owner), 0)
+        self.assertEqual(delta(self.other), 0)
+        removed = self.change(manual, action="removeManual", facet="museums")
+        self.assertLess(delta(self.owner), 0)
+        paused = self.change(removed, action="setLearning", enabled=False)
+        self.assertEqual(delta(self.owner), 0)
+        self.change(paused, action="reset", confirmed=True)
+        self.assertFalse(reject(firestore_db.transaction(), "stale"))
+        self.assertEqual(delta(self.owner), 0)
 
     def test_reset_opt_out_and_chat_deletion_do_not_reuse_stale_learning(self):
         path = "/traveller-preferences"

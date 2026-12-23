@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.account_deletion import router as account_router
 from app.auth import get_current_user
 from app.config import get_settings
-from app.foursquare import (
+from app.open_places import (
     DEFAULT_SEARCH_RADIUS_METERS,
     MAXIMUM_SEARCH_RADIUS_METERS,
     MAXIMUM_SEARCH_RESULTS,
@@ -198,7 +198,7 @@ async def weather_forecast(
 
 
 @app.get("/places/search", tags=["Places"])
-async def search_foursquare_places(
+async def search_indexed_places(
     query: Annotated[
         str,
         Query(
@@ -231,7 +231,7 @@ async def search_foursquare_places(
         list[str] | None,
         Query(
             description=(
-                "Optional Foursquare category IDs. "
+                "Optional Open Places category IDs. "
                 "Repeat this parameter for multiple "
                 "categories."
             ),
@@ -258,7 +258,7 @@ async def search_foursquare_places(
         Query(
             min_length=1,
             max_length=20,
-            description=("RELEVANCE, RATING, DISTANCE, " "or POPULARITY."),
+            description="RELEVANCE or DISTANCE.",
         ),
     ] = "RELEVANCE",
 ) -> dict[str, Any]:

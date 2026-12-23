@@ -298,6 +298,8 @@ class RulesTests(unittest.TestCase):
         self.check(200, writes)
         self.persist_response(request)
         self.assertEqual(self.chat.get().get("contextRevision"), 1)
+        # Rules compare changed keys. Rewriting True would be a no-op.
+        self.assertIs(self.chat.get().get("titleAutomaticallyAssigned"), True)
         turn_message = self.chat.collection("messages").document(request.traveller_message_id)
         self.assertEqual(turn_message.get().get("deliveryStatus"), "delivered")
         message = f"{self.path}/messages/answer_{request.traveller_message_id}"
@@ -306,7 +308,7 @@ class RulesTests(unittest.TestCase):
             (self.path, "travelContext.revision", {"travelContext": {"revision": 2}}),
             (self.path, "nextAction", {"nextAction": "none"}),
             (self.path, "contextRevision", {"contextRevision": 2}),
-            (self.path, "titleAutomaticallyAssigned", {"titleAutomaticallyAssigned": True}),
+            (self.path, "titleAutomaticallyAssigned", {"titleAutomaticallyAssigned": False}),
             (message, "data.ranking", {"data": {"ranking": "forged"}}),
             (message, "data.weather", {"data": {"weather": "forged"}}),
             (message, "data.suitability", {"data": {"suitability": "forged"}}),

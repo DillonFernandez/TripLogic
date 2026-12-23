@@ -19,7 +19,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app import foursquare, recommendation_engine  # noqa: E402
+from app import recommendation_engine  # noqa: E402
 from app.conversation_context_requirements import (  # noqa: E402
     MISSING_FINAL_ENDING_LOCATION,
     MISSING_STARTING_LOCATION,
@@ -41,7 +41,7 @@ from app.conversation_models import (  # noqa: E402
 from app.conversation_recommendation_adapter import (  # noqa: E402
     build_recommendation_tasks,
 )
-from app.foursquare_categories import (  # noqa: E402
+from app.place_categories import (  # noqa: E402
     GENERIC_ATTRACTION_GROUPS,
     HOTEL_CATEGORY_ID,
     RESTAURANT_CATEGORY_ID,
@@ -57,7 +57,7 @@ from app.recommendation_models import (  # noqa: E402
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 
 
-class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
+class HotelDiscoveryOpenPlacesTests(unittest.IsolatedAsyncioTestCase):
     def _location(
         self,
         name: str,
@@ -233,7 +233,7 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
                 checkOutDate=tomorrow,
             )
 
-    async def test_same_day_context_reaches_foursquare_without_fake_checkout(
+    async def test_same_day_context_reaches_open_places_without_fake_checkout(
         self,
     ) -> None:
         tomorrow = datetime.now(SRI_LANKA_TIMEZONE).date() + timedelta(days=1)
@@ -265,49 +265,27 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("check_in_date", search.await_args.kwargs)
         self.assertNotIn("check_out_date", search.await_args.kwargs)
 
-    async def test_http_request_contains_no_booking_or_guest_semantics(self) -> None:
+    async def test_search_call_contains_no_booking_or_guest_semantics(self) -> None:
         request = build_recommendation_tasks(
             self._context(
                 search_location=self._location("Kandy", 7.2906, 80.6336),
             )
         )[0].request
-        requests: list[httpx.Request] = []
-        real_async_client = httpx.AsyncClient
+        requests = []
 
-        def handler(http_request: httpx.Request) -> httpx.Response:
-            requests.append(http_request)
-            return httpx.Response(
-                200,
-                json={"results": []},
-                request=http_request,
-            )
+        async def capture(**params):
+            requests.append(params)
+            return []
 
-        def make_client(**kwargs: Any) -> httpx.AsyncClient:
-            return real_async_client(
-                transport=httpx.MockTransport(handler),
-                **kwargs,
-            )
-
-        secret = Mock()
-        secret.get_secret_value.return_value = "hotel-contract-test-key"
-        settings = SimpleNamespace(foursquare_api_key=secret)
-
-        with (
-            patch.object(
-                foursquare.httpx,
-                "AsyncClient",
-                side_effect=make_client,
-            ),
-            patch.object(foursquare, "get_settings", return_value=settings),
-        ):
+        with patch.object(recommendation_engine, "search_places", side_effect=capture):
             await recommendation_engine._collect_candidates(request)
 
         self.assertEqual(len(requests), 1)
-        params = requests[0].url.params
+        params = requests[0]
         self.assertEqual(params["query"], "hotel")
-        self.assertEqual(params["ll"], "7.2906,80.6336")
-        self.assertEqual(params["fsq_category_ids"], HOTEL_CATEGORY_ID)
-        self.assertEqual(params["radius"], "20000")
+        self.assertEqual((params["latitude"], params["longitude"]), (7.2906,80.6336))
+        self.assertEqual(",".join(params["category_ids"]), HOTEL_CATEGORY_ID)
+        self.assertEqual(params["radius"], 20000)
         for forbidden_parameter in (
             "availability",
             "checkInDate",
@@ -455,8 +433,8 @@ class HotelDiscoveryFoursquareTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recommendation_engine.MAXIMUM_ROUTE_MATRIX_CANDIDATES, 19)
         self.assertEqual(recommendation_engine.DEFAULT_RECOMMENDATION_RESULTS, 6)
         self.assertEqual(recommendation_engine._provider_search_result_limit(1), 19)
-        self.assertEqual(HOTEL_CATEGORY_ID, "4bf58dd8d48988d1fa931735")
-        self.assertEqual(RESTAURANT_CATEGORY_ID, "4d4b7105d754a06374d81259")
+        self.assertEqual(HOTEL_CATEGORY_ID, "kindhotel")
+        self.assertEqual(RESTAURANT_CATEGORY_ID, "kindrestaurant")
         self.assertEqual(
             [len(group) for group in GENERIC_ATTRACTION_GROUPS.values()],
             [8, 8, 8, 4],

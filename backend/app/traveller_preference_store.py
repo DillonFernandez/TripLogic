@@ -20,8 +20,18 @@ def reference(db, uid):
     return db.collection("users").document(uid).collection("travelPreferences").document("current")
 
 
+def _current_profile(stored):
+    """Unversioned event hashes cannot prove independent place provenance."""
+    data = dict(stored or {})
+    if data.get("placeSchema") is None:
+        if "learning" in data:
+            data["archivedLearning"] = data.pop("learning")
+        data["placeSchema"] = "open-v1"
+    return data
+
+
 def read_preferences(db, uid):
-    return reference(db, uid).get(timeout=3, retry=None).to_dict() or {}
+    return _current_profile(reference(db, uid).get(timeout=3, retry=None).to_dict())
 
 
 class PreferenceChange(BaseModel):
@@ -59,7 +69,7 @@ def public_profile(data: dict) -> dict:
 
 @firestore.transactional
 def _change(transaction, document, change):
-    data = document.get(transaction=transaction).to_dict() or {}
+    data = _current_profile(document.get(transaction=transaction).to_dict())
     if change.revision != data.get("revision", "0"):
         raise HTTPException(409, "Your preferences changed. Reload them before trying again.")
     if change.action in {"setManual", "removeManual"}:
@@ -82,7 +92,7 @@ def _change(transaction, document, change):
 def stage_learning(transaction, db, uid, baseline, events):
     """Read before the caller's first write, so one turn can commit atomically."""
     document = reference(db, uid)
-    data = document.get(transaction=transaction).to_dict() or {}
+    data = _current_profile(document.get(transaction=transaction).to_dict())
     if (not baseline.get("learningEnabled", True)
             or baseline.get("learningGeneration") != data.get("learningGeneration")):
         return None

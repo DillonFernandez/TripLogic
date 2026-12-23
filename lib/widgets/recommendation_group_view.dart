@@ -42,9 +42,7 @@ class RecommendationGroupView extends StatelessWidget {
                   children: [
                     Text(
                       _groupTitle(group.recommendationType),
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: 18,
-                      ),
+                      style: theme.textTheme.titleLarge?.copyWith(fontSize: 18),
                     ),
                     if (group.travellerQuery != null) ...[
                       const SizedBox(height: 2),
@@ -113,6 +111,37 @@ class RecommendationGroupView extends StatelessWidget {
               if (recommendation != recommendations.last)
                 const SizedBox(height: 12),
             ],
+          if (recommendations.any(
+            (place) =>
+                place.id.startsWith('ov:') || place.id.startsWith('osm:'),
+          ))
+            TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Place data'),
+                  content: const SingleChildScrollView(
+                    child: SelectableText(
+                      'Overture Maps Foundation\nCDLA-Permissive-2.0 and CC0-1.0\n'
+                      'https://docs.overturemaps.org/attribution/\n\n'
+                      '© OpenStreetMap contributors · ODbL 1.0\n'
+                      'https://www.openstreetmap.org/copyright\n'
+                      'Sri Lanka extract by Geofabrik. Records were filtered, '
+                      'categorised and deduplicated.\n\n'
+                      'Download the data and licence terms\n'
+                      'https://github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222',
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+              ),
+              child: const Text('Overture Maps · © OpenStreetMap contributors'),
+            ),
         ],
       ),
     );
@@ -158,10 +187,6 @@ class _PlaceRecommendationCard extends StatelessWidget {
           icon: Icons.location_on_outlined,
           text: recommendation.location!.displayAddress!,
         ),
-      _InformationRow(
-        icon: Icons.star_outline_rounded,
-        text: _ratingDescription(recommendation.rating),
-      ),
       _InformationRow(
         icon: Icons.access_time_rounded,
         text: _hoursDescription(recommendation.hours),
@@ -509,7 +534,8 @@ class _InformationRow extends StatelessWidget {
           width: 28,
           height: 28,
           decoration: BoxDecoration(
-            color: statusColor?.withValues(alpha: .14) ??
+            color:
+                statusColor?.withValues(alpha: .14) ??
                 AppTheme.controlSurface(colors),
             borderRadius: AppRadii.smallAll,
           ),
@@ -576,14 +602,6 @@ String _routeDescription(RecommendationRoute route) {
   }
 
   return parts.join(' · ');
-}
-
-String _ratingDescription(double? rating) {
-  if (rating == null) {
-    return 'Rating: Not available';
-  }
-
-  return 'Rating: ${rating.toStringAsFixed(1)}/10';
 }
 
 String _hoursDescription(RecommendationOpeningHours? hours) {

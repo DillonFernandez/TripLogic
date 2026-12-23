@@ -3,6 +3,8 @@
 
 # Environment variables
 .env
+/data/places-*/
+!/data/places-20261222/
 
 # Python virtual environment
 .venv/

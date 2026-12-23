@@ -1,11 +1,10 @@
 # Sri Lanka venue accessibility evidence
 
 This is a small curated catalogue. Trip Logic never calls OpenStreetMap, Overpass,
-or a venue website during a recommendation request. Foursquare discovery and
-normalization are unchanged. The backend matches existing results at request time
+or a venue website during a recommendation request. Discovery uses local open indexes. The backend matches existing results at request time
 using an exact reviewed name or alias, locality, provider category, Sri Lankan
 boundary, and distance from an independently sourced venue anchor. It keeps no
-Foursquare identifiers in the catalogue.
+provider identifiers in the catalogue.
 
 - `sri_lanka_osm.json` contains selected OpenStreetMap data under the
   [Open Data Commons Open Database License](https://www.openstreetmap.org/copyright).

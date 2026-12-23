@@ -138,6 +138,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             ("load_conversation_state", Mock(side_effect=self.load)),
             ("validate_traveller_message", Mock()),
             ("persist_conversation_response", Mock(side_effect=self.save)),
+            ("persist_conversation_failure", Mock()),
             ("load_recommendation_pages", Mock(side_effect=lambda state: (self.saved, self.pool) if self.saved else None)),
             ("generate_conversation_recommendations", self.dispatch),
             ("get_conversation_interpreter", Mock(side_effect=AssertionError("Paging and acceptance must not use the model"))),

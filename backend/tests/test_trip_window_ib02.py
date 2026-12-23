@@ -347,6 +347,8 @@ class TripWindowConversationTests(unittest.IsolatedAsyncioTestCase):
         stack.enter_context(patch.object(window,"sri_lanka_now",return_value=NOW))
         for name,value in (("get_processed_response",Mock(return_value=None)),("load_conversation_state",Mock(side_effect=self.load)),
             ("validate_traveller_message",Mock()),("persist_conversation_response",Mock(side_effect=self.save)),
+            ("load_recommendation_pages", Mock(return_value=None)),
+            ("persist_conversation_failure", Mock()),
             ("get_conversation_interpreter",Mock(return_value=self.interpreter)),("generate_conversation_recommendations",self.runner),
             ("build_conversation_itinerary",self.builder),("resolve_sri_lankan_location",self.geocoder)):
             stack.enter_context(patch.object(conversation_router,name,value))
