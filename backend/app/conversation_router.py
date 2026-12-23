@@ -461,7 +461,7 @@ def _has_current_confirmation_summary(context: TravelContext) -> bool:
 def _leaves_it_open(text: str) -> bool:
     """A reply that answers an open question without adding a preference."""
     return _is_simple_confirmation(text) or bool(re.fullmatch(
-        r"(?:idk|dunno|i don'?t (?:know|mind|care)|any(?:thing|time|where)?|whatever|whenever|wherever|either|you (?:choose|decide|pick)|"
+        r"(?:idk[ ,]+)?(?:idk|dunno|i don'?t (?:know|mind|care)|any(?:thing|time|where)?|whatever|whenever|wherever|either|you (?:choose|decide|pick)|"
         r"u (?:choose|decide|pick)|up to (?:you|u)|not sure|no idea|doesn'?t matter|surprise me|yeah|yep|yup|sure|go on(?: then)?)"
         r"(?: (?:is )?(?:fine|ok|okay|good|works))?[.! ]*", text.strip().casefold().replace("’", "'"),
     ))

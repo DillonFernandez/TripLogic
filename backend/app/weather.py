@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from datetime import date, datetime, timedelta
 from time import monotonic
 from typing import Any
@@ -27,6 +28,7 @@ _pending: dict[tuple, asyncio.Future] = {}
 _limits: dict[int, asyncio.Semaphore] = {}
 _outages: dict[int, float] = {}
 _clients: dict[tuple, httpx.AsyncClient] = {}
+provider_status = {"weather": "not checked yet"}
 
 _CONDITIONS = {
     "Clear sky": {0}, "Mainly clear": {1}, "Partly cloudy": {2}, "Overcast": {3},
@@ -176,14 +178,20 @@ async def _request_forecast(params: dict[str, Any]) -> httpx.Response:
             try:
                 response = await client.get(OPEN_METEO_FORECAST_URL, params=params)
                 response.raise_for_status()
+                provider_status["weather"] = "ok"
                 return response
             except httpx.HTTPStatusError as error:
                 code = error.response.status_code
                 logger.warning("TRIP_LOGIC_WEATHER status=%s reason=%s", code, error.response.text[:200])
+                provider_status["weather"] = "usage limit reached" if code == 429 else f"provider error {code}"
+                if code == 429:
+                    limit = re.search(r"\b(minutely|hourly|daily|monthly|concurrent)\b", error.response.text, re.I)
+                    provider_status["weather"] += f" ({limit[1].lower()})" if limit else ""
                 if delay is None or (code != 429 and code < 500):
                     raise
             except httpx.RequestError as error:
                 logger.warning("TRIP_LOGIC_WEATHER error=%s", type(error).__name__)
+                provider_status["weather"] = f"unreachable ({type(error).__name__})"
                 if delay is None:
                     _outages[loop_id] = monotonic() + _OUTAGE_SECONDS
                     raise

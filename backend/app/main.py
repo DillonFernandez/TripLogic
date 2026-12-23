@@ -32,7 +32,7 @@ from app.recommendation_engine import (
 from app.recommendation_models import (
     RecommendationRequest,
 )
-from app.weather import get_weather_forecast
+from app.weather import get_weather_forecast, provider_status
 from app.conversation_router import router as conversation_router
 from app.traveller_preference_store import router as traveller_preference_router
 
@@ -116,6 +116,7 @@ async def health_check() -> dict[str, str]:
         "status": "ok",
         "app": settings.app_name,
         "environment": settings.environment,
+        **provider_status,
     }
 
 
