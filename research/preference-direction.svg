@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="600" viewBox="0 0 940 600" role="img" aria-labelledby="title desc">
+<title id="title">Category utility changes relative to neutral</title>
+<desc id="desc">Avoidance has negative and preference has positive utility across all eleven categories. These are fixed-model contrasts, not empirical accuracy.</desc>
+<rect width="940" height="600" fill="#fafbfc"/>
+<g font-family="Arial, sans-serif" font-size="15" fill="#122f42">
+<text x="28" y="41" font-size="25" font-weight="bold">What changes when preference direction changes?</text>
+<text x="28" y="71">Trip Logic · Fixed attraction model v1 · Signed contrast v2 · Exposure held constant</text>
+<g font-weight="bold" text-anchor="middle"><text x="419" y="107" fill="#b64827">Avoid</text><text x="571" y="107">Neutral</text><text x="722" y="107" fill="#08736b">Prefer</text></g>
+<text x="28" y="143">Beaches</text><rect x="431" y="130" width="140" height="16" fill="#b64827"/><rect x="571" y="130" width="140" height="16" fill="#08736b"/><text x="421" y="143" text-anchor="end">−0.1487</text><text x="721" y="143">+0.1487</text>
+<text x="28" y="180">Bodies of Water</text><rect x="482" y="167" width="89" height="16" fill="#b64827"/><rect x="571" y="167" width="89" height="16" fill="#08736b"/><text x="472" y="180" text-anchor="end">−0.0942</text><text x="670" y="180">+0.0942</text>
+<text x="28" y="217">Farms</text><rect x="536" y="204" width="35" height="16" fill="#b64827"/><rect x="571" y="204" width="35" height="16" fill="#08736b"/><text x="526" y="217" text-anchor="end">−0.0374</text><text x="616" y="217">+0.0374</text>
+<text x="28" y="254">Gardens</text><rect x="516" y="241" width="55" height="16" fill="#b64827"/><rect x="571" y="241" width="55" height="16" fill="#08736b"/><text x="506" y="254" text-anchor="end">−0.0587</text><text x="636" y="254">+0.0587</text>
+<text x="28" y="291">Historic Sites</text><rect x="447" y="278" width="124" height="16" fill="#b64827"/><rect x="571" y="278" width="124" height="16" fill="#08736b"/><text x="437" y="291" text-anchor="end">−0.1323</text><text x="705" y="291">+0.1323</text>
+<text x="28" y="328">Museums</text><rect x="477" y="315" width="94" height="16" fill="#b64827"/><rect x="571" y="315" width="94" height="16" fill="#08736b"/><text x="467" y="328" text-anchor="end">−0.1001</text><text x="675" y="328">+0.1001</text>
+<text x="28" y="365">National Parks</text><rect x="468" y="352" width="103" height="16" fill="#b64827"/><rect x="571" y="352" width="103" height="16" fill="#08736b"/><text x="458" y="365" text-anchor="end">−0.1095</text><text x="684" y="365">+0.1095</text>
+<text x="28" y="402">Nature &amp; Wildlife Areas</text><rect x="456" y="389" width="115" height="16" fill="#b64827"/><rect x="571" y="389" width="115" height="16" fill="#08736b"/><text x="446" y="402" text-anchor="end">−0.1227</text><text x="696" y="402">+0.1227</text>
+<text x="28" y="439">Religious Sites</text><rect x="330" y="426" width="241" height="16" fill="#b64827"/><rect x="571" y="426" width="241" height="16" fill="#08736b"/><text x="320" y="439" text-anchor="end">−0.2560</text><text x="822" y="439">+0.2560</text>
+<text x="28" y="476">Waterfalls</text><rect x="435" y="463" width="136" height="16" fill="#b64827"/><rect x="571" y="463" width="136" height="16" fill="#08736b"/><text x="425" y="476" text-anchor="end">−0.1448</text><text x="717" y="476">+0.1448</text>
+<text x="28" y="513">Zoological Gardens</text><rect x="468" y="500" width="103" height="16" fill="#b64827"/><rect x="571" y="500" width="103" height="16" fill="#08736b"/><text x="458" y="513" text-anchor="end">−0.1095</text><text x="684" y="513">+0.1095</text>
+<path d="M571 115V530" stroke="#122f42" stroke-width="1.5"/>
+<text x="28" y="556">Values are changes in model utility, not probabilities or measured user satisfaction.</text>
+<text x="28" y="580">Only Beaches and Museums have direct labels in both the app and the proposed development comparison.</text>
+</g></svg>
