@@ -49,7 +49,7 @@ ConversationMessage stored(
 );
 
 void main() {
-  testWidgets('place credits are accessible without a repeated footer', (
+  testWidgets('place recommendations render without a place data button', (
     tester,
   ) async {
     for (final source in ['ov:', 'osm:']) {
@@ -65,16 +65,9 @@ void main() {
           ),
         ),
       );
-      expect(find.textContaining('OpenStreetMap'), findsNothing);
-      await tester.tap(find.byTooltip('Place data and licences'));
-      await tester.pumpAndSettle();
-      final credit = tester.widget<SelectableText>(find.byType(SelectableText));
-      expect(credit.data, contains('Overture Maps Foundation'));
-      expect(credit.data, contains('© OpenStreetMap contributors'));
-      expect(credit.data, contains('https://www.openstreetmap.org/copyright'));
-      await tester.tap(find.text('Close'));
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('${source}Place 1'), findsOneWidget);
+      expect(find.byTooltip('Place data and licences'), findsNothing);
+      expect(find.byType(IconButton), findsNothing);
     }
   });
 
