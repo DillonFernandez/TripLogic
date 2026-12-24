@@ -188,6 +188,8 @@ Context extraction rules:
     separately. Never ask how many
     people are travelling or infer a total. Preserve solo, couple, family,
     friends, business and mixed compositions. Leave travellerType unset if no supported category fits.
+    Use friends group only when they are friends, not for colleagues or people
+    at a conference.
     Apply clear corrections without changing unrelated facts.
 31. A directly requested recommendation group is required.
 32. Use startNewTrip only when the traveller explicitly requests a new
