@@ -68,6 +68,10 @@ def _names_category(value: str, category: str) -> bool:
 _NATURE = re.compile(r"(?:quiet |peaceful |calm )?(?:nature|natural)(?: (?:places?|spots?|sites?|attractions?))?", re.I)
 _NATURAL_PLACE = re.compile(
     r"\b(?:parks?|gardens?|lakes?|lagoons?|beach(?:es)?|forests?|nature|mountains?|waterfalls?|rivers?|wildlife|trails?)\b", re.I)
+# Broad wishes that a matching place type answers on its own, with nothing left to check.
+_KIND = r"(?: (?:places?|spots?|sites?|trails?|attractions?))?"
+_BROAD_WISH = re.compile(rf"(?:wildlife|scenic|histor(?:y|ic|ical)|heritage){_KIND}", re.I)
+_HIKING = re.compile(rf"(?:hik(?:es?|ing)|treks?|trekking){_KIND}", re.I)
 _QUIET = re.compile(r"\b(?:quiet\w*|peaceful|calm|uncrowded|not (?:too )?(?:busy|crowded))\b", re.I)
 _SPECIAL_MENU = re.compile(r"\b(?:fast food|pizza|burgers?|desserts?|ice cream|bakery|juice|tea|coffee|caf[eé]|bubble tea)\b", re.I)
 
@@ -188,7 +192,9 @@ def evaluate_preferences(
             matched.extend(relevant_names)
             # A suitable place category does not establish the availability,
             # difficulty, or other details of the activity itself.
-            if relevant_names and _NATURE.fullmatch(value.strip()):
+            plain = value.strip()
+            if relevant_names and (_NATURE.fullmatch(plain) or _BROAD_WISH.fullmatch(plain)
+                                   or _HIKING.fullmatch(plain) and "Hiking Trail" in relevant_names):
                 continue
             if not any(_names_category(value, name) for name in relevant_names):
                 unverified.append(value)

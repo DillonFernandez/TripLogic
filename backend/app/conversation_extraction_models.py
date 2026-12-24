@@ -554,9 +554,9 @@ class TravelContextPatch(CamelModel):
 
     @field_validator("request_groups", mode="before")
     @classmethod
-    def ignore_empty_addition(cls, value: object) -> object:
-        """Adding nothing changes nothing, as when an activity has no search type."""
-        if isinstance(value, dict) and value.get("operation") == "add" and not value.get("groups") and not value.get("targets"):
+    def ignore_empty_request(cls, value: object) -> object:
+        """Adding or swapping in nothing changes nothing, as when an activity has no search type."""
+        if isinstance(value, dict) and value.get("operation") in {"add", "replace"} and not value.get("groups"):
             return None
         return value
 
