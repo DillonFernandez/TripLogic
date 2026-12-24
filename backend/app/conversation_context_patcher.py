@@ -762,6 +762,8 @@ def apply_conversation_interpretation(
             identity for group in context_data["request_groups"] for identity in group["selected_place_ids"]
         ))
 
+    _share_current_location(context_data["request_groups"], current_context)
+
     if len(context_data["request_groups"]) > MAXIMUM_REQUEST_GROUPS:
         raise ContextPatchClarificationRequired(
             f"Trip Logic can keep up to {MAXIMUM_REQUEST_GROUPS} recommendation groups in one trip. "
@@ -885,6 +887,18 @@ def apply_conversation_interpretation(
     updated_context = TravelContext.model_validate(context_data)
 
     return refresh_missing_fields(updated_context)
+
+
+def _share_current_location(groups: list[dict], before: TravelContext) -> None:
+    """A later request in a chat about places near the traveller uses that same location."""
+    areas = [group.search_location for group in before.request_groups if group.search_location is not None]
+    if not areas or any(area.source is not TravelLocationSource.CURRENT for area in areas):
+        return
+    for group in groups:
+        area = group.get("search_location")
+        if area is None or not area.get("verified") and re.fullmatch(
+                r"(?:my |our |the )?(?:approximate )?(?:current )?(?:location|area)|nearby|here|near me", (area.get("display_name") or "").strip(), re.I):
+            group["search_location"] = areas[0].model_dump(mode="python")
 
 
 def _apply_scalar_patch(

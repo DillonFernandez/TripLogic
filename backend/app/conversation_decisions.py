@@ -145,7 +145,7 @@ def validate_requested_action(
     if action is Action.USE_CURRENT_LOCATION:
         patches = [p for p in (patch.starting_location, patch.final_ending_location) if p is not None]
         if not patches or any(p.source is not ExtractedLocationSource.CURRENT for p in patches) or device_location is None:
-            return ActionValidation("I cannot use the current location without a supplied GPS location and a clear starting or ending location target. No action was applied.")
+            return ActionValidation("I don't have your location for that yet. Say \"near me\" with what you want to find, or tell me the town.")
     if action is Action.SEARCH_LOCATION:
         searched = any(p is not None and p.source is ExtractedLocationSource.SEARCHED
                        for p in (patch.starting_location, patch.final_ending_location))
