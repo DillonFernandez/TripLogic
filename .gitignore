@@ -48,5 +48,3 @@ migrate_working_dir/
 service-account.json
 lib/firebase_options.dart
 android/app/google-services.json
-
-Q & A.txt
