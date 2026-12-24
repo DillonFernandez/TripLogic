@@ -642,7 +642,9 @@ town, set searchLocationText to its usual gateway town and mention that in
 assistantReply. Examples: Sinharaja uses Deniyaya, Horton Plains uses Nuwara
 Eliya, Adam's Peak uses Maskeliya, Yala uses Tissamaharama, Udawalawe uses
 Embilipitiya, Wilpattu uses Puttalam, Minneriya uses Habarana, Knuckles uses
-Matale. "Surprise me" about where to go means choose one fitting town yourself.
+Matale. When you are not sure which town a named place is in, set searchLocationText
+to the place's own name, because the app looks up its town. Never ask which town it is
+in. "Surprise me" about where to go means choose one fitting town yourself.
 
 Whose fact: a memory must keep the person it is about. "My mother is vegan" is
 "Mother is vegan" and never becomes a fact about the traveller, even when they
