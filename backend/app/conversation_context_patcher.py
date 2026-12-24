@@ -41,14 +41,15 @@ from app.conversation_models import (
     TravelRequestKind,
 )
 from app.sri_lanka_boundary import is_supported_coordinate
-from app.conversation_trip_window import TIMING_FIELDS, resolve_timing_details
+from app.conversation_trip_window import TIMING_FIELDS, booked_nights_end, resolve_timing_details
 from app.conversation_time_parser import NUMBER_WORDS
 from app.conversation_party import (
     PARTY_ISSUES,
     asks_for_headcount,
     correct_description_age,
     literal_ages,
-    composition_without_quantities,
+    party_description,
+    stated_party,
 )
 from app.conversation_decisions import SUPPORTED_MODE_WORDS, is_mode_advice, requests_wheelchair_mode, unresolved_mode_request
 from app.conversation_preference_rules import activity_presets
@@ -590,6 +591,13 @@ def apply_conversation_interpretation(
         cleared_fields={field for field in TIMING_FIELDS if getattr(patch, field) is not None and getattr(patch, field).operation is PatchOperation.CLEAR},
     )
     start_date, end_date = context_data.get("trip_start_date"), context_data.get("trip_end_date")
+    stay = next((place["notes"] for place in context_data["fixed_places"] if place["id"].startswith("booked-base-")), None)
+    if (end_date is None or end_date == start_date) and (
+        patch.booked_hotel_stay is not None or start_date != current_context.trip_start_date
+    ) and not re.search(r"\b(?:one|single|same)[ -]day\b|\bday trip\b", traveller_message, re.I):
+        # A hotel booked for two nights means the trip lasts until checkout.
+        end_date = booked_nights_end(start_date, stay) or end_date
+        context_data["trip_end_date"] = end_date
     if start_date is not None and end_date is not None and end_date < start_date:
         raise ContextPatchClarificationRequired(
             "The end date would be before the start date. Which dates should I use?"
@@ -597,12 +605,14 @@ def apply_conversation_interpretation(
 
     for field in ("traveller_type", "travel_party_description"):
         party_patch = getattr(patch, field)
-        if party_patch is None:
+        described = field == "travel_party_description"
+        if party_patch is None and not (described and stated_party(traveller_message) and (
+                context_data.get(field) is None or _message_explicitly_mentions_party(traveller_message))):
             continue
         current_value = context_data.get(field)
-        new_value = _apply_scalar_patch(patch=party_patch)
-        if field == "travel_party_description" and new_value is not None:
-            new_value = composition_without_quantities(new_value)
+        new_value = _apply_scalar_patch(patch=party_patch) if party_patch is not None else None
+        if described and (party_patch is None or new_value is not None):
+            new_value = party_description(new_value, traveller_message)
             if new_value is None:
                 continue
         if new_value != current_value and _should_allow_party_patch(
@@ -616,10 +626,17 @@ def apply_conversation_interpretation(
         (issue for issue in context_data["uncertainties"] if issue.startswith(PARTY_ISSUES)), None
     )
     ages, age_issue = literal_ages(traveller_message, context_data["traveller_ages"])
+    if (current_context.traveller_type is not None
+            and context_data["traveller_type"] != current_context.traveller_type):
+        # Ages and numbers given for the earlier group do not describe the new one.
+        if ages == current_context.traveller_ages:
+            ages = []
+        if context_data["travel_party_description"] == current_context.travel_party_description:
+            context_data["travel_party_description"] = None
     context_data["traveller_ages"] = ages
 
     unresolved_mode = unresolved_mode_request(traveller_message, interpretation)
-    if confirmed_question and "do you mean a bicycle" in confirmed_question and current_context.unresolved_travel_mode:
+    if confirmed_question and "do you mean a bicycle" in confirmed_question:
         context_data.update(travel_modes=["cycling"], unresolved_travel_mode=None)
     elif unresolved_mode is not None:
         context_data["unresolved_travel_mode"] = unresolved_mode
@@ -632,7 +649,10 @@ def apply_conversation_interpretation(
         or SUPPORTED_MODE_WORDS.search(traveller_message)
         or patch.travel_modes.operation is PatchOperation.CLEAR
     ):
-        if "wheelchair" not in patch.travel_modes.values:
+        if "wheelchair" not in patch.travel_modes.values or re.search(
+            r"\bwheelchair\b(?=.*\b(?:routes?|routing|journeys?|directions|travel(?:ling|ing)?|get around)\b)|"
+            r"\b(?:routes?|routing|journeys?|directions|travel(?:ling|ing)?|get around)\b.*\bwheelchair\b", traveller_message, re.I,
+        ):
             context_data["travel_modes"] = _apply_enum_list_patch(
                 current_values=context_data.get("travel_modes", []),
                 patch=patch.travel_modes,
@@ -883,26 +903,30 @@ def _apply_location_patch(
         )
 
     if device_location is not None:
-        supported = (device_location.approximate is not True or device_location.accuracy_metres is not None) and is_supported_coordinate(
-            device_location.latitude, device_location.longitude,
-            uncertainty_metres=device_location.accuracy_metres or 0,
-        )
-        return TravelLocation(
-            display_name="Approximate current location" if device_location.approximate else "Current location",
-            source=TravelLocationSource.CURRENT,
-            latitude=device_location.latitude,
-            longitude=device_location.longitude,
-            verified=supported,
-            country_code="LK" if supported else None,
-            gps_accuracy_metres=device_location.accuracy_metres,
-            gps_captured_at=device_location.captured_at,
-            gps_approximate=device_location.approximate,
-        )
+        return current_device_location(device_location)
 
     return TravelLocation(
         display_name="Current location",
         source=TravelLocationSource.CURRENT,
         verified=False,
+    )
+
+
+def current_device_location(device_location: ConversationDeviceLocation) -> TravelLocation:
+    supported = (device_location.approximate is not True or device_location.accuracy_metres is not None) and is_supported_coordinate(
+        device_location.latitude, device_location.longitude,
+        uncertainty_metres=device_location.accuracy_metres or 0,
+    )
+    return TravelLocation(
+        display_name="Approximate current location" if device_location.approximate else "Current location",
+        source=TravelLocationSource.CURRENT,
+        latitude=device_location.latitude,
+        longitude=device_location.longitude,
+        verified=supported,
+        country_code="LK" if supported else None,
+        gps_accuracy_metres=device_location.accuracy_metres,
+        gps_captured_at=device_location.captured_at,
+        gps_approximate=device_location.approximate,
     )
 
 

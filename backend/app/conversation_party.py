@@ -1,4 +1,4 @@
-"""Keeps who is travelling and their ages without storing headcounts."""
+"""Keeps who is travelling, how many were stated and their ages."""
 
 from __future__ import annotations
 
@@ -35,6 +35,34 @@ _AGE_CHANGE = re.compile(
 )
 
 PARTY_ISSUES = ("The supplied ages ", "Which traveller's age ")
+
+
+_STATED_PARTY = re.compile(
+    rf"\b(?:(me|i|myself|us) and |with (?:my )?)?((?:family|group|party) of {_CARDINAL}(?! (?:year|day|night|hour))"
+    rf"|(?<![\w.-]){_CARDINAL}\s+{_PARTY_NOUN}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:{_CARDINAL}|an?)\s+{_PARTY_NOUN})*)\b", re.I,
+)
+
+
+def stated_party(message: str) -> str | None:
+    """The size of the party in the traveller's own words, such as "2 adults and 2 kids"."""
+    match = _STATED_PARTY.search(message)
+    if match is None or re.search(r"[-+.]\d|\d\.\d", match[2]):
+        return None
+    size = re.sub(r"\bof us\b", "people", re.sub(r"\btravell?ers?\b", "people", match[2].casefold()))
+    return f"you and {size}" if match[1] else size
+
+
+def party_description(value: str | None, message: str) -> str | None:
+    """Keeps a number only when the traveller stated it."""
+    stated = stated_party(message)
+    if value is None or stated and not re.search(_CARDINAL, value, re.I):
+        return stated or value
+    numbers = re.findall(rf"\b{_CARDINAL}\b", value.casefold())
+    if all(re.search(rf"\b{re.escape(number)}\b", message.casefold()) for number in numbers) and not re.fullmatch(
+        QUANTITY_PATTERN, value.strip(), re.I,
+    ):
+        return re.sub(r"\btravell?ers\b", "people", value)
+    return stated or composition_without_quantities(value)
 
 
 def composition_without_quantities(description: str) -> str | None:

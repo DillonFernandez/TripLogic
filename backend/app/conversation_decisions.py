@@ -23,7 +23,10 @@ _WHEELCHAIR_MODE = re.compile(
     r"\b(?:by|(?:travel|go|get around) (?:in|using))\s+(?:a |my |our |the )?wheelchair\b(?![- ]accessib)|"
     r"\b(?:use|choose|want|need|prefer|switch to) wheelchair (?:routing|mode|travel)\b|"
     r"\b(?:using (?:a |my |our )?wheelchair to (?:travel|get around)|"
-    r"(?:or|versus) wheelchair|wheelchair (?:or|versus))\b",
+    r"(?:or|versus) wheelchair|wheelchair (?:or|versus))\b|"
+    r"\b(?:change|switch|set|make|turn|convert)\b[^.;!?]{0,40}?\b(?:to|into|as) (?:a |the )?wheelchair\b(?![- ](?:accessib|friendly|access))|"
+    r"\bwheelchair(?:[- ](?:accessible|friendly))? (?:routes?|routing|directions?)\b|"
+    r"\b(?:travel|transport|route) (?:mode|method)(?: (?:to|is|as|should be|will be))?:? (?:a )?wheelchair\b(?![- ](?:accessib|friendly|access))",
     re.I,
 )
 UNSUPPORTED_MODE_WORDS = re.compile(
@@ -33,13 +36,15 @@ UNSUPPORTED_MODE_WORDS = re.compile(
 
 
 def is_mode_advice(text: str) -> bool:
+    if re.search(r"\b(?:can|could|would|will) you (?:please )?(?:change|switch|set|make|use|plan|build|give|show)\b", text, re.I):
+        return False  # A polite request, not a question about what is possible.
     return bool("?" in text and re.search(r"\b(?:can|could|should|best|recommend|possible)\b", text, re.I)
                 and not re.search(r"\b(?:i want|i will|i'll|we will|we'll)\b", text, re.I))
 
 
 def requests_wheelchair_mode(text: str) -> bool:
     return any(
-        not re.search(r"\b(?:not|no|don't|do not|instead of|rather than)\s+$", text[:match.start()], re.I)
+        not re.search(r"\b(?:not|no|don't|do not|instead of|rather than|without)\s+(?:(?:want|need|use) )?(?:an? |the )?$", text[:match.start()], re.I)
         for match in _WHEELCHAIR_MODE.finditer(text)
     )
 

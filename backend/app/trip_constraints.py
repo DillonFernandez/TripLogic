@@ -145,6 +145,40 @@ def _scope(clause: str) -> str | None:
     return ("hotel", "restaurant", "attraction")[next(iter(matches))] if matches else "all"
 
 
+_LEAD = re.compile(
+    r"^(?:please )?(?:and |but |also |so )?(?:(?:i|we|they|he|she)(?:'d)? )?(?:really |also )?"
+    r"(?:must have|must be|must|needs?|requires?|wants?|prefers?|(?:would )?like|ideally|only)(?: to have| to be| to)?(?: an?| the)? ", re.I,
+)
+
+
+def _short_request(clause: str, literals: set[str]) -> str:
+    """The need itself, without the rest of the message around it."""
+    quoted = [match[0] for literal in literals if (match := re.search(re.escape(literal), " ".join(clause.split()), re.I))]
+    text = min(quoted, key=len) if quoted else (match[0] if (match := _UNSUPPORTED.search(clause)) else clause)
+    return re.sub(r"\s+please$", "", _LEAD.sub("", text).strip(" ,.;"), flags=re.I) or text
+
+
+_PLACE_KINDS = {
+    "nature": r"nature|natural|forest|park|garden|waterfall|lake|mountain|hik\w*|trail|reserve|sanctuary|beach|river|viewpoint|lookout",
+    "temple": r"temples?|shrine|kovil|vihara\w*|monastery|church|mosque|spiritual|buddhist|hindu",
+    "museum": r"museums?|galler\w*",
+    "beach": r"beach\w*",
+    "waterfall": r"waterfalls?",
+    "park": r"parks?",
+    "garden": r"gardens?",
+    "hotel": r"hotels?|resorts?|lodging|hostels?|guest ?houses?|accommodation",
+    "restaurant": r"restaurants?|caf[eé]s?|coffee|food|dining|diners?|bakery",
+}
+
+
+def _concerns(item: TripConstraint, names: tuple[str, ...]) -> bool:
+    """False when an unchecked wish names a different kind of place."""
+    if item.kind != "unverified" or not names:
+        return True
+    wanted = [pattern for kind, pattern in _PLACE_KINDS.items() if re.search(rf"\b{kind}s?\b", str(item.value), re.I)]
+    return not wanted or any(re.search(rf"\b(?:{pattern})\b", name, re.I) for pattern in wanted for name in names)
+
+
 def _unverified(clause: str, scope: str, strength: str) -> TripConstraint:
     return TripConstraint(kind="unverified", scope=scope, strength=strength, value=" ".join(clause.casefold().split()), wording=clause)
 
@@ -246,10 +280,10 @@ def update_constraints(
                 if attribute := accessibility_attribute(match[0].replace("wheelchair-", "wheelchair ", 1)
                                                         if "wheelchair-friendly" in match[0].casefold() else match[0]):
                     items.append(TripConstraint(kind="venueAccess", scope=scope, subject=subject, strength=strength,
-                                                value=attribute, wording=clause))
+                                                value=attribute, wording=match[0]))
         elif (_UNSUPPORTED.search(clause) or
               any(literal and (literal == normalized or literal in normalized) for literal in literals)) and _STRENGTH.search(clause):
-            items.append(_unverified(clause, scope or "all", strength))
+            items.append(_unverified(_short_request(clause, literals), scope or "all", strength))
         for item in items:
             if item.key in parsed and (parsed[item.key].value, parsed[item.key].exclusive) != (item.value, item.exclusive):
                 raise ConstraintConflict("You provided conflicting constraints for the same places. Which limit or priority should I keep?")
@@ -284,7 +318,7 @@ def constraint_problem(items: list[TripConstraint], *, route_origin: bool, mode:
 def matching_constraints(items, scope: str, kinds: tuple[str, ...] = ()):
     subjects = {word.casefold().replace("é", "e") for kind in kinds for word in _SUBJECT.findall(kind)}
     return tuple(item for item in items if item.scope in {"all", scope}
-                 and (item.subject is None or item.subject in subjects))
+                 and (item.subject is None or item.subject in subjects) and _concerns(item, kinds))
 
 
 def constraint_access_needs(items) -> tuple[str, ...]:
@@ -307,28 +341,29 @@ def evaluate_constraints(
     result = []
     category_subjects = {word.casefold().replace("é", "e") for name in venue_categories for word in _SUBJECT.findall(name)}
     for item in items:
+        if not _concerns(item, venue_categories) or item.subject is not None and category_subjects - {item.subject} == category_subjects != set():
+            continue
         if item.subject is not None and item.subject not in category_subjects:
-            result.append(ConstraintCheck(item, "unknown",
-                                          f"The returned place categories do not verify a {item.subject} match."))
+            result.append(ConstraintCheck(item, "unknown", f"I couldn't confirm that this is a {item.subject}."))
         elif item.kind == "unverified":
-            result.append(ConstraintCheck(item, "unknown", "No authorized provider evidence verifies this condition."))
+            result.append(ConstraintCheck(item, "unknown", "I couldn't check this for this place."))
         elif item.kind == "venueAccess":
             attribute = next((value for value in (access or {}).get("attributes", []) if value["attribute"] == item.value), None)
             status = ({"supported": "met", "unsuitable": "conflict"}.get(attribute["status"], "unknown")
                       if attribute else "unknown")
-            detail = ("The existing catalogue supports this venue attribute." if status == "met"
-                      else "The catalogue documents a barrier." if status == "conflict"
-                      else "Current, matching evidence for this individual facility is incomplete.")
+            detail = ("The place's listing says it has this." if status == "met"
+                      else "The place's listing says it does not have this." if status == "conflict"
+                      else "The place's listing doesn't say, so please check with them.")
             result.append(ConstraintCheck(item, status, detail))
         else:
             is_time = item.kind == "travelTimeLimit"
             value = seconds if is_time else metres
             if value is None:
-                status, detail = "unknown", "The selected mode has no verified directed route estimate from the trip origin."
+                status, detail = "unknown", "I couldn't get a route from the start of your trip."
             else:
                 within_limit = value < item.value if item.exclusive else value <= item.value
                 status = "met" if within_limit else "conflict"
-                amount = f"{value / 60:.2f} min" if is_time else f"{value / 1000:.2f} km"
-                detail = f"OpenRouteService estimated {amount} one way from the trip origin."
+                amount = f"{value / 60:.0f} min" if is_time else f"{value / 1000:.1f} km"
+                detail = f"The route is about {amount} one way from the start of your trip."
             result.append(ConstraintCheck(item, status, detail))
     return result

@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-import re
 
 from fastapi import HTTPException
 
@@ -14,12 +13,13 @@ from app.conversation_itinerary_builder import (
 from app.conversation_itinerary_access import access_notices, access_order_penalty
 from app.conversation_itinerary_stays import Stay, accommodation_plan
 from app.conversation_itinerary_timing import (
-    STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, scheduled_travel_seconds,
+    MEALS, REST_AFTER_SECONDS, REST_SECONDS, STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value,
+    scheduled_travel_seconds, shortened_notice, visit_seconds,
 )
 from app.conversation_models import FixedTravelPlaceRole, TravelContext, TravelRequestKind
 from app.conversation_trip_window import window_problem
 from app.conversation_weather import forecast_coverage, forecast_observation_text, load_confirmed_forecasts, visit_weather
-from app.openrouteservice import MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
+from app.openrouteservice import DRIVING_TIME_NOTICE, MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
 from app.sri_lanka_boundary import is_supported_coordinate
 
 Point = tuple[float, float]
@@ -27,12 +27,8 @@ Venue = tuple[str, float, float]
 _DAY_START = time(9)
 _DAY_END = time(18)
 _PLANNED_CHECK_IN = time(14)
-_REST_AFTER = 3 * 3600
-_REST_SECONDS = 20 * 60
 _ACCOMMODATION_SECONDS = 10 * 60
 _SEARCH_WIDTH = 48
-_MEALS = {"breakfast": (time(7), time(11)), "lunch": (time(11, 30), time(15)),
-          "dinner": (time(17), time(21))}
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +142,9 @@ class Schedule:
         finish = route.finish + timedelta(seconds=seconds)
         event = {"type": kind, "startTime": route.finish.isoformat(),
                  "endTime": finish.isoformat(), "seconds": seconds, **detail}
-        work = 0 if kind == "rest" else route.work_seconds + seconds
+        # Free time of a rest's length or more is a rest too.
+        free = kind == "rest" or kind in {"waiting", "mealWait"} and seconds >= REST_SECONDS
+        work = 0 if free else route.work_seconds + seconds
         return Route(finish, route.distance, (*route.events, event), route.visits, route.mask, work)
 
     def _leg(self, route: Route, origin: Point, destination: Point, name: str) -> Route | None:
@@ -158,26 +156,26 @@ class Schedule:
             return None
         seconds = scheduled_travel_seconds(duration)
         buffer = leg_buffer_seconds(seconds)
-        if route.work_seconds and route.work_seconds + seconds + buffer > _REST_AFTER:
-            route = self._append(route, "rest", _REST_SECONDS)
+        if route.work_seconds and route.work_seconds + seconds + buffer > REST_AFTER_SECONDS:
+            route = self._append(route, "rest", REST_SECONDS)
         route = self._append(route, "travel", seconds, destination=name, distanceMeters=distance)
         route = self._append(route, "buffer", buffer)
         return Route(route.finish, route.distance + distance, route.events, route.visits, route.mask, route.work_seconds)
 
-    def visit(self, route: Route, origin: Point, index: int, day: Day, use_target: bool) -> Route | None:
-        candidate = self.candidates[index]
+    def visit(self, route: Route, origin: Point, index: int, day: Day, share: float) -> Route | None:
+        candidate, before = self.candidates[index], route
         route = self._leg(route, origin, _point(candidate), candidate["name"])
         if route is None:
             return None
-        duration = candidate["visit"].target if use_target else candidate["visit"].minimum
-        if route.work_seconds and route.work_seconds + STOP_BUFFER_SECONDS + duration > _REST_AFTER:
-            route = self._append(route, "rest", _REST_SECONDS)
+        duration = visit_seconds(candidate["visit"], share)
+        if route.work_seconds and route.work_seconds + STOP_BUFFER_SECONDS + duration > REST_AFTER_SECONDS:
+            route = self._append(route, "rest", REST_SECONDS)
         route = self._append(route, "buffer", STOP_BUFFER_SECONDS)
         visit, meal = route.finish, None
         if candidate["recommendationType"] == "restaurant":
             used = {stop.get("meal") for stop in route.visits}
             options = []
-            for label, (earliest, latest) in _MEALS.items():
+            for label, (earliest, latest) in MEALS.items():
                 if label in used or label not in candidate["mealOptions"]:
                     continue
                 slot = max(route.finish, datetime.combine(day.start.date(), earliest))
@@ -186,9 +184,14 @@ class Schedule:
             if not options:
                 return None
             visit, meal = min(options)
+            if visit > route.finish and not before.visits:
+                # Leave later instead of waiting at the restaurant.
+                wait = int((visit - route.finish).total_seconds())
+                return self.visit(self._append(before, "mealWait", wait), origin, index, day, share)
             route = self._append(route, "mealWait", int((visit - route.finish).total_seconds()))
         route = self._append(route, "visit", duration, name=candidate["name"], id=candidate["id"], meal=meal,
-                             visitDurationSource="traveller" if candidate["visit"].supplied else "estimate")
+                             visitDurationSource="traveller" if candidate["visit"].supplied else "estimate",
+                             shortened=duration < candidate["visit"].target)
         if route.finish > day.deadline:
             return None
         stop = {key: candidate[key] for key in ("id", "name", "latitude", "longitude", "recommendationType")}
@@ -201,7 +204,7 @@ class Schedule:
         return Route(route.finish, route.distance, route.events, (*route.visits, stop), route.mask | (1 << index),
                      route.work_seconds)
 
-    def options(self, day: Day, remaining: int, use_target: bool) -> list[Route]:
+    def options(self, day: Day, remaining: int, share: float) -> list[Route]:
         departure = self._accommodation(Route(day.start), day, day.check_out, check_in=False)
         if departure is None or departure.finish > day.deadline:
             return []
@@ -222,7 +225,7 @@ class Schedule:
                     bit = 1 << index
                     if not remaining & bit or route.mask & bit:
                         continue
-                    appended = self.visit(route, last, index, day, use_target)
+                    appended = self.visit(route, last, index, day, share)
                     if appended is None:
                         continue
                     key = (appended.mask, index, tuple(sorted(s["meal"] for s in appended.visits if s["meal"])))
@@ -248,21 +251,27 @@ class Schedule:
     def score(self, route: Route) -> tuple:
         return (self.risk((route,)), access_order_penalty(route.visits), route.finish, route.distance, route.mask)
 
-    def allocate(self, days: list[Day], use_target: bool) -> tuple[Route, ...] | None:
+    def allocate(self, days: list[Day], share: float) -> tuple[Route, ...] | None:
+        # An even spread keeps every day in use. Filling early days first is only for tight trips.
+        return self._allocate(days, share, even=True) or self._allocate(days, share, even=False)
+
+    def _allocate(self, days: list[Day], share: float, *, even: bool) -> tuple[Route, ...] | None:
         all_stops = (1 << len(self.candidates)) - 1
         paths = {0: ()}
         for day in days:
             next_paths = {}
             capacity_remaining = (len(days) - day.number - 1) * MAXIMUM_ITINERARY_STOPS
             for used, previous in paths.items():
-                for route in self.options(day, all_stops ^ used, use_target):
+                for route in self.options(day, all_stops ^ used, share):
                     visited = used | route.mask
                     if (all_stops ^ visited).bit_count() > capacity_remaining:
                         continue
                     proposal = (*previous, route)
                     if visited not in next_paths or self.rank(days, proposal) < self.rank(days, next_paths[visited]):
                         next_paths[visited] = proposal
-            chosen = sorted(next_paths, key=lambda mask: (-mask.bit_count(), self.rank(days, next_paths[mask])))
+            expected = len(self.candidates) * (day.number + 1) / len(days)
+            chosen = sorted(next_paths, key=lambda mask: (
+                abs(mask.bit_count() - expected) if even else -mask.bit_count(), self.rank(days, next_paths[mask])))
             paths = {mask: next_paths[mask] for mask in chosen[:_SEARCH_WIDTH]}
             if not paths:
                 return None
@@ -271,7 +280,9 @@ class Schedule:
     def rank(self, days, routes):
         # Prefer a more even day load when the difference in travel or waiting is small.
         load_penalty = 600 * sum(max(0, route.mask.bit_count() - 1) ** 2 for route in routes)
+        empty_days = sum(not route.mask for route in routes)
         return (
+            empty_days,
             self.risk(routes),
             access_order_penalty([stop for route in routes for stop in route.visits]),
             sum((route.finish - day.start).total_seconds() for day, route in zip(days, routes)) + load_penalty,
@@ -303,14 +314,15 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
         for event in route.events:
             kind = event["type"]
             label = event.get("name") or {
-                "rest": "Rest", "buffer": "Extra time for delays", "waiting": "Wait for planned accommodation time",
-                "mealWait": "Wait for meal window",
+                "rest": "Rest", "buffer": "Extra time for delays", "waiting": "Free time before the hotel",
+                "mealWait": "Free time before the meal",
                 "travel": f"Travel to {event.get('destination')}",
             }.get(kind, kind)
             if meal := event.get("meal"):
                 label = f"{meal.capitalize()} at {label}"
             if kind == "visit":
-                basis = "your specified duration" if event.get("visitDurationSource") == "traveller" else "estimated visit"
+                basis = "your specified duration" if event.get("visitDurationSource") == "traveller" else (
+                    "estimated visit, shortened to fit" if event.get("shortened") else "estimated visit")
                 label = f"{label} ({basis})"
             if kind == "accommodation":
                 basis = "your specified time" if event.get("timingSource") == "traveller" else "planning estimate, hotel time unverified"
@@ -323,18 +335,22 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
         if not route.events:
             lines.append("Free day. No travel or visits scheduled.")
         totals = _day_data(day, route)
-        lines.append(f"{_format_duration(totals['totalDurationSeconds'])} scheduled · "
-                     f"{_format_duration(totals['travelSeconds'])} travel · "
-                     f"{_format_duration(totals['visitSeconds'])} visits · "
-                     f"{_format_duration(totals['restSeconds'])} rest · "
-                     f"{_format_duration(totals['reservedBufferSeconds'])} extra time for delays · "
-                     f"{_format_duration(totals['stayWaitSeconds'] + totals['mealWaitSeconds'])} wait"
-                     + (f" · {_format_duration(totals['accommodationSeconds'])} accommodation"
-                        if totals["accommodationSeconds"] else ""))
+        lines.append(" · ".join(f"{_format_duration(seconds)} {label}" for seconds, label in (
+            (totals["totalDurationSeconds"], "scheduled"), (totals["travelSeconds"], "travel"),
+            (totals["visitSeconds"], "visits"), (totals["restSeconds"], "rest"),
+            (totals["reservedBufferSeconds"], "extra time for delays"),
+            (totals["stayWaitSeconds"] + totals["mealWaitSeconds"], "free time"),
+            (totals["accommodationSeconds"], "accommodation"),
+        ) if seconds or label == "scheduled"))
     elapsed = sum((route.finish - day.start).total_seconds() for day, route in zip(days, routes, strict=True))
     lines.append(f"\nTotal scheduled time across {len(days)} days: {_format_duration(int(elapsed))}.")
     if notices := access_notices([*(stop for route in routes for stop in route.visits), *bases]):
         lines.extend(["", *notices])
+    visits = {candidate["id"]: candidate["visit"] for candidate in scheduler.candidates}
+    lines.extend(notice for route in routes for stop in route.visits
+                 if (notice := shortened_notice(stop["name"], stop["visitSeconds"], visits[stop["id"]])))
+    if mode == "driving":
+        lines.append(DRIVING_TIME_NOTICE)
     if mode == "wheelchair":
         lines.append(WHEELCHAIR_ROUTE_NOTICE)
     if any(day.overnight for day in days):
@@ -398,13 +414,6 @@ async def build_multi_day_itinerary(
                     f"{_format_time(day.start)} and {_format_time(day.deadline)}. "
                     "Your selections are unchanged. Which timing should I adjust?"
                 )
-    groups = {group.id: group for group in context.request_groups}
-    for candidate in candidates:
-        if candidate["recommendationType"] == "restaurant":
-            group = groups[candidate["requestGroupId"]]
-            wanted = set(re.findall(r"\b(?:breakfast|lunch|dinner)\b",
-                                   " ".join([group.query, *group.preferences, *group.meal_intents]).casefold()))
-            candidate["mealOptions"] = wanted or _MEALS.keys()
     if len(candidates) > len(destinations) * MAXIMUM_ITINERARY_STOPS:
         raise ItineraryNotFeasible(
             f"There are {len(candidates)} stops across {len(destinations)} days. "
@@ -419,11 +428,19 @@ async def build_multi_day_itinerary(
     metrics = await _matrices(recommendation_groups, points, mode)
     custom_notes = _verify_itinerary_constraints(context, [*choices, *_fixed_base_candidates(context)], metrics, points, _point(origin))
     scheduler = Schedule(candidates, metrics, {point: index for index, point in enumerate(points)})
-    use_target = True
-    routes = scheduler.allocate(destinations, use_target)
-    if routes is None:
-        use_target = False
-        routes = scheduler.allocate(destinations, use_target)
+    routes = None
+    for any_meal in (False, True):
+        if any_meal:
+            # A short morning may leave no lunch or dinner time, so breakfast is used instead.
+            for candidate in candidates:
+                if len(candidate.get("mealOptions", ())) > 1:
+                    candidate["mealOptions"] = set(MEALS)
+        for share in (1, 0.5, 0):
+            routes = scheduler.allocate(destinations, share)
+            if routes is not None:
+                break
+        if routes is not None:
+            break
     if routes is None:
         some_missing = any(
             matrix_value(matrix, i, j) is None
@@ -438,7 +455,7 @@ async def build_multi_day_itinerary(
     baseline = scheduler.risk(routes)
     weather_shift = False
     if baseline[0] == 0 and baseline[1:] != (0, 0):
-        alternative = scheduler.allocate(destinations, use_target)
+        alternative = scheduler.allocate(destinations, share)
         if alternative is not None and scheduler.risk(alternative) < baseline:
             routes, weather_shift = alternative, True
     daily = [_day_data(day, route) for day, route in zip(destinations, routes, strict=True)]

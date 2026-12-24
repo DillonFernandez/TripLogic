@@ -159,6 +159,8 @@ Context extraction rules:
 23. A correction such as find the hotel in Nuwara Eliya instead changes
     the relevant request group's searchLocationText without changing
     startingLocation or finalEndingLocation.
+    "Near me", "nearby" and "near my current location" are not town names. Leave
+    searchLocationText null, because the backend supplies the phone's location.
 24. Searched locations contain only traveller-supplied location text.
     Never invent coordinates, provider identifiers, administrative data,
     or verification.
@@ -172,17 +174,18 @@ Context extraction rules:
 28. Time limits, visit durations, and existing externally arranged stays are
     planning details and must be preserved.
 29. Supported route modes are driving, walking, cycling, and wheelchair.
-    Use wheelchair only for an explicit route mode choice. Keep venue
+    Use wheelchair only for an explicit route mode choice, such as "change it to a
+    wheelchair route" or "I need wheelchair routes". Keep venue
     accessibility needs (such as step-free entrances or accessible toilets)
     in accessibilityNeeds. Preserve corrections as targeted list patches;
     neither a route estimate nor a search match verifies venue accessibility.
 30. Supported traveller types are solo traveller, couple, family,
     friends group, and senior travellers.
-    Record relationships and composition without headcounts, such as "colleagues"
-    or "adults and children". Keep explicit age information separately. Never ask
-    how many people are travelling, infer a total, or copy counts into the party
-    description. Preserve solo, couple, family, friends, business and mixed
-    compositions. Leave travellerType unset if no supported category fits.
+    Record relationships and composition in travelPartyDescription. Include a
+    number only when the traveller stated it, such as "4 friends" or "2 adults
+    and 1 child". Keep explicit age information separately. Never ask how many
+    people are travelling or infer a total. Preserve solo, couple, family,
+    friends, business and mixed compositions. Leave travellerType unset if no supported category fits.
     Apply clear corrections without changing unrelated facts.
 31. A directly requested recommendation group is required.
 32. Use startNewTrip only when the traveller explicitly requests a new
@@ -651,7 +654,8 @@ for example Colombo for a hotel with Colombo in its name.
 
 Unusual constraints:
 
-    customConstraintQuotes: Copy unusual trip-specific restrictions verbatim from the latest message, with their
+    customConstraintQuotes: Copy only the short phrase for each unusual trip-specific restriction, verbatim from the
+    latest message and never the whole message, with its
     mandatory or flexible wording, target and units. For example, a one-way travel cap, an explicit facility
     constraint or a venue condition outside known evidence. Do not invent a provider guarantee or substitute a
     category. Use ordinary group preference fields for routine interests and cuisine choices.

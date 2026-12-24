@@ -154,7 +154,7 @@ OPENAI_MODEL=gpt-6-luna
 | `OPENAI_API_KEY`              | Yes      | Access to OpenAI                                                                                |
 | `OPENROUTESERVICE_API_KEY`    | Yes      | Access to route calculations                                                                    |
 | `OPENAI_MODEL`                | No       | Model name. The default is `gpt-6-luna`.                                                        |
-| `APP_NAME`, `ENVIRONMENT`     | No       | Labels returned by the health check                                                             |
+| `APP_NAME`, `ENVIRONMENT`     | No       | Labels returned by the health check. Render always counts as `production`                       |
 | `OVERTURE_INDEX`, `OSM_INDEX` | No       | Alternative place indexes, relative to `backend/`                                               |
 
 ### 3. Run the backend
@@ -167,7 +167,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000/health` to check that it is running. Interactive API documentation is at `/docs`.
+Open `http://127.0.0.1:8000/health` to check that it is running. Interactive API documentation is at `/docs` in development only.
 
 ### 4. Run the app
 

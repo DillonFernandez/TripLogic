@@ -13,16 +13,17 @@ _COUNT_NOTICES = (
 
 def normalize_legacy_party(data: dict) -> dict:
     cleaned = {key: value for key, value in data.items() if key not in REMOVED_COUNT_KEYS}
+    old_chat = len(cleaned) != len(data)
     for key in ("missingFields", "missing_fields", "uncertainties"):
         if isinstance(cleaned.get(key), list):
             cleaned[key] = [value for value in cleaned[key] if not (
                 isinstance(value, str) and (value in REMOVED_COUNT_KEYS or value.startswith(_COUNT_NOTICES))
             )]
     for key in ("travelPartyDescription", "travel_party_description"):
-        if isinstance(cleaned.get(key), str):
+        if old_chat and isinstance(cleaned.get(key), str):
             cleaned[key] = composition_without_quantities(cleaned[key])
     for key in ("confirmationSummary", "confirmation_summary"):
-        if isinstance(cleaned.get(key), str):
+        if old_chat and isinstance(cleaned.get(key), str):
             cleaned[key] = normalize_legacy_summary(cleaned[key])
     return cleaned
 

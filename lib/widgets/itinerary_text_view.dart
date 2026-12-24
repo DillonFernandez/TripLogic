@@ -111,6 +111,7 @@ class _ItineraryStep {
     if (_travel.hasMatch(label)) return _StepKind.travel;
     if (label.startsWith('Extra time') ||
         label.startsWith('Wait ') ||
+        label.startsWith('Free time before ') ||
         label == 'Rest') {
       return _StepKind.pause;
     }

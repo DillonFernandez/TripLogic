@@ -174,8 +174,10 @@ class _PlaceRecommendationCard extends StatelessWidget {
         _InformationRow(
           icon: Icons.schedule_outlined,
           text:
-              '${route!.remainingVisitMinutes!.round()} '
-              'minutes remain for the visit',
+              route!.remainingVisitMinutes! < 1
+              ? 'No time left for the visit'
+              : '${route.remainingVisitMinutes!.round()} '
+                    'minutes left for the visit',
         ),
       if (route?.plannedVisitSeconds case final seconds?
           when seconds.isFinite && seconds > 0)
@@ -398,7 +400,7 @@ class _PlaceRecommendationCard extends StatelessWidget {
                         status: AppStatus.warning,
                         text: warning.evidence.isEmpty
                             ? warning.message
-                            : '${warning.message}\nEvidence: ${warning.evidence}',
+                            : '${warning.message}\nSource: ${warning.evidence}',
                       ),
                     ],
                   ],
@@ -455,7 +457,9 @@ String? _cardDescription(PlaceRecommendation place, TravelRequestKind kind) {
   for (final check in place.constraintChecks) {
     if (check.status != 'met' && check.status != 'conflict') continue;
     if (check.kind == 'travelTimeLimit' && seconds != null) {
-      metrics.add('${(seconds / 60).round()} min');
+      metrics.add(
+        seconds < 60 ? 'under a minute' : '${(seconds / 60).round()} min',
+      );
     }
     if (check.kind == 'travelDistanceLimit' && metres != null) {
       metrics.add('${(metres / 1000).toStringAsFixed(2)} km');
@@ -560,7 +564,12 @@ String _routeDescription(RecommendationRoute route) {
   final parts = <String>[];
 
   if (route.durationMinutes != null) {
-    parts.add('${route.durationMinutes!.round()} minutes');
+    final minutes = route.durationMinutes!.round();
+    parts.add(
+      minutes < 1
+          ? 'Under a minute'
+          : '$minutes ${minutes == 1 ? 'minute' : 'minutes'}',
+    );
   }
 
   if (route.travelMode != null) {

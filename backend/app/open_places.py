@@ -15,13 +15,16 @@ from fastapi import HTTPException
 from app.config import get_settings
 from app.place_address import display_address, town_names
 from app.place_quality import (
-    confirmed_metres, confirmed_names, disputed_attraction, kept_apart, plain_name, repeated_name_metres, same_place,
-    same_place_metres, spelling_key, true_label, without_town,
+    confirmed_metres, confirmed_names, disputed_attraction, disputed_place, distinct_words, kept_apart, plain_name,
+    repeated_name_metres, same_place, same_place_metres, spelling_key, true_label, without_town,
 )
 from app.sri_lanka_boundary import is_near_coast
 
 DEFAULT_SEARCH_RADIUS_METERS = 15000
 MISPLACED_COPY_METERS = 5000
+DEFAULT_PIN_RECORDS = 10
+FAR_PIN_METERS = 25000
+_ONE_OF_A_KIND = re.compile(r"\b(?:national park|elephant orphanage)\b", re.IGNORECASE)
 MAXIMUM_SEARCH_RADIUS_METERS = 100000
 MAXIMUM_SEARCH_RESULTS = 50
 ATTRIBUTION = ("Overture Maps Foundation · © OpenStreetMap contributors · "
@@ -128,6 +131,36 @@ def _misplaced_copies(*indexes):
     return frozenset(copies)
 
 
+@lru_cache(maxsize=1)
+def _wrong_pins(overture, osm):
+    """Overture records on a default town pin, and those that OpenStreetMap maps
+    elsewhere. A national park is too large for its two pins to be compared.
+    """
+    wrong, mapped, towns = set(), {}, _town_words(overture, osm)
+    with closing(sqlite3.connect(osm.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+        for name, y, x in db.execute("SELECT name, lat, lon FROM places WHERE kind='attraction'"):
+            if words := distinct_words(name):
+                mapped.setdefault(words, []).append((y, x))
+    with closing(sqlite3.connect(overture.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+        pins = {(y, x): count for y, x, count in db.execute(
+            "SELECT lat, lon, count(*) FROM places GROUP BY lat, lon HAVING count(*) > ?", (DEFAULT_PIN_RECORDS,))}
+        busiest = [pin for pin, count in pins.items() if count >= 100]
+        for uid, name, kind, label, y, x in db.execute("SELECT uid, name, kind, label, lat, lon FROM places"):
+            if (y, x) in pins or any(abs(y-a) < 2e-4 and abs(x-b) < 2e-4 for a, b in busiest):
+                wrong.add(uid)
+            elif kind == "attraction" and label not in {"National Park", "Nature Preserve"}:
+                spots = mapped.get(distinct_words(name), ())
+                if len(spots) == 1 and 150 < _distance(y, x, *spots[0]) <= MISPLACED_COPY_METERS:
+                    wrong.add(uid)
+                elif (len(spots) == 1 and _distance(y, x, *spots[0]) > FAR_PIN_METERS
+                        and (_ONE_OF_A_KIND.search(name) or label == "Beach" and towns & set(_key(name).split()))):
+                    wrong.add(uid)
+            elif (len(spots := mapped.get(distinct_words(name), ())) == 1 and _ONE_OF_A_KIND.search(name)
+                    and _distance(y, x, *spots[0]) > FAR_PIN_METERS):
+                wrong.add(uid)
+    return frozenset(wrong)
+
+
 _STREET_WORDS = {"road", "street", "mawatha", "lane", "lanka", "place", "main"}
 
 
@@ -162,6 +195,7 @@ def prepare_place_names():
     indexes = get_settings().overture_index, get_settings().osm_index
     _town_words(*indexes)
     _misplaced_copies(*indexes)
+    _wrong_pins(*indexes)
     _pinned_twice(*indexes)
     town_names(*indexes)
 
@@ -253,6 +287,58 @@ def share_places(rankings, kind):
     return shared
 
 
+_STATION = re.compile(r"\b(?:railway|train) station\b")
+_COMMON_VENUE_WORDS = {"the", "of", "hotel", "resort", "railway", "train", "station", "sri", "lanka"}
+
+
+def _venues(name, lat, lon, radius):
+    settings = get_settings()
+    indexes = settings.overture_index, settings.osm_index
+    def spoken(text):
+        return _key(re.sub(r"['\u2018\u2019`]", "", text))
+
+    wanted = set(spoken(name).split()) - _COMMON_VENUE_WORDS
+    if not wanted:
+        return []
+    station = _STATION.search(_key(name))
+    # An apostrophe breaks a word up in the stored name, so a word without one is safer to look for.
+    clue = max(wanted, key=lambda word: (not word.endswith("s"), len(word)))
+    clue = clue[:-1] if clue.endswith("s") and len(clue) > 3 else clue
+    left_out = _misplaced_copies(*indexes) | _wrong_pins(*indexes)
+    rows = []
+    for priority, path in enumerate(indexes):
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            db.execute("PRAGMA query_only=ON")
+            for row in db.execute("SELECT * FROM places WHERE name LIKE ?", (f"%{clue}%",)):
+                uid,found,kind,label,x,y,*_ = row
+                key = spoken(found)
+                if (not wanted <= set(key.split()) or uid in left_out or disputed_place(uid, found, label)
+                        or station and "station" not in key):
+                    continue
+                if lat is not None and _distance(y, x, lat, lon) > radius:
+                    continue
+                # OpenStreetMap comes first, because its places are drawn on the map.
+                rows.append((len(key), -priority, uid, row))
+    groups = {}
+    for _,_,uid,row in sorted(rows, key=lambda r: r[:3])[:40]:
+        _,found,kind,label,x,y,locality,address,*_ = row
+        groups.setdefault(kind, []).append(dict(
+            id=uid, name=found, latitude=y, longitude=x, categories=[dict(id=_category(label) or None, name=label)],
+            location=dict(address=address or None, locality=locality or None, country="Sri Lanka",
+                          displayAddress=display_address(address, locality, y, x, indexes, uid))))
+    return [place for kind, places in groups.items() for place in without_repeats(places, kind)]
+
+
+async def named_venues(name, *, latitude=None, longitude=None, radius=10000):
+    """Places whose names hold every distinct word asked for, anywhere in Sri Lanka
+    or around one point.
+    """
+    try:
+        return await asyncio.to_thread(_venues, name, latitude, longitude, radius)
+    except (sqlite3.Error,OSError) as exc:
+        raise HTTPException(503, "The local place index is unavailable.") from exc
+
+
 def _search(lat, lon, radius, limit, sort, near, query, ids):
     settings = get_settings()
     dy = radius/110000
@@ -261,7 +347,8 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                "beaches": "beach", "attractions": "attraction", "parks": "park"}
     terms = {plurals.get(word, word) for word in _key(query).split()} - {"the", "in", "and"}
     rows = []
-    misplaced = _misplaced_copies(settings.overture_index, settings.osm_index)
+    left_out = (_misplaced_copies(settings.overture_index, settings.osm_index)
+                | _wrong_pins(settings.overture_index, settings.osm_index))
     for priority, path in enumerate((settings.overture_index, settings.osm_index)):
         with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
             db.execute("PRAGMA query_only=ON")
@@ -272,7 +359,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=?
             """, (lon+dx,lon-dx,lat+dy,lat-dy)):
                 uid,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
-                if uid in misplaced:
+                if uid in left_out or disputed_place(uid, name, label):
                     continue
                 if kind == "attraction" and disputed_attraction(uid, name, label):
                     continue

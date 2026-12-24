@@ -5,9 +5,27 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_logic/services/device_location_service.dart';
 
+const _gps =
+    r'(?:(?:(?:my|our|the|device) )?(?:current|live|gps|device)(?: (?:gps|device))? location|(?:my |our |the )?gps(?! (?:navigation|signal|technology|tracker)))';
 final _request = RegExp(
   r'\b(?:use|take|get|retrieve|access|start (?:at|from)|end at|finish at|depart from) '
-  r'(?:(?:(?:my|our|the|device) )?(?:current|live|gps|device)(?: (?:gps|device))? location|(?:my |our |the )?gps(?! (?:navigation|signal|technology|tracker)))\b',
+  '$_gps\\b',
+);
+
+// Keep the search wording in step with backend/app/conversation_gps.py.
+final _nearMe = RegExp(
+  r'\b(?:near(?:by|est)?|close(?:st)?|next|around|surrounding)(?: to)? '
+  r"(?:me|us|here|where (?:i am|i'm|we are|we're)|(?:my|our) (?:exact |own )?location|"
+  '$_gps)\\b',
+);
+final _bareNearby = RegExp(
+  r'\b(?:nearby|close by|around here)(?: (?:please|today|tomorrow|tonight|now|right now))*[.!?]*$',
+);
+final _namedArea = RegExp(
+  r'\b(?:in|at|from|to|around|near|of|visiting)\s+(?!the\b|an?\b|my\b|our\b|here\b|me\b|us\b)\w',
+);
+final _notASearch = RegExp(
+  r'\b(?:weather|forecast|rain\w*|temperature|add|another|one more)\b',
 );
 final _negative = RegExp(
   r"\b(?:not|never|don't|dont|without|avoid|disable|turn off|instead of)\b",
@@ -16,15 +34,21 @@ final _information = RegExp(
   r'^(?:what|why|where|how|is|was|did|does|do|should|(?:can|could|would) you (?:tell|explain|show))\b',
 );
 
-bool requestsCurrentGps(String text) {
+/// Whether the message needs the phone's location. A plain "nearby" only does
+/// when the chat has no area to search yet.
+bool requestsCurrentGps(String text, {required bool hasArea}) {
   final normalized = text
       .toLowerCase()
       .replaceAll('’', "'")
       .trim()
       .replaceAll(RegExp(r'\s+'), ' ');
-  return !_negative.hasMatch(normalized) &&
-      !_information.hasMatch(normalized) &&
-      _request.hasMatch(normalized);
+  if (_negative.hasMatch(normalized)) return false;
+  if (_request.hasMatch(normalized)) return !_information.hasMatch(normalized);
+  return !_notASearch.hasMatch(normalized) &&
+      (_nearMe.hasMatch(normalized) ||
+          (!hasArea &&
+              _bareNearby.hasMatch(normalized) &&
+              !_namedArea.hasMatch(normalized)));
 }
 
 class PendingGpsRequest {
@@ -53,7 +77,7 @@ class GpsChatIntentStore {
     try {
       final data = jsonDecode(json) as Map<String, dynamic>;
       final text = data['text'] as String;
-      if (!requestsCurrentGps(text)) return null;
+      if (!requestsCurrentGps(text, hasArea: false)) return null;
       return PendingGpsRequest(
         chatId,
         text,

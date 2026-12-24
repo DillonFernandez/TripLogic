@@ -28,7 +28,7 @@ _KIND = {
 _IGNORED = {"the", "please", "option", "options", "recommendation", "recommendations", "result", "results", "place", "places", "group", "in", "for"}
 _REJECTION_GROUP_QUESTION = f"{GROUP_QUESTION} I have not recorded a rejection yet."
 _REJECTION = re.compile(
-    r"(?:i (?:do not|don t|dont) like (?:these|those)(?: (.+))?"
+    r"(?:i (?:do not|don t|dont) (?:really )?like (?:these|those|them|any of (?:these|those|them))(?: (.+))?"
     r"|none of (?:these|those)(?: (.+?))? (?:suits?|works? for) me"
     r"|reject (?:these|those)(?: (.+))?)"
 )
@@ -191,9 +191,49 @@ def next_page(
         own_town = [pair for pair in candidates if (place := pair[1].search_location) is not None
                     and (town := _terms(place.locality_name or place.display_name.split(",")[0])) and town <= terms]
         candidates = own_town or candidates
+    if rejection and generic and len(candidates) > 1:
+        # "These" means every group in the last reply.
+        latest = state.get("latestGroups", [])
+        return _pages_of([pair for pair in candidates if pair[1].id in latest] or candidates, state, rejection=True)
     if len(candidates) != 1:
         return (_REJECTION_GROUP_QUESTION if rejection else GROUP_QUESTION), [], None
-    group, request_group = candidates[0]
+    return _page_of(*candidates[0], state, rejection=rejection)
+
+
+def next_pages(
+    group_ids: list[str], context: TravelContext, state: dict, groups: list[dict[str, Any]],
+) -> tuple[str, list[dict[str, Any]], dict | None]:
+    """The next saved cards of each group, without rejecting the ones on screen."""
+    wanted = {group.id: group for group in context.request_groups if group.id in group_ids}
+    return _pages_of([(group, wanted[group["requestGroupId"]]) for group in groups
+                      if group["requestGroupId"] in wanted], state, rejection=False)
+
+
+def _pages_of(pairs: list[tuple], state: dict, *, rejection: bool) -> tuple[str, list[dict[str, Any]], dict | None]:
+    updated, pages, finished, final = state, [], [], None
+    for group, request_group in pairs:
+        text, page, changed = _page_of(group, request_group, updated, rejection=rejection)
+        updated = changed or updated
+        if page:
+            pages.extend(page)
+        else:
+            finished.append(request_group.query)
+            final = text
+    if not pages:
+        return final or GROUP_QUESTION, [], updated if updated is not state else None
+    text = "Here are the next ranked options for each group."
+    if len(pages) == 1:
+        text = "Here are the next ranked recommendations."
+    if rejection:
+        text = f"I won't show those again. {text}"
+    if finished:
+        text += f" There are no other saved recommendations for {' or '.join(finished)}."
+    return text, pages, {**updated, "latestGroups": [page["requestGroupId"] for page in pages]}
+
+
+def _page_of(
+    group: dict[str, Any], request_group: Any, state: dict, *, rejection: bool,
+) -> tuple[str, list[dict[str, Any]], dict | None]:
     key = request_group.id
     result = group["result"]
     places = [*result["topRecommendations"], *result["moreRecommendations"]]
@@ -224,6 +264,7 @@ def next_page(
         **updated,
         "cursors": {**state["cursors"], key: cursor + len(page)},
         "pageStarts": {**state.get("pageStarts", {}), key: cursor},
+        "latestGroups": [key],
     }
     page_group = {**group, "result": {
         **result, "topRecommendations": page, "moreRecommendations": [], "count": len(page),

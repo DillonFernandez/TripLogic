@@ -1,6 +1,7 @@
 """Loads and checks the backend settings from the environment."""
 
 from functools import lru_cache
+import os
 from pathlib import Path
 
 from pydantic import (
@@ -27,6 +28,16 @@ class Settings(BaseSettings):
         default="development",
         validation_alias="ENVIRONMENT",
     )
+
+    @field_validator("environment")
+    @classmethod
+    def resolve_environment(cls, value: str) -> str:
+        # Render sets RENDER itself, so the live server never runs as a development one.
+        return "production" if os.getenv("RENDER") else value.strip().lower()
+
+    @property
+    def is_development(self) -> bool:
+        return self.environment == "development"
 
     overture_index: Path = Field(default=Path("data/places-20261222/overture.sqlite"), validation_alias="OVERTURE_INDEX")
     osm_index: Path = Field(default=Path("data/places-20261222/osm.sqlite"), validation_alias="OSM_INDEX")
@@ -57,6 +68,7 @@ class Settings(BaseSettings):
         env_file=BACKEND_DIRECTORY / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        validate_default=True,
     )
 
     @field_validator("firebase_credentials_path")

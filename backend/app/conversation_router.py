@@ -41,7 +41,9 @@ from app.conversation_preference_rules import (
     request_preference_problem,
 )
 from app.conversation_party import is_literal_age_correction
-from app.conversation_gps import apply_gps_target, gps_location_target
+from app.conversation_gps import (
+    SEARCH_TARGET, apply_gps_target, gps_location_target, gps_search_area, has_search_area, search_groups_at,
+)
 from app.conversation_booked_base import (
     STAY_STATEMENT,
     BOOKED_STATEMENT, NEGATED_STAY, is_booked_base_reference, literal_planning_details, refers_to_booked_base,
@@ -463,6 +465,26 @@ def _confirmation_fact_snapshot(
     return snapshot
 
 
+def _settled_facts(context: TravelContext) -> dict[str, Any]:
+    facts = _confirmation_fact_snapshot(context)
+    return {key: value for key, value in facts.items() if key not in {"uncertainties", "unresolved_travel_mode"}}
+
+
+def _same_trip_for_itinerary(before: TravelContext, after: TravelContext) -> bool:
+    ignored = {"requires_complete_itinerary"}
+    first, second = (_confirmation_fact_snapshot(context) for context in (before, after))
+    return ({key: value for key, value in first.items() if key not in ignored}
+            == {key: value for key, value in second.items() if key not in ignored})
+
+
+def _unsupported_mode_question(mode: str) -> str:
+    return (
+        "I can plan driving, walking, cycling or wheelchair routes, but not motorbike ones. By bike, do you mean a bicycle?"
+        if re.search(r"\bbike\b", mode, re.I)
+        else f"That travel method is unsupported or unclear. {MODE_QUESTION}"
+    )
+
+
 def _has_current_confirmation_summary(context: TravelContext) -> bool:
     return (
         context.is_ready_for_confirmation
@@ -537,16 +559,24 @@ def _has_recorded_summary_acceptance(
     # An older version could save a confirmation without a reply, so it only counts with
     # a recorded review and acceptance.
     shown = False
+    summaries = {context.confirmation_summary}
+    if context.requires_complete_itinerary:
+        # Asking for the itinerary only adds planning notes to an accepted summary.
+        earlier = context.model_copy(update={"requires_complete_itinerary": False})
+        if earlier.is_ready_for_confirmation:
+            summaries.add(build_confirmation_summary(earlier))
+    summaries = {text for summary in summaries if summary
+                 for text in (summary, _apply_conversation_punctuation_style(summary))}
     for message in recent_messages:
-        if message.startswith("Assistant: ") and context.confirmation_summary and (
-            message == f"Assistant: {context.confirmation_summary}"
-            or message.endswith(f"\n\n{context.confirmation_summary}")
+        if message.startswith("Assistant: ") and any(
+            message == f"Assistant: {summary}" or message.endswith(f"\n\n{summary}") for summary in summaries
         ):
             shown = True
         elif shown and message.startswith(f"Assistant: {_ACCEPTED_SUMMARY_TEXT}"):
             return True
         elif shown and message.startswith("Traveller: "):
-            if _is_explicit_summary_acceptance(message.removeprefix("Traveller: ")):
+            reply = message.removeprefix("Traveller: ")
+            if _is_explicit_summary_acceptance(reply) or _is_natural_summary_acceptance(reply):
                 return True
     return False
 
@@ -779,21 +809,31 @@ async def _process_conversation_turn(
     compound_correction = literal_duration_and_groups(planning_text) if state.context.request_groups else None
     modified_deadline = literal_modified_deadline(planning_text) if state.context.request_groups else None
     constraint_literals = literal_constraint_turn(planning_text)
-    gps_target, simple_gps = gps_location_target(planning_text)
+    gps_target, simple_gps = gps_location_target(planning_text, has_area=has_search_area(state.context))
+    alternatives = alternative_request(planning_text, state.recent_messages) if evidence_notice is None else None
+    if alternatives is not None and alternatives.nearby and (
+        not alternatives.group_ids(state.context) or gps_target == SEARCH_TARGET and request.device_location is not None
+    ):
+        alternatives = None  # A kind of place that was never searched needs a new search.
+    if alternatives is not None and gps_target == SEARCH_TARGET:
+        gps_target = None
     if request.device_location is not None and gps_target is None:
         # A payload alone is not permission to use coordinates on this turn.
         request = request.model_copy(update={"device_location": None})
-    gps_waiting = gps_target is not None and request.device_location is None
+    gps_area = gps_search_area(request.device_location, state.context) if gps_target == SEARCH_TARGET else None
+    gps_waiting = gps_target is not None and request.device_location is None and gps_area is None
     rejected_group = rejection_target(planning_text, state.recent_messages) if evidence_notice is None else None
     page_target = rejected_group if rejected_group is not None else pagination_target(planning_text, state.recent_messages)
     if page_target is not None and rejected_group is None and (
         not state.context.request_groups or re.search(r"\b(?:month|week|weekend|day|year|time|morning)\b", planning_text, re.I)
     ):
         page_target = None  # "Next month?" is about dates, not another page of cards.
-    alternatives = alternative_request(planning_text, state.recent_messages) if evidence_notice is None else None
     if alternatives is not None:
         page_target = ""
     selection_text = selection_command(planning_text) if page_target is None and evidence_notice is None else None
+    if (selection_text is None and evidence_notice is None and _is_simple_confirmation(planning_text) and state.recent_messages
+            and (offered := re.search(r"Would you like me to add ([^?\n]+)\?$", state.recent_messages[-1]))):
+        selection_text = f"add {offered[1]}"
     extend_time = _EXTEND_ROUTE_TIME.fullmatch(planning_text.strip()) if page_target is None and evidence_notice is None else None
     route_time_context, route_time_reply = None, None
     if extend_time is not None and state.context.is_confirmed and _has_current_confirmation_summary(state.context):
@@ -957,7 +997,7 @@ async def _process_conversation_turn(
         "uncertainties": safe_model_uncertainties(interpretation.uncertainties, interpretation.proposed_next_question),
         "proposed_next_question": safe_model_question(interpretation.proposed_next_question),
     })
-    if gps_target is not None and request.device_location is not None:
+    if gps_target is not None and not gps_waiting:
         interpretation = apply_gps_target(interpretation, gps_target)
 
     extracted = interpretation.context_patch
@@ -1102,6 +1142,7 @@ async def _process_conversation_turn(
         and not interpretation.context_patch.model_dump(exclude_none=True)
     )
     patch_needs_clarification = False
+    held_question = None
     try:
         keep_current_facts = (
             evidence_notice is not None
@@ -1126,15 +1167,36 @@ async def _process_conversation_turn(
                 and state.recent_messages[-1].startswith("Assistant: ") and state.recent_messages[-1].rstrip().endswith("?") else None
             ),
         ))
+        if gps_area is not None and not keep_current_facts:
+            patched_context = search_groups_at(patched_context, gps_area)
+            if [group.search_location for group in patched_context.request_groups] != [
+                group.search_location for group in state.context.request_groups
+            ]:
+                patched_context = patched_context.model_copy(update={
+                    "stage": TravelContextStage.COLLECTING, "is_confirmed": False, "confirmation_summary": None,
+                })
+            patched_context = refresh_missing_fields(patched_context)
+        if (state.context.is_confirmed and _has_current_confirmation_summary(state.context)
+                and (patched_context.uncertainties or patched_context.unresolved_travel_mode)
+                and _settled_facts(patched_context) == _settled_facts(state.context)):
+            # Nothing was changed, so ask about the unclear part and keep the confirmed trip.
+            held_question = (_unsupported_mode_question(patched_context.unresolved_travel_mode)
+                             if patched_context.unresolved_travel_mode else patched_context.uncertainties[0])
+            patched_context = state.context
+            patch_needs_clarification = True
     except ContextPatchClarificationRequired as error:
         # Reject an unclear update as a whole. Keep the known facts, but pause
         # confirmation until it is resolved.
-        patched_data = state.context.model_dump(mode="python")
-        patched_data["uncertainties"] = [str(error)]
-        patched_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
-        patched_context = refresh_missing_fields(
-            TravelContext.model_validate(patched_data)
-        )
+        if state.context.is_confirmed and _has_current_confirmation_summary(state.context):
+            held_question = str(error)
+            patched_context = state.context
+        else:
+            patched_data = state.context.model_dump(mode="python")
+            patched_data["uncertainties"] = [str(error)]
+            patched_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
+            patched_context = refresh_missing_fields(
+                TravelContext.model_validate(patched_data)
+            )
         patch_needs_clarification = True
     except ValueError as error:
         raise HTTPException(
@@ -1265,6 +1327,21 @@ async def _process_conversation_turn(
             state.context.confirmation_summary
         )
         patched_context = TravelContext.model_validate(restored_context_data)
+
+    if (interpretation.action is ConversationInterpretationAction.REQUEST_ITINERARY
+            and state.context.is_confirmed and not patched_context.is_confirmed
+            and timing_problem is None and not patch_needs_clarification
+            and not interpretation.requires_clarification and not interpretation.requires_user_confirmation
+            and _has_selected_cards(state.context)
+            and _has_current_confirmation_summary(state.context)
+            and _has_recorded_summary_acceptance(state.context, state.recent_messages)
+            and patched_context.is_ready_for_confirmation
+            and _same_trip_for_itinerary(state.context, patched_context)):
+        # Asking for the itinerary changes no detail, so the accepted summary still stands.
+        patched_context = patched_context.model_copy(update={
+            "stage": TravelContextStage.CONFIRMED, "is_confirmed": True,
+            "confirmation_summary": build_confirmation_summary(patched_context),
+        })
 
     created_at = datetime.now(timezone.utc)
     next_context_revision = state.context_revision + 1
@@ -1400,7 +1477,7 @@ async def _process_conversation_turn(
         and state.context.is_confirmed
         and _has_current_confirmation_summary(state.context)
         and _has_recorded_summary_acceptance(state.context, state.recent_messages)
-        and _confirmation_fact_snapshot(state.context) == _confirmation_fact_snapshot(updated_context)
+        and _same_trip_for_itinerary(state.context, updated_context)
         and updated_context.is_confirmed
         and updated_context.is_ready_for_confirmation
         and not interpretation.requires_clarification
@@ -1474,9 +1551,13 @@ async def _process_conversation_turn(
                 try:
                     applied = apply_selections(selection_text, updated_context, page_state, saved_groups)
                 except SelectionClarification:
-                    if resolved_selection in (None, selection_text):
-                        raise
-                    applied = apply_selections(resolved_selection, updated_context, page_state, saved_groups)
+                    try:
+                        if resolved_selection in (None, selection_text):
+                            raise
+                        applied = apply_selections(resolved_selection, updated_context, page_state, saved_groups)
+                    except SelectionClarification:
+                        # Keep the choices that were clear and ask only about the rest.
+                        applied = apply_selections(selection_text, updated_context, page_state, saved_groups, partial=True)
                 updated_context, selection_reply, selection_state = applied
             except SelectionClarification as error:
                 selection_reply = str(error)
@@ -1653,7 +1734,8 @@ async def _process_conversation_turn(
         )
 
     elif gps_waiting:
-        assistant_text = "This GPS request needs a location from your device. I have kept your existing locations."
+        assistant_text = ("I need your phone's location for that. Please allow location and try again, or tell me a town. "
+                          "Your saved places have not changed.")
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.NONE
 
@@ -1680,6 +1762,13 @@ async def _process_conversation_turn(
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.NONE
 
+    elif held_question is not None:
+        assistant_text = _uncertainty_clarification_message(held_question)
+        if assistant_text == UNCLEAR_DETAIL:
+            assistant_text = reply or "Sorry, I'm not sure I got that. Could you say it another way?"
+        message_type = ConversationMessageType.TEXT
+        next_action = ConversationNextAction.ASK_QUESTION
+
     elif (
         pending_location is not None
         and pending_location.resolution.status
@@ -1699,7 +1788,10 @@ async def _process_conversation_turn(
             "Sri Lankan location. Which Sri Lankan city "
             "or region should I use?"
         )
-        if pending_location.role == "bookedBase":
+        if pending_location.query in {"Current location", "Approximate current location"}:
+            assistant_text = ("Your phone's location looks outside Sri Lanka or is not exact enough to use. "
+                              "Which Sri Lankan town should I use instead?")
+        elif pending_location.role == "bookedBase":
             assistant_text = (f"I could not verify {pending_location.query} as a specific Sri Lankan hotel. "
                               "What is the booked hotel's exact name and city?")
         elif pending_location.role == "routeOrigin" and updated_context.starting_location.source is TravelLocationSource.FIXED_PLACE:
@@ -1709,11 +1801,7 @@ async def _process_conversation_turn(
         next_action = ConversationNextAction.ASK_QUESTION
 
     elif updated_context.unresolved_travel_mode is not None:
-        assistant_text = (
-            "I can plan driving, walking, cycling or wheelchair routes, but not motorbike ones. By bike, do you mean a bicycle?"
-            if re.search(r"\bbike\b", updated_context.unresolved_travel_mode, re.I)
-            else f"That travel method is unsupported or unclear. {MODE_QUESTION}"
-        )
+        assistant_text = _unsupported_mode_question(updated_context.unresolved_travel_mode)
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.ASK_QUESTION
 

@@ -55,7 +55,18 @@ class _ChatEntry {
   bool titleManuallyRenamed = false;
   bool titleAutomaticallyAssigned = false;
   bool pendingEdit = false;
+
+  /// A saved chat with no messages, made while waiting for the location.
+  bool emptyDraft = false;
   final List<ConversationMessage> messages;
+
+  String get displayTitle => emptyDraft && !titleManuallyRenamed
+      ? 'Waiting for your location'
+      : title;
+
+  bool get hasSearchArea =>
+      travelContext.startingLocation != null ||
+      travelContext.requestGroups.any((group) => group.searchLocation != null);
 }
 
 class HomePage extends StatefulWidget {
@@ -168,7 +179,24 @@ class _HomePageState extends State<HomePage> {
 
     final unsavedChats = _chatHistory.where((entry) => entry.id == null);
     final mergedEntries = <_ChatEntry>[];
+    // Location requests that were never answered leave empty chats, so only
+    // the latest one from the past day is listed.
+    StoredConversationSummary? latestDraft;
+    for (final chat in storedChats) {
+      if (chat.lastSequence < 0 &&
+          DateTime.now().difference(chat.updatedAt) <
+              const Duration(days: 1) &&
+          (latestDraft == null ||
+              chat.updatedAt.isAfter(latestDraft.updatedAt))) {
+        latestDraft = chat;
+      }
+    }
     for (final storedChat in storedChats) {
+      if (storedChat.lastSequence < 0 &&
+          storedChat.id != currentlySelectedId &&
+          storedChat.id != latestDraft?.id) {
+        continue;
+      }
       final entry =
           existingEntriesById[storedChat.id] ?? _ChatEntry(storedChat.title);
       _applySummary(entry, storedChat);
@@ -257,7 +285,7 @@ class _HomePageState extends State<HomePage> {
               if (entry.id != null)
                 SavedChatSearchEntry(
                   entry.id!,
-                  entry.title,
+                  entry.displayTitle,
                   entry.preview,
                   entry.updatedAt,
                 ),
@@ -328,7 +356,7 @@ class _HomePageState extends State<HomePage> {
 
     final messageText = _messageController.text.trim();
     final selectedChat = _selectedChat;
-    if (requestsCurrentGps(messageText)) {
+    if (requestsCurrentGps(messageText, hasArea: selectedChat.hasSearchArea)) {
       await _requestGps(selectedChat, user.uid, messageText);
       return;
     }
@@ -370,7 +398,9 @@ class _HomePageState extends State<HomePage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Unable to save this location request.'),
+            content: Text(
+              'Your request was not sent. Check your internet connection and try again.',
+            ),
           ),
         );
       }
@@ -475,7 +505,7 @@ class _HomePageState extends State<HomePage> {
         if (mounted) {
           setState(
             () => entry.gpsExplanation =
-                'Unable to save this location request.',
+                'Your location request could not be saved. Please try again.',
           );
         }
       }
@@ -705,7 +735,9 @@ class _HomePageState extends State<HomePage> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Unable to save the message. Please try again.'),
+            content: Text(
+              'Your message was not sent. Check your internet connection and try again.',
+            ),
           ),
         );
       }
@@ -759,7 +791,7 @@ class _HomePageState extends State<HomePage> {
     });
     try {
       ConversationDeviceLocation? location;
-      if (requestsCurrentGps(traveller.text)) {
+      if (requestsCurrentGps(traveller.text, hasArea: entry.hasSearchArea)) {
         final fix = await _deviceLocation.getCurrentLocation();
         location = ConversationDeviceLocation(
           latitude: fix.latitude,
@@ -794,7 +826,7 @@ class _HomePageState extends State<HomePage> {
             ? error.message
             : error is LocationServiceException
             ? error.message
-            : 'Unable to resume this request. Your saved conversation is available.';
+            : 'This request could not continue. Check your internet connection and try again.';
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(message)));
@@ -905,6 +937,7 @@ class _HomePageState extends State<HomePage> {
       ..titleAutomaticallyAssigned = summary.titleAutomaticallyAssigned
       ..pendingEdit = summary.pendingEdit
       ..pinned = summary.pinned
+      ..emptyDraft = summary.lastSequence < 0
       ..travelContext = summary.context
       ..nextAction = summary.nextAction
       ..requestProgress = summary.requestProgress
@@ -977,7 +1010,9 @@ class _HomePageState extends State<HomePage> {
         if (!isCurrent() || identical(_editingChat, entry)) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Unable to synchronize this conversation.'),
+            content: const Text(
+              'This chat could not be updated. Check your internet connection.',
+            ),
             action: SnackBarAction(
               label: 'Retry',
               onPressed: () {
@@ -1707,7 +1742,10 @@ class _HomePageState extends State<HomePage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (badge case (final label, final icon, final tone)) ...[
-          TripTag(label: label, icon: icon, tone: tone, dense: true),
+          Semantics(
+            container: true,
+            child: TripTag(label: label, icon: icon, tone: tone, dense: true),
+          ),
           const SizedBox(height: 8),
         ],
         if (fromTraveller && message.isEdited)
@@ -1747,13 +1785,17 @@ class _HomePageState extends State<HomePage> {
             message.type == ConversationMessageType.itinerary)
           ItineraryTextView(text: message.displayText)
         else if (showText)
-          Text(
-            message.type == ConversationMessageType.loading
-                ? 'No response has been confirmed. Reopen this chat to check for a result.'
-                : message.displayText,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: textColor,
-              height: 1.5,
+          // Its own node, so screen readers read the text as well as the badge.
+          Semantics(
+            container: true,
+            child: Text(
+              message.type == ConversationMessageType.loading
+                  ? 'No response has been confirmed. Reopen this chat to check for a result.'
+                  : message.displayText,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: textColor,
+                height: 1.5,
+              ),
             ),
           ),
         if (message.hasRecommendationGroups)
@@ -1943,7 +1985,7 @@ class _HomePageState extends State<HomePage> {
               minLeadingWidth: 20,
               horizontalTitleGap: 12,
               title: Text(
-                chatEntry.title,
+                chatEntry.displayTitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

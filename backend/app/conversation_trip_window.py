@@ -287,6 +287,13 @@ def _time_text(seconds: int) -> str:
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
+def booked_nights_end(start, stay: str | None):
+    """The checkout date of a hotel booked for a stated number of nights."""
+    stated = [match[0] for match in _DAY_TOTAL.finditer(stay or "") if "night" in match[0].casefold()]
+    count = _day_count(stated[0].replace("-", " ")) if len(stated) == 1 else None
+    return start + timedelta(days=count[0]) if start is not None and count else None
+
+
 def _day_count(value: str) -> tuple[int, bool] | None:
     match = re.fullmatch(rf"\s*({QUANTITY_PATTERN})\s*(?:calendar\s+)?(days?|nights?)\s*", value.casefold())
     if match is None:

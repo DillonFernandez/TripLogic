@@ -42,7 +42,7 @@ class Result:
 
 
 class SelectionClarification(ValueError):
-    """The complete selection command needs a clearer reference."""
+    """The selection command needs a clearer reference."""
 
 
 def selection_command(text: str, *, explicit_action: bool = False) -> str | None:
@@ -60,7 +60,7 @@ def selection_command(text: str, *, explicit_action: bool = False) -> str | None
             or re.search(r"\b(?:and|but) (?:change|update) (?:my|our|the)\b", reference)):
         return None
     if operation in {"add", "include", "remove", "drop"} and not explicit_action:
-        if not _NUMBER.match(reference) and reference.partition(" ")[0] not in {*_ORDINALS, "both", "all"}:
+        if not _NUMBER.match(reference) and reference.partition(" ")[0] not in {*_ORDINALS, "last", "both", "all"}:
             return None
     return command
 
@@ -179,6 +179,7 @@ def current_route_selections(
 def _reference(
     raw: str, results: list[Result], context: TravelContext, *,
     include_exact_hidden: bool = False, require_latest: bool = False,
+    chosen_order: list[tuple[str, str]] | None = None,
 ) -> list[Result]:
     cleaned = _normalize(_LATEST.sub("", raw)).removesuffix(" please")
     without_article = cleaned.removeprefix("the ")
@@ -204,43 +205,107 @@ def _reference(
     cleaned = without_article
     count = None
     rank = None
+    counted = False
     if match := _NUMBER.match(cleaned):
         rank, cleaned = int(match[1]), cleaned[match.end():]
     else:
         first, _, rest = cleaned.partition(" ")
-        if first in _ORDINALS:
-            rank, cleaned = _ORDINALS.index(first) + 1, rest
+        if first in _ORDINALS or first == "last":
+            rank, cleaned, counted = (0 if first == "last" else _ORDINALS.index(first) + 1), rest, True
         elif first in {"both", "all"}:
             count, cleaned = first, rest
-    if (rank is not None or count is not None) and require_latest:
+    if (rank is not None or count is not None) and require_latest and chosen_order is None:
         raise SelectionClarification("The saved list has changed. Which exact place name or card number from the latest list do you mean?")
-    terms = _terms(cleaned)
+    terms = _terms(cleaned) - {"one", "stop", "card", "of", "them", "my"}
     kinds = {word for word in terms if word in _KIND_WORDS}
-    matched_groups = {
-        group.id for group in context.request_groups
-        if all(_KIND_WORDS[word] == group.kind.value for word in kinds)
-        and terms - kinds <= _terms(" ".join((
+    described = terms - kinds
+    shown = [result for result in results if (result.displayed or chosen_order is not None)
+             and all(_KIND_WORDS[word] == group_by_id[result.group_id].kind.value for word in kinds)]
+    by_type = False
+    matches, others = [], []
+    for group in context.request_groups:
+        cards = [result for result in shown if result.group_id == group.id]
+        labels = _terms(" ".join((
             group.query, *group.preferences, *group.cuisine_preferences,
             group.search_location.display_name if group.search_location else "",
         )))
-    }
-    matches = [
-        result for result in results if result.displayed and result.group_id in matched_groups
-        and (rank is None or result.place.get("rank") == rank)
-    ]
+        # A group that holds several kinds of place, such as temples and museums, is
+        # narrowed to the cards of the kind asked for.
+        own = {word for word in described if word not in labels
+               or len(group.preferences) > 1 and any(_fits(result.place, word) for result in cards)}
+        fitting = [result for result in cards if all(_fits(result.place, word) for word in own)]
+        by_type = by_type or bool(own and fitting)
+        # "The temple" means the temple list before a temple found in another list.
+        (matches if described <= labels else others).extend(fitting)
+    matches = matches or others
+    if chosen_order is not None:
+        matches.sort(key=lambda result: chosen_order.index((result.group_id, result.identity)))
+    if rank is not None:
+        ranked = [result for result in matches if result.place.get("rank") == rank]
+        position = matches[rank - 1:rank] if rank else matches[-1:]
+        one_group = len({result.group_id for result in matches}) == 1
+        if chosen_order is not None and counted:
+            if kinds and len(ranked) == 1 and position and ranked != position:
+                raise SelectionClarification(
+                    f"Do you mean {position[0].name} or card {rank}, {ranked[0].name}?")
+            matches = position or ranked
+        elif counted and one_group and (by_type or rank == 0):
+            matches = position
+        else:
+            matches = ranked or (position if by_type and one_group else [])
     if count is not None and len({result.group_id for result in matches}) == 1:
         if matches and (count == "all" or len(matches) == 2):
             return matches
+        if len(matches) > 2:
+            names = _listed([result.name for result in matches[:6]])
+            raise SelectionClarification(
+                f"There are {len(matches)} {cleaned or 'places'} to choose from: {names}. Which two would you like?")
     elif len(matches) == 1 and count is None:
         return matches
+    if len(matches) == 1:
+        raise SelectionClarification(
+            f"{matches[0].name} is the only one like that on screen. Should I choose it, or would you like to see more first?")
     if not matches:
         raise SelectionClarification("I could not match that to an available saved card. Which displayed place name or card number should I use?")
+    if 1 < len(matches) <= 6 and len({result.name for result in matches}) == len(matches):
+        raise SelectionClarification(f"That could be {_listed([result.name for result in matches], 'or')}. Which one do you mean?")
     raise SelectionClarification("Several saved cards match. Which group and card number or exact place name do you mean?")
 
 
+# Words a traveller uses for a kind of place, and the listed categories they cover.
+_RELATED = {
+    "nature": {"nature", "natural", "park", "garden", "lake", "waterfall", "mountain", "forest", "preserve", "beach",
+               "river", "scenic", "lookout", "trail", "hiking", "botanical", "island", "cave", "farm"},
+    "temple": {"temple", "shrine", "monastery", "kovil", "vihara", "viharaya", "spiritual"},
+    "seafood": {"seafood"}, "café": {"café", "cafe", "coffee"}, "cafe": {"café", "cafe", "coffee"},
+}
+
+
+def _fits(place: dict[str, Any], word: str) -> bool:
+    own = _terms(" ".join((place["name"], *(
+        item["name"] for item in place.get("categories") or [] if isinstance(item, dict) and item.get("name")))))
+    return word in own or bool(_RELATED.get(word, set()) & own)
+
+
+def _listed(names: list[str], joiner: str = "and") -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {joiner} {names[-1]}"
+
+
+def _next_choice(current: Result, options: list[Result], rejected: list[str]) -> Result | None:
+    """The best remaining card after the one being replaced, starting with those on screen."""
+    usable = [option for option in options if option.identity not in rejected
+              and is_supported_coordinate(option.place.get("latitude"), option.place.get("longitude"))]
+    rank = current.place.get("rank") or 0
+    return min(usable, key=lambda option: (
+        any(item.get("status") == "conflict" for item in option.place.get("suitabilityWarnings") or []),
+        not option.displayed, (option.place.get("rank") or 0) < rank, option.place.get("rank") or 0,
+    ), default=None)
+
+
 def apply_selections(
-    text: str, context: TravelContext, state: dict, groups: list[dict[str, Any]],
+    text: str, context: TravelContext, state: dict, groups: list[dict[str, Any]], *, partial: bool = False,
 ) -> tuple[TravelContext, str, dict]:
+    """With partial, the clear choices are saved and the unclear one is asked about."""
     if _OLD.search(text):
         raise SelectionClarification("I can use the current saved results. Which place name or number from the latest list do you mean?")
     require_latest = bool(state.get("hasPreviousResults")) and not _LATEST.search(text)
@@ -262,6 +327,8 @@ def apply_selections(
         for identity, place in ids.items() if (key, identity) not in current_pairs
     )
     acknowledged = []
+    questions = []
+    newly_shown = {}
     concerns = {}
     group_kinds = {group.id: group.kind.value for group in context.request_groups}
     mode = context.travel_modes[0] if context.travel_modes else None
@@ -274,7 +341,24 @@ def apply_selections(
         eligible = available if not modifying else [
             result for result in available if result.identity in chosen[result.group_id]
         ]
-        matches = _reference(target, eligible, context, include_exact_hidden=modifying, require_latest=require_latest)
+        try:
+            matches = _reference(
+                target, eligible, context, include_exact_hidden=modifying, require_latest=require_latest,
+                chosen_order=[(key, identity) for key, ids in chosen.items() for identity in ids] if modifying else None,
+            )
+            replacements = []
+            if separator:
+                replacements = _reference(
+                    replacement, [option for option in available if option.displayed
+                                  and option.group_id == matches[0].group_id and option.identity not in chosen[option.group_id]],
+                    context, require_latest=require_latest)
+                if len(replacements) != 1:
+                    raise SelectionClarification("Which one displayed card should replace the current selection?")
+        except SelectionClarification as error:
+            if not partial:
+                raise
+            questions.append(str(error))
+            continue
         for result in matches:
             ids = chosen[result.group_id]
             if not modifying and not is_supported_coordinate(result.place.get("latitude"), result.place.get("longitude")):
@@ -287,23 +371,16 @@ def apply_selections(
                 continue
             if operation in {"replace", "swap"}:
                 options = [candidate for candidate in available if candidate.group_id == result.group_id
-                           and candidate.displayed and candidate.identity not in ids]
-                if not options:
+                           and candidate.identity not in ids and (candidate.group_id, candidate.identity) in current_pairs]
+                new = replacements[0] if separator else _next_choice(
+                    result, options, state.get("rejectedResults", {}).get(result.group_id, []))
+                if new is None:
                     raise SelectionClarification(
-                        f"No other displayed card is available to replace {result.name}. "
-                        "Your choice is still saved. Would you like to see more options for this group?"
+                        f"No other saved card is available to replace {result.name}. "
+                        "Your choice is still saved. Would you like me to search again for this group?"
                     )
-                if separator:
-                    replacements = _reference(replacement, options, context, require_latest=require_latest)
-                    if len(replacements) != 1:
-                        raise SelectionClarification("Which one displayed card should replace the current selection?")
-                    [new] = replacements
-                elif len(options) == 1:
-                    [new] = options
-                else:
-                    raise SelectionClarification(
-                        f"Which displayed card should replace {result.name}? Give its name or card number in the replacement request."
-                    )
+                if not new.displayed:
+                    newly_shown.setdefault(new.group_id, []).append(new.identity)
                 ids[ids.index(result.identity)] = new.identity
                 concerns.pop(result.identity, None)
                 acknowledged.append(f"Replaced {result.name} with {new.name}")
@@ -327,18 +404,21 @@ def apply_selections(
             if notices:
                 concerns[result.identity] = f"{result.name}: " + ". ".join(notices).rstrip(".") + "."
 
+    if questions and not acknowledged:
+        raise SelectionClarification(questions[0])
     updated_groups = [group.model_copy(update={"selected_place_ids": chosen[group.id]}) for group in context.request_groups]
     total = list(dict.fromkeys(identity for ids in chosen.values() for identity in ids))
     if coastal:
         names = " and ".join(dict.fromkeys(coastal))
         verb = "sit" if len(set(coastal)) > 1 else "sits"
-        notice = (f"{names} {verb} outside the area I can plan routes in."
-                  "")
+        notice = f"{names} {verb} outside the area I can plan routes in."
         # A multi-place choice is all or nothing, so say that nothing was saved.
         raise SelectionClarification(f"{notice} Nothing was changed. Which other displayed places in Sri Lanka should I use?")
     reply = ". ".join(acknowledged) + "."
     if concerns:
         reply += "\n\nWorth checking before you go\n" + "\n".join(concerns.values())
+    if questions:
+        reply += f"\n\n{questions[0]}"
     if not context.is_multi_day and len(total) > MAXIMUM_ITINERARY_STOPS:
         reply += (
             f" All {len(total)} choices are saved. A single-day itinerary supports up to "
@@ -357,5 +437,9 @@ def apply_selections(
     return (
         context.model_copy(update={"request_groups": updated_groups, "selected_place_ids": total}),
         reply,
-        {**state, "selectedResults": by_group},
+        {**state, "selectedResults": by_group, **({"alternativeDisplays": {
+            **state.get("alternativeDisplays", {}),
+            **{key: list(dict.fromkeys([*state.get("alternativeDisplays", {}).get(key, []), *ids]))
+               for key, ids in newly_shown.items()},
+        }} if newly_shown else {})},
     )

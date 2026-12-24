@@ -2,6 +2,7 @@
 
 import re
 
+from app.conversation_models import TravelContext, TravelLocation, TravelLocationSource
 from app.conversation_extraction_models import (
     ConversationInterpretation,
     ConversationInterpretationAction,
@@ -26,8 +27,24 @@ _END = re.compile(
 )
 
 
-def gps_location_target(text: str) -> tuple[str | None, bool]:
+# Keep in step with lib/services/gps_chat_intent.dart, which attaches the location.
+_NEAR_ME = re.compile(
+    rf"\b(?:near(?:by|est)?|close(?:st)?|next|around|surrounding)(?: to)? (?:me|us|here|where (?:i am|i'm|we are|we're)|(?:my|our) (?:exact |own )?location|{_GPS})\b"
+)
+_BARE_NEARBY = re.compile(r"\b(?:nearby|close by|around here)(?: (?:please|today|tomorrow|tonight|now|right now))*[.!?]*$")
+_NAMED_AREA = re.compile(r"\b(?:in|at|from|to|around|near|of|visiting)\s+(?!the\b|an?\b|my\b|our\b|here\b|me\b|us\b)\w")
+_NOT_A_SEARCH = re.compile(r"\b(?:weather|forecast|rain\w*|temperature|add|another|one more)\b")
+SEARCH_TARGET = "search_location"
+_GPS_AREA = "Current GPS search area"
+
+
+def gps_location_target(text: str, *, has_area: bool = False) -> tuple[str | None, bool]:
     normalized = " ".join(text.casefold().replace("’", "'").split())
+    if not _NEGATIVE.search(normalized) and not _NOT_A_SEARCH.search(normalized) and not _REQUEST.search(normalized) and (
+        _NEAR_ME.search(normalized)
+        or not has_area and _BARE_NEARBY.search(normalized) and not _NAMED_AREA.search(normalized)
+    ):
+        return SEARCH_TARGET, False
     if (_NEGATIVE.search(normalized) or _INFORMATION.search(normalized)
             or not _REQUEST.search(normalized)):
         return None, False
@@ -35,8 +52,58 @@ def gps_location_target(text: str) -> tuple[str | None, bool]:
     return target, bool(_SIMPLE.fullmatch(normalized))
 
 
+def has_search_area(context: TravelContext) -> bool:
+    return context.starting_location is not None or any(
+        group.search_location is not None for group in context.request_groups)
+
+
+def gps_search_area(device_location, context: TravelContext) -> TravelLocation | None:
+    """The phone's location, or the one already used as the trip's starting point."""
+    from app.conversation_context_patcher import current_device_location
+
+    if device_location is not None:
+        return current_device_location(device_location)
+    start = context.starting_location
+    return start if start is not None and start.source is TravelLocationSource.CURRENT and start.is_route_ready else None
+
+
+def search_groups_at(context: TravelContext, area: TravelLocation) -> TravelContext:
+    """Moves the groups named in this message, or every group when none was named."""
+    named = [group for group in context.request_groups
+             if group.search_location is not None and group.search_location.display_name == _GPS_AREA]
+    if not context.request_groups:
+        return context.model_copy(update={"starting_location": area})
+    moved = {group.id for group in named or context.request_groups}
+    return context.model_copy(update={"request_groups": [
+        group.model_copy(update={"search_location": area}) if group.id in moved else group
+        for group in context.request_groups
+    ]})
+
+
 def apply_gps_target(interpretation: ConversationInterpretation, target: str) -> ConversationInterpretation:
     patch = interpretation.context_patch or TravelContextPatch()
+    if target == SEARCH_TARGET:
+        updates = {field: None for field in ("starting_location", "final_ending_location")
+                   if getattr(patch, field) is not None and getattr(patch, field).operation is PatchOperation.SET
+                   and (getattr(patch, field).source is ExtractedLocationSource.CURRENT
+                        or _NEAR_ME.search(f"near {(getattr(patch, field).search_text or '').casefold()}"))}
+        if patch.request_groups is not None:
+            updates["request_groups"] = patch.request_groups.model_copy(update={"groups": [
+                group.model_copy(update={"search_location_text": _GPS_AREA})
+                if group.search_location_text is None
+                or re.search(r"\b(?:me|us|here|nearby|current|gps|location)\b", group.search_location_text.casefold())
+                else group for group in patch.request_groups.groups
+            ]})
+        action = interpretation.action
+        if action in {ConversationInterpretationAction.UNKNOWN, ConversationInterpretationAction.CONFIRM_SUMMARY,
+                      ConversationInterpretationAction.USE_CURRENT_LOCATION, ConversationInterpretationAction.SEARCH_LOCATION}:
+            action = ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST
+        return interpretation.model_copy(update={
+            "context_patch": patch.model_copy(update=updates), "action": action,
+            "uncertainties": [value for value in interpretation.uncertainties
+                              if not re.search(r"\b(?:where|locations?|near\w*|town|city|area)\b", value, re.I)],
+            "requires_clarification": False,
+        })
     updates = {target: StartingLocationPatch(operation=PatchOperation.SET, source=ExtractedLocationSource.CURRENT)}
     other = "final_ending_location" if target == "starting_location" else "starting_location"
     if getattr(patch, other) is not None and getattr(patch, other).source is ExtractedLocationSource.CURRENT:

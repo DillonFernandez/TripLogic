@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import asyncio
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -15,7 +14,7 @@ from app.conversation_models import (
     TravelLocationSource,
 )
 from app.open_meteo import search_sri_lankan_locations
-from app.open_places import mapped_beaches, search_places
+from app.open_places import mapped_beaches, named_venues
 from app.sri_lanka_boundary import is_near_coast, is_supported_coordinate
 
 
@@ -57,7 +56,14 @@ async def resolve_sri_lankan_location(
     query: str,
 ) -> LocationResolution:
     resolution = await _resolve_town(query)
-    if resolution.is_verified or "," in query:
+    if resolution.is_verified:
+        return resolution
+    if resolution.status is LocationResolutionStatus.NOT_FOUND:
+        # A landmark or station can be a starting point without being a town.
+        venue = await resolve_sri_lankan_venue(query, landmark=True)
+        if venue.status is not LocationResolutionStatus.NOT_FOUND:
+            return venue
+    if "," in query:
         return resolution
     # The town lookup misses some beaches, and knows only an inland namesake of others.
     beaches = [TravelLocation(
@@ -114,26 +120,67 @@ async def _resolve_town(
     return resolution
 
 
-async def resolve_sri_lankan_venue(query: str, *, hotel: bool = False) -> LocationResolution:
+async def resolve_sri_lankan_venue(
+    query: str, *, hotel: bool = False, landmark: bool = False,
+) -> LocationResolution:
     name, _, locality = query.partition(",")
     name, locality = name.strip(), locality.strip()
     if not 2 <= len(name) <= 80:
         return LocationResolution(LocationResolutionStatus.NOT_FOUND)
-    if locality:
-        scope = await resolve_sri_lankan_location(locality)
+    if locality and locality.casefold() != "sri lanka":
+        scope = await _resolve_town(locality)
         if not scope.is_verified:
             return LocationResolution(LocationResolutionStatus.NOT_FOUND)
         anchor = scope.location
-        pools = [await search_places(query=name, latitude=anchor.latitude, longitude=anchor.longitude,
-                                    radius=10000, limit=12)]
+        places = await named_venues(name, latitude=anchor.latitude, longitude=anchor.longitude)
     else:
-        # One search covers at most 100 km, so overlapping regions are searched without
-        # assuming where the venue is.
-        pools = await asyncio.gather(*(search_places(query=name, latitude=lat, longitude=lon,
-            radius=100000, limit=12) for lat, lon in ((7.2906, 80.6337), (6.9271, 79.8612),
-                (6.0535, 80.2210), (8.3114, 80.4037), (8.5874, 81.2152), (9.6615, 80.0255),
-                (7.7102, 81.6924), (6.1241, 81.1185), (8.0243, 79.8283))))
-    return resolve_venue_results(name, [place for pool in pools for place in pool], hotel=hotel)
+        places = await named_venues(name)
+    if landmark:
+        places = [place for place in places if any(_LANDMARK.search(category["name"]) for category in place["categories"])]
+    return resolve_venue_results(name, places, hotel=hotel)
+
+
+_LANDMARK = re.compile(
+    r"\b(?:station|airport|temple|church|mosque|museum|park|garden|fort|lake|waterfall|mountain|forest|preserve|zoo|"
+    r"beach|monument|protected site|tourist attraction|scenic lookout|shrine|monastery|castle|lighthouse|university|"
+    r"hospital|harbor|market|marketplace|shopping center|shopping mall|stadium)\b", re.I)
+
+
+def _venue_spellings(value: str) -> tuple[str, str]:
+    """The name as written, then without a second script, a country or a different
+    word for station or hotel.
+    """
+    exact = _normalize_location_text(re.sub(r"['\u2018\u2019`]", "", value)).removeprefix("the ")
+    latin = re.sub(r"[^\x00-\x7f]+", " ", unicodedata.normalize("NFKD", exact)).strip(" -|,.()")
+    plain = " ".join(re.findall(r"[a-z0-9]+", latin)).removesuffix(" sri lanka")
+    plain = re.sub(r"\btrain station$", "railway station", plain).removeprefix("hotel ").removesuffix(" hotel")
+    return exact, plain
+
+
+def _closest_venues(name: str, places: list[dict[str, Any]], *, hotel: bool) -> tuple[list[dict[str, Any]], bool]:
+    """The best group of name matches, and whether the traveller must choose."""
+    exact, plain = _venue_spellings(name)
+    found = [(place, *_venue_spellings(place.get("name") or "")) for place in places]
+
+    def lodging(place: dict[str, Any]) -> bool:
+        return any(re.search(r"\b(?:hotel|resort|lodging|guest ?house|hostel|restaurant|caf[eé]|eatery)\b",
+                             str(item.get("name", "")), re.I) for item in place.get("categories", []))
+
+    stations = [] if hotel else [place for place, _, other in found
+                                 if re.fullmatch(rf"{re.escape(plain)} (?:railway )?station", other)]
+    same = ([place for place, first, _ in found if first == exact]
+            or [place for place, _, other in found if plain and other == plain])
+    if stations and all(lodging(place) for place in same):
+        return stations, False
+    if same:
+        return same, False
+    # "Temple of the Tooth" is mapped as the Temple of the Sacred Tooth Relic.
+    words = set(plain.split()) - {"the", "of"}
+    close = [(place, other) for place, _, other in found if len(plain) >= 4 and lodging(place) == hotel
+             and (other.startswith(f"{plain} ") or len(words) > 1 and words <= set(other.split()))]
+    close.sort(key=lambda item: not any(word in str(category.get("name", "")).casefold()
+                                        for word in words for category in item[0].get("categories", [])))
+    return [place for place, _ in close[:5]], True
 
 
 def _road_name(address: object) -> str:
@@ -146,31 +193,42 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
     def identity(value: str) -> str:
         return _normalize_location_text(value).removeprefix("the ")
 
+    hotels_only = [place for place in places if not hotel or any(
+        re.search(r"\b(?:hotel|resort|motel|guest ?house|bed and breakfast|hostel|lodging)\b", str(item.get("name", "")), re.I)
+        for item in place.get("categories", []))]
+    # "Kandy (Colombo Street)" is still named Kandy.
+    chosen, must_choose = _closest_venues(name, [
+        place | {"name": re.sub(r"\s+\([^()]+\)$", "", place.get("name") or "")} for place in hotels_only], hotel=hotel)
+    names = {place.get("id"): place.get("name") for place in places}
+
     def hotel_identity(value: str) -> str:
         return re.sub(r" (?:hotel|resort)$", "", identity(value))
 
     matches = {}
-    for place in places:
+    # Of two pins for one street address, the mapped OpenStreetMap one is kept.
+    for place in sorted(chosen, key=lambda item: not str(item.get("id")).startswith("osm:")):
         address = place.get("location") or {}
         categories = {str(item.get("name", "")).casefold() for item in place.get("categories", [])}
-        is_hotel = any(re.search(r"\b(?:hotel|resort|motel|guest house|bed and breakfast|hostel|lodging)\b", label) for label in categories)
-        provider_id, venue_name = place.get("id"), place.get("name")
-        if not provider_id or not venue_name or not categories or (hotel and not is_hotel):
+        provider_id, venue_name = place.get("id"), names.get(place.get("id"))
+        if not provider_id or not venue_name or not categories:
             continue
         if address.get("country") not in ("LK", "Sri Lanka") or not is_supported_coordinate(place.get("latitude"), place.get("longitude")):
             continue
         primary_name = re.sub(r"\s+\([^()]+\)$", "", venue_name)
-        if identity(name) not in {identity(venue_name), identity(primary_name)} and not (
-            hotel and hotel_identity(name) == hotel_identity(primary_name)
-        ):
-            continue
+        road = _road_name(address.get("address"))
         if provider_id in matches:
             continue
-        road = _road_name(address.get("address"))
         if any(hotel_identity(re.sub(r"\s+\([^()]+\)$", "", known.provider_venue_name or "")) == hotel_identity(primary_name)
                and max(abs(known.latitude - place["latitude"]), abs(known.longitude - place["longitude"]))
                < (0.01 if road and road in _normalize_location_text(known.display_name) else 0.004)
                for known in matches.values()):
+            continue
+        if road and any(  # one street address with two pins
+            str(known.provider_place_id).startswith("osm:") and identity(known.provider_venue_name or "") == identity(venue_name)
+            and max(abs(known.latitude - place["latitude"]), abs(known.longitude - place["longitude"])) < 0.1
+            and road == _road_name(known.display_name.removeprefix(known.provider_venue_name or "").lstrip(", "))
+            for known in matches.values()
+        ):
             continue
         locality = _optional_text(address.get("locality"))
         street = _optional_text(address.get("address"))
@@ -180,7 +238,7 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
             provider_venue_name=venue_name[:200],
             provider_venue_categories=sorted({value[:200] for value in categories if value})[:30],
             latitude=place["latitude"], longitude=place["longitude"], verified=True)
-    if len(matches) == 1:
+    if len(matches) == 1 and not must_choose:
         return LocationResolution(LocationResolutionStatus.VERIFIED, location=next(iter(matches.values())))
     if not matches:
         return LocationResolution(LocationResolutionStatus.NOT_FOUND)

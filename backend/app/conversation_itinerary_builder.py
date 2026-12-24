@@ -15,13 +15,19 @@ from app.conversation_models import (
 from app.conversation_trip_window import sri_lanka_now
 from app.conversation_itinerary_access import access_barrier, access_notices, access_order_penalty, fixed_place_access
 from app.conversation_itinerary_timing import (
+    MEALS,
+    REST_AFTER_SECONDS,
+    REST_SECONDS,
     STOP_BUFFER_SECONDS,
     leg_buffer_seconds,
     matrix_value,
+    meal_options,
     scheduled_travel_seconds,
+    shortened_notice,
     visit_duration,
+    visit_seconds,
 )
-from app.openrouteservice import WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
+from app.openrouteservice import DRIVING_TIME_NOTICE, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
 from app.venue_accessibility import assess_venue_accessibility
 from app.conversation_weather import forecast_coverage, forecast_observation_text, load_confirmed_forecasts, visit_weather
 from app.sri_lanka_boundary import is_supported_coordinate
@@ -156,6 +162,12 @@ async def build_conversation_itinerary(
         raise ItineraryNotFeasible("I could not place every selected and required visit within the same Sri Lankan day. Your choices are unchanged.")
     shortest, route = options[0]
     overrun = shortest.seconds > allowance
+    if not overrun:
+        # Meals at mealtimes come first, then full visits with little travel and waiting.
+        options = sorted((option for option in options if option[0].seconds <= allowance),
+                         key=lambda option: (option[1].missed_meals, _route_cost(option[1], candidates),
+                                             option[1].distance, option[1].order))
+        _, route = options[0]
     forecasts = await load_confirmed_forecasts(context, [locations[index] for index in positions])
     weather = _schedule_weather(route.stops, forecasts)
     baseline_score = _weather_score(weather)
@@ -167,8 +179,8 @@ async def build_conversation_itinerary(
     if not overrun and len(positions) > 1:
         key = (baseline_score or (0, 0), access_order_penalty(route.stops))
         baseline_access = key[1]
-        for minimum, alternate in options[1:]:
-            if minimum.seconds > allowance:
+        for _, alternate in options[1:]:
+            if alternate.missed_meals > options[0][1].missed_meals:
                 break
             conditions = _schedule_weather(alternate.stops, forecasts)
             alternative_score = _weather_score(conditions)
@@ -194,11 +206,18 @@ async def build_conversation_itinerary(
         f"\nPlanned time: {_format_duration(total)} "
         f"({_format_duration(sum(legs))} travel, {_format_duration(sum(visits))} visits, "
         f"{_format_duration(buffer_seconds)} extra time for delays"
-        ")."
+        + (f", {_format_duration(route.rest_seconds)} rest" if route.rest_seconds else "")
+        + (f", {_format_duration(route.wait_seconds)} free time" if route.wait_seconds else "")
+        + ")."
     )
     if not overrun:
         text += f"\nTime remaining before {_format_time(deadline)}: {_format_duration(allowance - total)}."
     text += f"\nRoute distance: {route.distance / 1000:.2f} km."
+    for stop, seconds in zip(route.order, visits, strict=True):
+        if notice := shortened_notice(candidates[stop - 1]["name"], seconds, candidates[stop - 1]["visit"]):
+            text += f"\n{notice}"
+    if travel_mode == "driving":
+        text += f"\n{DRIVING_TIME_NOTICE}"
     for notice in access_notices([*stops, *base_access]):
         text += f"\n{notice}"
     if access_reordered:
@@ -234,6 +253,8 @@ async def build_conversation_itinerary(
         "timezone": "Asia/Colombo",
         "visitSeconds": sum(visits),
         "reservedBufferSeconds": buffer_seconds,
+        "restSeconds": route.rest_seconds,
+        "mealWaitSeconds": route.wait_seconds,
         "totalDurationSeconds": total,
         "unusedTimeSeconds": max(0, allowance - total),
         "freeBufferMinutes": max(0, allowance - total) // 60,
@@ -279,14 +300,27 @@ def _route_options(schedule_args, positions, metrics, endpoint, allowance):
         minimum = _build_schedule(*schedule_args, order, minimum_visits, legs, metres)
         if minimum is None:
             continue
-        available_for_visits = allowance - sum(legs) - minimum.buffer_seconds
-        visits = _allocate_visit_time(candidates, order, available_for_visits)
-        preferred = (_build_schedule(*schedule_args, order, visits, legs, metres)
-                     if visits != minimum_visits else minimum)
-        if preferred is None or preferred.seconds > allowance:
-            preferred = minimum
-        options.append((minimum, preferred))
+        options.append((minimum, _comfortable_schedule(schedule_args, order, legs, metres, allowance) or minimum))
     return sorted(options, key=lambda option: (option[0].seconds, option[0].distance, option[0].order))
+
+
+def _comfortable_schedule(schedule_args, order, legs, metres, allowance):
+    """The fullest version that fits, giving up a rest first, then visit time, then mealtimes."""
+    candidates = schedule_args[-1]
+    for meals in (True, False):
+        for share in (1, 0.75, 0.5, 0.25, 0):
+            visits = [visit_seconds(candidates[index - 1]["visit"], share) for index in order]
+            for rest in (True, False):
+                route = _build_schedule(*schedule_args, order, visits, legs, metres, meals=meals, rest=rest)
+                if route is not None and route.seconds <= allowance and not (meals and route.missed_meals):
+                    return route
+    return None
+
+
+def _route_cost(route, candidates) -> int:
+    shortage = sum(candidates[index - 1]["visit"].target - seconds
+                   for index, seconds in zip(route.order, route.visits, strict=True))
+    return sum(route.legs) + route.buffer_seconds + route.wait_seconds + shortage
 
 
 def _removal_suggestions(schedule_args, original, positions, metrics, endpoint, allowance):
@@ -338,6 +372,9 @@ def _prepare_visits(context: TravelContext, candidates: list[dict]) -> None:
         if candidate.get("notes"):
             preferences.append(candidate["notes"])
         candidate["visit"] = visit_duration(candidate["recommendationType"], preferences, candidate["categories"])
+        if candidate["recommendationType"] == "restaurant":
+            candidate["mealOptions"] = meal_options(
+                [*preferences, *(group.meal_intents if group else [])], candidate["categories"])
         if problem := access_barrier(candidate["name"], candidate.get("venueAccessibility")):
             raise ItineraryNotFeasible(problem)
 
@@ -573,19 +610,6 @@ def _coordinates_match(
     )
 
 
-def _allocate_visit_time(
-    candidates: list[dict[str, Any]], selected: list[int], allowance: int,
-) -> list[int]:
-    durations = [candidates[index - 1]["visit"] for index in selected]
-    visits = [duration.minimum for duration in durations]
-    capacity = [duration.target - duration.minimum for duration in durations]
-    total_capacity = sum(capacity)
-    if total_capacity:
-        extra = max(0, min(allowance - sum(visits), total_capacity))
-        visits = [visit + extra * room // total_capacity for visit, room in zip(visits, capacity, strict=True)]
-    return visits
-
-
 @dataclass(frozen=True, slots=True)
 class ScheduledRoute:
     order: tuple[int, ...]
@@ -596,10 +620,13 @@ class ScheduledRoute:
     distances: list[float]
     leg_buffers: list[int]
     visits: list[int]
+    rest_seconds: int = 0
+    wait_seconds: int = 0
+    missed_meals: int = 0
 
     @property
     def seconds(self) -> int:
-        return sum(self.legs) + sum(self.visits) + self.buffer_seconds
+        return sum(self.legs) + sum(self.visits) + self.buffer_seconds + self.rest_seconds + self.wait_seconds
 
     @property
     def buffer_seconds(self) -> int:
@@ -610,8 +637,24 @@ class ScheduledRoute:
         return sum(self.distances)
 
 
-def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, legs, distances):
+def _meal_slot(candidate, used, arrival, seconds):
+    """The first mealtime this restaurant visit can start in, and which meal it is."""
+    slots = []
+    for label, (earliest, latest) in MEALS.items():
+        if label in used or label not in candidate["mealOptions"]:
+            continue
+        begin = max(arrival, datetime.combine(arrival.date(), earliest))
+        if begin + timedelta(seconds=seconds) <= datetime.combine(arrival.date(), latest):
+            slots.append((begin, label))
+    return min(slots) if slots else None
+
+
+def _build_schedule(
+    start, origin, endpoint, mode, candidates, order, visits, legs, distances, *, meals=False, rest=False,
+):
     cursor = start
+    worked = resting = waiting = missed = 0
+    used_meals = set()
     lines = [f"Your itinerary for {start.strftime('%d %b %Y')}", f"{_format_time(start)} Start at {origin}"]
     stops = []
     buffers = [leg_buffer_seconds(seconds) for seconds in legs]
@@ -619,6 +662,19 @@ def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, le
         index = order[position] - 1 if position < len(order) else None
         candidate = candidates[index] if index is not None else None
         destination = candidate["name"] if candidate else endpoint
+        if rest and worked and worked + seconds + buffer + (visits[position] if candidate else 0) > REST_AFTER_SECONDS:
+            rested = cursor + timedelta(seconds=REST_SECONDS)
+            lines.append(f"{_format_time(cursor)} to {_format_time(rested)} Rest")
+            cursor, worked, resting = rested, 0, resting + REST_SECONDS
+        if meals and position == 0 and candidate and candidate["recommendationType"] == "restaurant":
+            # Leave later instead of waiting at the restaurant.
+            ready = cursor + timedelta(seconds=seconds + buffer + STOP_BUFFER_SECONDS)
+            slot = _meal_slot(candidate, used_meals, ready, visits[position])
+            if slot is not None and slot[0] > ready:
+                leave = cursor + (slot[0] - ready)
+                lines.append(f"{_format_time(cursor)} to {_format_time(leave)} Free time before {slot[1]}")
+                waiting += int((leave - cursor).total_seconds())
+                cursor = leave
         departure = cursor
         travel_end = cursor + timedelta(seconds=seconds)
         arrival = travel_end + timedelta(seconds=buffer)
@@ -628,11 +684,25 @@ def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, le
         if candidate is None:
             lines.append(f"{_format_time(cursor)} Finish at {endpoint}")
             break
-        visit_start = arrival + timedelta(seconds=STOP_BUFFER_SECONDS)
+        settled = visit_start = arrival + timedelta(seconds=STOP_BUFFER_SECONDS)
+        lines.append(f"{_format_time(arrival)} to {_format_time(settled)} Extra time for delays")
+        meal = None
+        if candidate["recommendationType"] == "restaurant":
+            slot = _meal_slot(candidate, used_meals, settled, visits[position])
+            if slot is None or not meals and slot[0] != settled:
+                missed += 1
+            else:
+                visit_start, meal = slot
+                used_meals.add(meal)
+        if visit_start != settled:
+            lines.append(f"{_format_time(settled)} to {_format_time(visit_start)} Free time before {meal}")
+            waiting += int((visit_start - settled).total_seconds())
         visit_end = visit_start + timedelta(seconds=visits[position])
-        basis = "your specified duration" if candidate["visit"].supplied else "estimated visit"
-        lines.append(f"{_format_time(arrival)} to {_format_time(visit_start)} Extra time for delays")
-        lines.append(f"{_format_time(visit_start)} to {_format_time(visit_end)} {destination} ({basis})")
+        worked = visits[position] + (worked + seconds + buffer if visit_start == settled else 0)
+        basis = ("your specified duration" if candidate["visit"].supplied
+                 else "estimated visit, shortened to fit" if visits[position] < candidate["visit"].target else "estimated visit")
+        title = f"{meal.capitalize()} at {destination}" if meal else destination
+        lines.append(f"{_format_time(visit_start)} to {_format_time(visit_end)} {title} ({basis})")
         stops.append({
             **{key: candidate[key] for key in ("id", "name", "recommendationType", "latitude", "longitude", "explanation")},
             "travelStart": departure.isoformat(),
@@ -650,14 +720,19 @@ def _build_schedule(start, origin, endpoint, mode, candidates, order, visits, le
             "venueAccessibilityStatus": (candidate.get("venueAccessibility") or {}).get("status"),
             **({"venueAccessibility": candidate["venueAccessibility"]} if candidate.get("venueAccessibility") else {}),
             "visitDurationSource": "traveller" if candidate["visit"].supplied else "estimate",
+            **({"meal": meal} if meal else {}),
         })
         cursor = visit_end
     if cursor.date() != start.date():
         return None
-    return ScheduledRoute(order, "\n".join(lines), stops, cursor, legs, distances, buffers, visits)
+    return ScheduledRoute(order, "\n".join(lines), stops, cursor, legs, distances, buffers, visits,
+                          resting, waiting, missed)
 
 
 def _format_duration(value: int) -> str:
+    if value >= 3600 and value % 60 == 0:
+        hours, minutes = divmod(value // 60, 60)
+        return f"{hours} hr {minutes} min" if minutes else f"{hours} hr"
     minutes, seconds = divmod(value, 60)
     return f"{minutes} min {seconds} sec" if seconds else f"{minutes} min"
 

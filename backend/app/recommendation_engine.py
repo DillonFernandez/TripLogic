@@ -21,7 +21,7 @@ from app.recommendation_models import (
     RecommendationRequest,
     SRI_LANKA_TIMEZONE,
 )
-from app.recommendation_preferences import evaluate_preferences, has_excluded_food_category
+from app.recommendation_preferences import evaluate_preferences, food_match, has_excluded_food_category, unconfirmed_wishes_notice
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.conversation_itinerary_timing import (
     STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, scheduled_travel_seconds, visit_duration,
@@ -843,11 +843,16 @@ def _weather_evidence_message(
 ) -> str:
     if not _forecast_evidence(weather):
         if request is not None and not _has_visit_date(request):
-            return "Forecast unavailable until you choose a visit date."
-        return "Forecast evidence is unavailable for this visit."
+            return "Choose a visit date to see the forecast."
+        return "There's no forecast for this visit yet."
     if assessment.get("riskLevel") in {"moderate", "high"}:
-        return "Forecast screening flagged conditions that may affect travel or the visit."
-    return "Forecast screening found no elevated risk in the available data."
+        return "The weather may affect this visit."
+    return "The forecast looks fine for this visit."
+
+
+def _minutes_text(minutes: float) -> str:
+    rounded = max(1, round(minutes))
+    return f"about {rounded} minute{'' if rounded == 1 else 's'}"
 
 
 def _travel_mode_label(
@@ -876,11 +881,8 @@ def _build_explanation(
 ) -> str:
     explanation_parts: list[str] = []
 
-    if candidate.get("matchedCategories"):
-        explanation_parts.append(
-            "The place provider returned this result for the search. "
-            "Search results alone do not verify dietary suitability, accessibility or facilities."
-        )
+    if request.restaurant_dietary_requirements or request.restaurant_food_avoidances:
+        explanation_parts.append("The map data can't confirm dietary suitability or allergy safety, so check with the restaurant.")
 
     if accessibility is not None:
         explanation_parts.append(accessibility.explanation())
@@ -903,19 +905,19 @@ def _build_explanation(
         if request.recommendation_type == "hotel":
             explanation_parts.append(
                 (
-                    f"The routing provider estimates {duration_minutes:.0f} "
-                    f"minutes one way by {_travel_mode_label(request.travel_mode)}."
+                    f"The trip takes {_minutes_text(duration_minutes)} "
+                    f"one way by {_travel_mode_label(request.travel_mode)}."
                 )
             )
         elif route.get("endpointName"):
             explanation_parts.append(
-                f"The routing provider estimates {duration_minutes:.0f} minutes via this stop "
+                f"The trip takes {_minutes_text(duration_minutes)} via this stop "
                 f"to {route['endpointName']}."
             )
         else:
             explanation_parts.append(
-                "The routing provider estimates a round trip of about "
-                f"{duration_minutes:.0f} minutes "
+                "The round trip takes "
+                f"{_minutes_text(duration_minutes)} "
                 f"by {_travel_mode_label(request.travel_mode)}."
             )
 
@@ -1791,6 +1793,7 @@ def _score_candidates(
     def eligibility_tier(candidate):
         return (
             ACCESS_ORDER.get(candidate.get("venueAccessibility", {}).get("status"), 0),
+            food_match(request, candidate),
             usual_order.get(id(candidate), (False, False, 0)),
         )
 
@@ -1925,8 +1928,10 @@ async def generate_recommendations(
         "topRecommendations": top_recommendations,
         "moreRecommendations": more_recommendations,
     }
-    if constraint_notice:
-        result["constraintNotice"] = constraint_notice
+    notices = [notice for notice in (constraint_notice, unconfirmed_wishes_notice(
+        request, selected_candidates, explicit_place_name)) if notice]
+    if notices:
+        result["constraintNotice"] = " ".join(notices)
 
     if include_internal_route_matrix and route_matrix is not None:
         result["_internalRouteMatrix"] = route_matrix

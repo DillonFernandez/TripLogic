@@ -64,6 +64,42 @@ def _names_category(value: str, category: str) -> bool:
     return bool(wanted and actual) and wanted[-1] == actual[-1] and set(wanted) <= set(actual)
 
 
+_NATURE = re.compile(r"(?:quiet |peaceful |calm )?(?:nature|natural)(?: (?:places?|spots?|sites?|attractions?))?", re.I)
+_QUIET = re.compile(r"\b(?:quiet\w*|peaceful|calm|uncrowded|not (?:too )?(?:busy|crowded))\b", re.I)
+_SPECIAL_MENU = re.compile(r"\b(?:fast food|pizza|burgers?|desserts?|ice cream|bakery|juice|tea|coffee|caf[eé]|bubble tea)\b", re.I)
+
+
+def food_match(request: RecommendationRequest, candidate: dict[str, Any]) -> int:
+    """0 when the map data lists the food asked for, 1 when it says nothing, 2 when it lists something else."""
+    wanted = {food_cuisine_key(value) for value in request.restaurant_cuisine_preferences}
+    names = [category["name"] for category in _categories(candidate)]
+    if not wanted or wanted & {food_cuisine_key(name) for name in names}:
+        return 0
+    return 2 if any(_SPECIAL_MENU.search(name) for name in names) else 1
+
+
+def unconfirmed_wishes_notice(
+    request: RecommendationRequest, candidates: list[dict[str, Any]], query: str | None = None,
+) -> str | None:
+    """Says plainly which wishes the map data cannot confirm for the places shown."""
+    notices = []
+    if candidates and request.recommendation_type == "restaurant" and request.restaurant_cuisine_preferences:
+        food = " or ".join(re.sub(r"\s+(?:restaurants?|cuisine)$", "", value, flags=re.I)
+                           for value in request.restaurant_cuisine_preferences)
+        listed = [candidate["name"] for candidate in candidates if food_match(request, candidate) == 0]
+        if not listed:
+            notices.append(f"I couldn't find a restaurant listed for {food} here. These are other places to eat nearby, "
+                           "so ask about the menu before you go.")
+        elif len(listed) < len(candidates):
+            names = " and ".join(listed) if len(listed) < 3 else f"The first {len(listed)}"
+            notices.append(f"{names} {'is' if len(listed) == 1 else 'are'} listed for {food}. "
+                           "The others are places to eat nearby, so ask about the menu before you go.")
+    wishes = " ".join([query or "", *(category.name for category in request.categories), *request.place_preferences])
+    if candidates and _QUIET.search(wishes):
+        notices.append("The map data doesn't say how quiet a place is, so I can't promise these are quiet.")
+    return " ".join(notices) or None
+
+
 def evaluate_preferences(
     request: RecommendationRequest,
     candidate: dict[str, Any],
@@ -128,6 +164,8 @@ def evaluate_preferences(
             matched.extend(relevant_names)
             # A suitable place category does not establish the availability,
             # difficulty, or other details of the activity itself.
+            if relevant_names and _NATURE.fullmatch(value.strip()):
+                continue
             if not any(_names_category(value, name) for name in relevant_names):
                 unverified.append(value)
     return PreferenceEvidence(tuple(dict.fromkeys(matched)), tuple(dict.fromkeys(unverified)))

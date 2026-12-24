@@ -9,11 +9,37 @@ from functools import lru_cache
 _DISPUTED = {
     "ov:7e00165d-abb2-48f4-b0f3-34f465f02a27": "art gallery",  # Ebsaw Electronics
     "ov:76f092d3-e387-4b70-a450-7358c9cf4e8c": "beach",  # inland Colombo pin
+    "ov:a76bbb8c-2182-4a77-bfce-6459860896d7": "forest",  # Kanneliya, pinned 26 km away in Galle
+    "ov:b3a7e442-7e56-4ebd-989f-8b5bc32a875a": "hotel",  # HotelsHippo.com, a website name
+    "ov:d7a21438-bb9d-4afd-90a0-8ed0a3aa04fa": "hotel",  # HotelsHippo.com, a website name
+    "ov:e288e26c-9070-4b7d-abe3-83533bce92c2": "hotel",  # Hikkaduwa.com, DOORS & Garage
+}
+_DISPUTED |= {
+    "ov:3cfbab02-2705-41fa-864a-210b2a6ebd3e": "mountain",  # Adams Peak, pinned in Kandy
+    "ov:0a961241-05be-4824-9854-7ed916174a35": "park",  # Edward Park in Matale, pinned in Kandy
+    "ov:dd543e8f-5134-4fdf-b79f-67189242fe5f": "lake",  # Thalkote Lake in Sigiriya, pinned in Kotte
+    "ov:f79cdfed-5204-435a-b56a-64c785b0c039": "lake",
+    "ov:fabd3cb5-1e66-40df-87d3-e91e785709d1": "historic and protected site",  # Delthota, pinned in Colombo
+    "ov:45fa21a2-9678-4a16-9834-5faadae11ffb": "park",  # Peradeniya garden, pinned in Ampitiya
+    "ov:34040abb-3da6-4b2e-947c-8b0c85dd5bf4": "hindu temple",  # Sri Dalada Maligawa, pinned in Aluthgama
+    "ov:6e9a5f9a-b7dc-4217-b4c5-cda315bff77b": "lake",  # Kandy Lake again, on a rounded pin
+    "ov:de02e7bb-63da-4c96-bd0d-7a35710abb03": "lake",
+    "ov:98f8107c-1614-4218-beea-ef9ebcf5b86a": "lake",  # Kandy Lake, pinned in the forest above it
+    "ov:bf4dc7c7-9ab3-4659-a0f0-8a49985b40f3": "buddhist temple",  # a sentence, not a temple's name
 }
 # Whole names only, so real places such as "Elephant Transit Home" stay.
 _NOT_A_VISITOR_PLACE = {"home", "my home", "my hom", "our home", "the home", "sweet home", "home sweet home",
                         "home sweet hom", "bank", "office", "pre school"}
-_PARKING = re.compile(r"\bcar[\s-]*park(?:ing)?\b", re.IGNORECASE)
+_PARKING = re.compile(
+    r"\b(?:(?:car|bus|van|lorry|truck|taxi|vehicles?|(?:three|tri)[\s-]*wheel(?:er)?)[\s-]*park(?:ing)?|parking|"
+    r"(?:high|express)way\s+(?:entrance|exit))\b", re.IGNORECASE)
+
+
+def disputed_place(uid, name, label):
+    return isinstance(label, str) and (
+        _DISPUTED.get(uid) == label.strip().casefold()
+        or label in _LODGING_LABELS and bool(re.search(
+            r"\bcar\s*park\b|\b(?:officers?['’]?s?['’]?|navy|army|police)\s+mess\b", name, re.IGNORECASE)))
 
 
 def disputed_attraction(uid, name, label):
@@ -37,6 +63,12 @@ _GENERIC = set("""a an and at the of in on my new old sri lanka lankan ancient b
     vishnu ayyanar bodhiya""".split())
 SAME_PLACE_METERS = 150
 SAME_BEACH_METERS = 3500
+
+
+def distinct_words(name):
+    """The words that tell a place apart, or None when the name is only general words."""
+    words = frozenset(_latin_words(name) or ()) - {"the", "of", "and", "a", "in", "at", "sri", "lanka", "srilanka"}
+    return words if len(words) > 1 and not words <= _GENERIC else None
 
 
 def spelling_key(name):
@@ -127,6 +159,17 @@ _CONFIRMED_SAME = _pairs("""
     national museum galle | national museum fort
     jetavana museum | muzeum jetavana
     apple five | motel apple five
+    katukalai pillaiyaar kovil | pillaiyar kovil
+    katukalai pillaiyaar kovil | kandy pillayar temple
+    pillaiyar kovil | kandy pillayar temple
+    selva vinayakar temple kandi | katukalai pillaiyaar kovil
+    selva vinayakar temple kandi | pillaiyar kovil
+    selva vinayakar temple kandi | kandy pillayar temple
+    royal palace park | wales park kandy
+    royal palace park | wales park
+    kandy lake | bogambara lake
+    kandy lake | nuwara wawa
+    bogambara lake | nuwara wawa
 """)
 _CONFIRMED_NAMES = {name: frozenset().union(*(pair for pair in _CONFIRMED_SAME if name in pair)) - {name}
                     for pair in _CONFIRMED_SAME for name in pair}
@@ -172,7 +215,7 @@ def confirmed_names(name):
 
 def confirmed_metres(label):
     # The Beira Lake park runs along the shore for over two kilometres.
-    return 2500 if label == "Park" else 250
+    return 2500 if label == "Park" else 1000 if label == "Lake" else 250
 
 
 def without_town(name, towns):

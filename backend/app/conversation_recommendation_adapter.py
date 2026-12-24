@@ -243,7 +243,7 @@ def _build_group_request(
             and check_out_date is not None
             and check_out_date <= check_in_date
         ):
-            check_in_date = None
+            # A one-day trip has no overnight stay, but its date still gives the forecast.
             check_out_date = None
 
         request = RecommendationRequest(

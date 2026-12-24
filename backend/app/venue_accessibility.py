@@ -167,15 +167,15 @@ def _assess_attribute(
     key: str | None, label: str, evidence: tuple[Evidence, ...], today: date,
 ) -> AttributeAssessment:
     if key is None:
-        return AttributeAssessment(key, label, "unknown", "No source in the catalogue verifies this specific requirement.")
+        return AttributeAssessment(key, label, "unknown", "I couldn't check this. Ask the place before you go.")
     claims = tuple(item for item in evidence if item.attribute == key)
     current = tuple(item for item in claims if item.is_current(today))
     if not current:
-        reason = "Available records lack current evidence." if claims else "No matched source reports this attribute."
+        reason = "The records I have are too old to rely on. Ask the place before you go." if claims else "I couldn't find any information about this. Ask the place before you go."
         return AttributeAssessment(key, label, "unknown", reason, claims)
     statuses = {item.status for item in current}
     if len(statuses) != 1:
-        return AttributeAssessment(key, label, "unknown", "Current sources disagree. Confirm directly with the venue.", current)
+        return AttributeAssessment(key, label, "unknown", "The sources disagree. Ask the place before you go.", current)
     return AttributeAssessment(key, label, current[0].status, "", current)
 
 
@@ -197,7 +197,7 @@ def assess_venue_accessibility(
     ambiguous = len({venue.key for venue in matches}) > 1
     evidence = tuple(item for venue in matches for item in venue.evidence) if not ambiguous else ()
     attributes = tuple(
-        AttributeAssessment(key, label, "unknown", "The venue identity is ambiguous.")
+        AttributeAssessment(key, label, "unknown", "I couldn't tell which records are for this place. Ask the place before you go.")
         if ambiguous else _assess_attribute(key, label, evidence, today)
         for key, label in dict.fromkeys(requested)
     )

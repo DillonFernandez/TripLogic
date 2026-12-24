@@ -82,4 +82,32 @@ def matrix_value(matrix: list, source: int, destination: int) -> float | None:
 
 
 def scheduled_travel_seconds(raw_seconds: float) -> int:
-    return ceil(raw_seconds)
+    """Whole minutes, so the itinerary shows times such as 09:05."""
+    return ceil(raw_seconds / 60) * 60
+
+
+REST_AFTER_SECONDS = 150 * 60
+REST_SECONDS = 20 * 60
+MEALS = {"breakfast": (time(7), time(11)), "lunch": (time(11, 30), time(15)),
+         "dinner": (time(17), time(21))}
+_MORNING_PLACES = re.compile(r"\b(?:caf[eé]|coffee|bakery|breakfast|brunch|tea)\b", re.I)
+
+
+def meal_options(preferences: list[str] | tuple[str, ...], categories: list[str]) -> set[str]:
+    """The meals a restaurant suits. A morning visit needs a café or a request for breakfast."""
+    wanted = set(re.findall(r"\b(?:breakfast|lunch|dinner)\b", " ".join(preferences).casefold()))
+    if wanted:
+        return wanted
+    return set(MEALS) if _MORNING_PLACES.search(" ".join([*preferences, *categories])) else {"lunch", "dinner"}
+
+
+def visit_seconds(visit: VisitDuration, share: float) -> int:
+    """The visit length between the shortest and the usual one, in steps of five minutes."""
+    return visit.minimum + int((visit.target - visit.minimum) * share) // 300 * 300
+
+
+def shortened_notice(name: str, seconds: int, visit: VisitDuration) -> str | None:
+    if visit.supplied or seconds >= visit.target:
+        return None
+    return (f"I shortened {name} to {seconds // 60} min so everything fits. "
+            f"The usual visit is about {visit.target // 60} min.")

@@ -20,6 +20,14 @@ WHEELCHAIR_ROUTE_NOTICE = (
     "Actual conditions and venue access are unverified."
 )
 
+# The route service assumes empty roads. Short drives are mostly in towns, where traffic adds the most.
+TOWN_DRIVING_SECONDS = 20 * 60
+TOWN_TRAFFIC_FACTOR = 1.5
+OPEN_ROAD_TRAFFIC_FACTOR = 1.15
+DRIVING_TIME_NOTICE = (
+    "Driving times include some extra time for usual traffic. Live traffic isn't included, so leave earlier at busy times."
+)
+
 TRAVEL_MODE_PROFILES = {
     "driving": "driving-car",
     "walking": "foot-walking",
@@ -157,6 +165,11 @@ def _normalize_matrix(
         matrix.append(row)
 
     return matrix
+
+
+def with_traffic_allowance(seconds: float) -> float:
+    in_town = min(seconds, TOWN_DRIVING_SECONDS)
+    return in_town * TOWN_TRAFFIC_FACTOR + (seconds - in_town) * OPEN_ROAD_TRAFFIC_FACTOR
 
 
 async def get_route_matrix(
@@ -316,6 +329,9 @@ async def get_route_matrix(
         payload.get("distances"),
         expected_size=location_count,
     )
+
+    if profile == TRAVEL_MODE_PROFILES["driving"]:
+        durations = [[None if value is None else with_traffic_allowance(value) for value in row] for row in durations]
 
     return {
         "travelMode": travel_mode.strip().lower(),
