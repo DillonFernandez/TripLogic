@@ -52,6 +52,10 @@ def stated_party(message: str) -> str | None:
     return f"you and {size}" if match[1] else size
 
 
+def _digits(number: str) -> str:
+    return str(NUMBER_WORDS.get(number, number))
+
+
 def _party_words(text: str) -> set[str]:
     words = {re.sub(r"s$", "", word) for word in re.findall(r"[a-z]+", text.casefold())}
     words = {"child" if word in {"kid", "children"} else word for word in words}
@@ -62,7 +66,9 @@ def _party_words(text: str) -> set[str]:
 def party_description(value: str | None, message: str, current: str | None = None) -> str | None:
     """Keeps a number only when the traveller stated it."""
     stated = stated_party(message)
-    if stated and value is None and current and not _party_words(re.sub(_CARDINAL, "", stated, flags=re.I)):
+    if value and current and not _party_words(re.sub(_CARDINAL, "", value, flags=re.I)):
+        value = None if stated else value
+    if stated and value is None and current and not re.search(r"\b(?:no|not|only|just|without)\b", message, re.I) and not _party_words(re.sub(_CARDINAL, "", stated, flags=re.I)):
         # "There are six people" changes the size, not who they are.
         kept = composition_without_quantities(current)
         value = re.sub(r"^(?:you and )?(?:(?:people|persons?|guests?|group|party)\b[\s,]*(?:and\s+)?)?", "", kept or "", flags=re.I)
@@ -76,7 +82,8 @@ def party_description(value: str | None, message: str, current: str | None = Non
             return stated + value[len(noun):]
         return f"{stated}, {value}"
     numbers = re.findall(rf"\b{_CARDINAL}\b", value.casefold())
-    if all(re.search(rf"\b{re.escape(number)}\b", message.casefold()) for number in numbers) and not re.fullmatch(
+    said = {_digits(number) for number in re.findall(rf"\b{_CARDINAL}\b", message.casefold())}
+    if all(_digits(number) in said for number in numbers) and not re.fullmatch(
         QUANTITY_PATTERN, value.strip(), re.I,
     ):
         return re.sub(r"\btravell?ers\b", "people", value)

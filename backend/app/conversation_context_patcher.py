@@ -618,7 +618,7 @@ def apply_conversation_interpretation(
         current_value = context_data.get(field)
         new_value = _apply_scalar_patch(patch=party_patch) if party_patch is not None else None
         if described and (party_patch is None or new_value is not None):
-            new_value = party_description(new_value, traveller_message, current_value if party_patch is None else None)
+            new_value = party_description(new_value, traveller_message, current_value)
             if new_value is None:
                 continue
         if new_value != current_value and _should_allow_party_patch(
