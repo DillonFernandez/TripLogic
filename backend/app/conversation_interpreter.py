@@ -189,7 +189,8 @@ Context extraction rules:
     Preserve solo, couple, family,
     friends, business and mixed compositions. Leave travellerType unset if no supported category fits.
     Use friends group only when they are friends, not for colleagues or people
-    at a conference.
+    at a conference. Keep the traveller's own words, so "5 people attending a
+    conference" is "people attending a conference", never "colleagues".
     Apply clear corrections without changing unrelated facts.
 31. A directly requested recommendation group is required.
 32. Use startNewTrip only when the traveller explicitly requests a new
