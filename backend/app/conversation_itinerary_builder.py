@@ -212,7 +212,7 @@ async def build_conversation_itinerary(
     )
     if not overrun:
         text += f"\nTime remaining before {_format_time(deadline)}: {_format_duration(allowance - total)}."
-    text += f"\nRoute distance: {route.distance / 1000:.2f} km."
+    text += f"\nRoute distance: {route.distance / 1000:.1f} km."
     for stop, seconds in zip(route.order, visits, strict=True):
         if notice := shortened_notice(candidates[stop - 1]["name"], seconds, candidates[stop - 1]["visit"]):
             text += f"\n{notice}"

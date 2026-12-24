@@ -21,7 +21,7 @@ from app.recommendation_models import (
     RecommendationRequest,
     SRI_LANKA_TIMEZONE,
 )
-from app.recommendation_preferences import evaluate_preferences, food_match, has_excluded_food_category, unconfirmed_wishes_notice
+from app.recommendation_preferences import evaluate_preferences, food_match, lacks_food_match, has_excluded_food_category, unconfirmed_wishes_notice
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.conversation_itinerary_timing import (
     STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, scheduled_travel_seconds, visit_duration,
@@ -1835,8 +1835,7 @@ async def generate_recommendations(
     )
 
     candidates = await _collect_candidates(request)
-    if (request.restaurant_cuisine_preferences and request.location.locality_name is not None
-            and not any(food_match(request, candidate) == 0 for candidate in candidates)):
+    if request.location.locality_name is not None and lacks_food_match(request, candidates):
         # The town has no place listed for this food, so one just outside it is better than a guess.
         listed = [candidate for candidate in await _collect_candidates(request, any_town=True)
                   if food_match(request, candidate) == 0]

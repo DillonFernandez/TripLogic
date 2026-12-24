@@ -35,6 +35,25 @@ _PARKING = re.compile(
     r"(?:high|express)way\s+(?:entrance|exit))\b", re.IGNORECASE)
 
 
+# Shops and offices filed as places to eat. Any word about food keeps the place.
+_SHOP = re.compile(
+    r"\b(?:cloth(?:es|ing)|garments?|textiles?|fashions?|tailors?|jewell?er(?:s|y)|electronics?|electricals?|hardware|"
+    r"motors?|tyres?|constructions?|engineering|communications?|(?:mobile|phone) shop|pharmacy|barbers?|salons?|saloons?|"
+    r"gym|tours?|travels?)\b", re.IGNORECASE)
+_FOOD = re.compile(
+    r"restaura|resturant|caf[eé]|coffee|\btea\b|cakes?\b|bak(?:e|es|ery|ing|ers?)\b|food|kitchen|canteen|hotel|\binn\b|\bbar\b|"
+    r"grill|eat|deli\b|rice|pizza|burger|juice|resort|dining|bistro|lounge|pub\b|lobster|fish|curry|kade|snack|sweets?", re.IGNORECASE)
+# Homes and businesses filed as sights.
+_NOT_A_SIGHT = re.compile(
+    r"\b(?:apartments?|home\s?stay|guest\s?house|electronics|motors|fashion(?:\s+house)?|garments?|constructions?|"
+    r"construction chemicals|gym|bank|plant nursery|tattoo studio|tatoo studio)[.,!]*(?:\s*,.*)?$", re.IGNORECASE)
+
+
+def disputed_eatery(name, label):
+    return (isinstance(name, str) and isinstance(label, str) and label not in _LODGING_LABELS
+            and bool(_SHOP.search(name)) and not _FOOD.search(name))
+
+
 def disputed_place(uid, name, label):
     return isinstance(label, str) and (
         _DISPUTED.get(uid) == label.strip().casefold()
@@ -48,6 +67,7 @@ def disputed_attraction(uid, name, label):
     category = label.strip().casefold()
     return (isinstance(uid, str) and _DISPUTED.get(uid) == category
             or isinstance(name, str) and " ".join(name.split()).casefold() in _NOT_A_VISITOR_PLACE
+            or isinstance(name, str) and bool(_NOT_A_SIGHT.search(name.strip()))
             or category == "park" and isinstance(name, str) and bool(_PARKING.search(name)))
 
 

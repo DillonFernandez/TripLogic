@@ -865,6 +865,7 @@ async def _process_conversation_turn(
 
     interpret_started_at = perf_counter()
     saved_results = None
+    card_question = None
     if selection_text is not None and edit is None:
         # Use the shortcut only when it names a card on screen. Wording such as "pick
         # the closest one" needs the AI.
@@ -874,8 +875,10 @@ async def _process_conversation_turn(
             if saved_results is None:
                 raise SelectionClarification("No displayed cards.")
             apply_selections(selection_text, state.context, *saved_results)
-        except SelectionClarification:
+        except SelectionClarification as error:
             selection_text = None
+            if saved_results is not None and not str(error).startswith("I could not match"):
+                card_question = str(error)
 
     async def interpret_message() -> ConversationInterpretation:
         nonlocal saved_results
@@ -1115,6 +1118,9 @@ async def _process_conversation_turn(
         saved_page_request=page_target is not None,
         saved_selection_request=selection_text is not None,
     )
+    if card_question is not None and (action_validation.explanation or "").startswith("I could not match that to a place"):
+        # Say which cards fit instead of asking again in general.
+        action_validation = replace(action_validation, explanation=card_question)
     if (state.context.awaiting_trip_decision and action_validation.explanation is None and evidence_notice is None
             and page_target is None and selection_text is None and card_acceptance is None
             and not _asks_question_only(interpretation)):

@@ -156,7 +156,9 @@ def offer_alternatives(request, context, state, groups, *, anchor_identity=None)
         if request.nearby:
             distance = _nearby_km(anchor.place, result.place)
             if distance <= FARTHEST_NEARBY_KM:
-                choices.append((distance, f"{distance:.2f} km straight-line from {anchor.name}", result))
+                choices.append((distance, (
+                    f"about {max(10, round(distance * 100) * 10)} m away from {anchor.name}" if distance < 1
+                    else f"about {distance:.1f} km away from {anchor.name}"), result))
         else:
             reasons = []
             if seconds is not None and reference_seconds is not None and seconds < reference_seconds:

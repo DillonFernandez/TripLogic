@@ -15,7 +15,8 @@ from fastapi import HTTPException
 from app.config import get_settings
 from app.place_address import display_address, town_names
 from app.place_quality import (
-    confirmed_metres, confirmed_names, disputed_attraction, disputed_place, distinct_words, kept_apart, plain_name,
+    confirmed_metres, confirmed_names, disputed_attraction, disputed_eatery, disputed_place, distinct_words,
+    kept_apart, plain_name,
     repeated_name_metres, same_place, same_place_metres, spelling_key, true_label, without_town,
 )
 from app.sri_lanka_boundary import is_near_coast
@@ -344,7 +345,9 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
     dy = radius/110000
     dx = dy/max(.01, math.cos(math.radians(abs(lat)+dy)))
     plurals = {"restaurants": "restaurant", "museums": "museum", "hotels": "hotel",
-               "beaches": "beach", "attractions": "attraction", "parks": "park"}
+               "beaches": "beach", "attractions": "attraction", "parks": "park", "temples": "temple",
+               "gardens": "garden", "lakes": "lake", "waterfalls": "waterfall", "viewpoints": "viewpoint",
+               "churches": "church", "mosques": "mosque", "cafes": "cafe", "mountains": "mountain"}
     terms = {plurals.get(word, word) for word in _key(query).split()} - {"the", "in", "and"}
     rows = []
     left_out = (_misplaced_copies(settings.overture_index, settings.osm_index)
@@ -361,7 +364,8 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 uid,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
                 if uid in left_out or disputed_place(uid, name, label):
                     continue
-                if kind == "attraction" and disputed_attraction(uid, name, label):
+                if (kind == "attraction" and disputed_attraction(uid, name, label)
+                        or kind == "restaurant" and disputed_eatery(name, label)):
                     continue
                 if ids and not ids.intersection(_parents(kind,label)):
                     continue
@@ -371,7 +375,8 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 if near and _has_conflicting_locality({"locality":locality}, expected_locality=near):
                     continue
                 identity = _key(name)
-                words = set(_key(" ".join((name,label,kind,cuisine.replace("_"," ")))).split())
+                words = {plurals.get(word, word)
+                         for word in _key(" ".join((name,label,kind,cuisine.replace("_"," ")))).split()}
                 matches = len(terms & words)
                 if not ids and (not terms or matches != len(terms)):
                     continue

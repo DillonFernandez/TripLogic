@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -71,11 +72,29 @@ _QUIET = re.compile(r"\b(?:quiet\w*|peaceful|calm|uncrowded|not (?:too )?(?:busy
 _SPECIAL_MENU = re.compile(r"\b(?:fast food|pizza|burgers?|desserts?|ice cream|bakery|juice|tea|coffee|caf[eé]|bubble tea)\b", re.I)
 
 
+_CLOCK_MEALS = {"breakfast", "brunch", "lunch", "dinner", "supper", "snack", "snacks", "meal"}
+
+
+def _food_key(value: str) -> str:
+    plain = "".join(letter for letter in unicodedata.normalize("NFKD", value) if not unicodedata.combining(letter))
+    return re.sub(r"(?<=\w\w\w)s$", "", food_cuisine_key(plain))
+
+
+def _foods(request: RecommendationRequest) -> list[str]:
+    """The kinds of food or eatery asked for. A mealtime such as lunch is neither."""
+    return [value for value in (*request.restaurant_cuisine_preferences, *request.restaurant_meal_intents)
+            if value.casefold().strip() not in _CLOCK_MEALS]
+
+
+def lacks_food_match(request: RecommendationRequest, candidates: list[dict[str, Any]]) -> bool:
+    return bool(_foods(request)) and not any(food_match(request, candidate) == 0 for candidate in candidates)
+
+
 def food_match(request: RecommendationRequest, candidate: dict[str, Any]) -> int:
     """0 when the map data lists the food asked for, 1 when it says nothing, 2 when it lists something else."""
-    wanted = {food_cuisine_key(value) for value in request.restaurant_cuisine_preferences}
+    wanted = {_food_key(value) for value in _foods(request)}
     names = [category["name"] for category in _categories(candidate)]
-    if not wanted or wanted & {food_cuisine_key(name) for name in names}:
+    if not wanted or wanted & {_food_key(name) for name in names}:
         return 0
     return 2 if any(_SPECIAL_MENU.search(name) for name in names) else 1
 
@@ -85,12 +104,12 @@ def unconfirmed_wishes_notice(
 ) -> str | None:
     """Says plainly which wishes the map data cannot confirm for the places shown."""
     notices = []
-    if candidates and request.recommendation_type == "restaurant" and request.restaurant_cuisine_preferences:
+    if candidates and request.recommendation_type == "restaurant" and _foods(request):
         food = " or ".join(re.sub(r"\s+(?:restaurants?|cuisine)$", "", value, flags=re.I)
-                           for value in request.restaurant_cuisine_preferences)
+                           for value in dict.fromkeys(_foods(request)))
         listed = [candidate["name"] for candidate in candidates if food_match(request, candidate) == 0]
         if not listed:
-            notices.append(f"I couldn't find a restaurant listed for {food} here. These are other places to eat nearby, "
+            notices.append(f"I couldn't find a place listed for {food} here. These are other places to eat nearby, "
                            "so ask about the menu before you go.")
         elif len(listed) < len(candidates):
             names = " and ".join(listed) if len(listed) < 3 else f"The first {len(listed)}"
@@ -121,7 +140,7 @@ def evaluate_preferences(
         for value in positive:
             evidence = next(
                 (category["name"] for category in categories
-                 if food_cuisine_key(category["name"]) == food_cuisine_key(value)),
+                 if _food_key(category["name"]) == _food_key(value)),
                 None,
             )
             if evidence:
