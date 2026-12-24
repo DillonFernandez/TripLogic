@@ -87,13 +87,13 @@ def _same_venue(a: dict, b: dict) -> bool:
     return min(len(left), len(right)) >= 2 and (left <= right or right <= left) and _nearby_km(a, b) <= SAME_VENUE_DISTANCE_KM
 
 
-def _can_offer(place: dict) -> bool:
+def _can_offer(place: dict, *, any_weather: bool = False) -> bool:
     return (is_supported_coordinate(place.get("latitude"), place.get("longitude"))
             and not any(item.get("strength") == "required" and item.get("status") != "met"
                         for item in place.get("constraintEvidence", []))
             and not any(item["status"] == "conflict" for item in place.get("suitabilityWarnings", []))
             and (place.get("route") or {}).get("timeFeasible") is not False
-            and (place.get("weatherSuitability") or {}).get("status") != "unsuitable"
+            and (any_weather or (place.get("weatherSuitability") or {}).get("status") != "unsuitable")
             and (place.get("venueAccessibility") or {}).get("status") != "unsuitable")
 
 
@@ -144,10 +144,13 @@ def offer_alternatives(request, context, state, groups, *, anchor_identity=None)
     previously_rejected = {identity for ids in state.get("rejectedResults", {}).values() for identity in ids}
     wanted = set(request.group_ids(context)) if request.nearby else {anchor.group_id}
     choices = []
+    any_weather = request.nearby and not any(
+        result.group_id in wanted and result.identity != anchor.identity and (result.group_id, result.identity) not in selected
+        and _can_offer(result.place) for result in results)
     for result in results:
         if (result.group_id not in wanted or result.identity == anchor.identity
                 or result.identity in previously_rejected or (result.group_id, result.identity) in selected
-                or not _can_offer(result.place) or _same_venue(result.place, anchor.place)):
+                or not _can_offer(result.place, any_weather=any_weather) or _same_venue(result.place, anchor.place)):
             continue
         seconds = _duration(result.place, mode)
         if request.nearby:
@@ -174,7 +177,8 @@ def offer_alternatives(request, context, state, groups, *, anchor_identity=None)
         return (f"No saved option is clearly closer or more accessible than {anchor.name}. {text} "
                 "Your choices are unchanged."), pages, updated
     if not choices:
-        return f"I found no saved options with enough evidence for that comparison. Your choices are unchanged.{quiet}", [], None
+        return (f"I couldn't find another suitable place near {anchor.name} in these results. Your choices are unchanged. "
+                "Tell me what kind of place you'd like, such as parks or lakes, and I'll search for it."), [], None
     choices.sort(key=lambda item: (item[0], item[2].identity))
     comparison = []
     for choice in choices:
@@ -194,5 +198,7 @@ def offer_alternatives(request, context, state, groups, *, anchor_identity=None)
     if request.nearby:
         [(distance, _, result)] = comparison
         lead = "" if distance <= NEARBY_DISTANCE_KM else f"Nothing saved is within {NEARBY_DISTANCE_KM} km, so this is the closest. "
+        if (result.place.get("weatherSuitability") or {}).get("status") == "unsuitable":
+            quiet = f" The weather may affect a visit there.{quiet}"
         return f"{lead}{reasons}{quiet} Would you like me to add {result.name}?", [page], updated
     return f"{reasons} Your choices are unchanged.{quiet}", [page], updated

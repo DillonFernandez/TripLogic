@@ -1406,6 +1406,11 @@ async def _process_conversation_turn(
             json.dumps([displayed_cards(state.context, *saved_results) if saved_results else [],
                         updated_context.model_dump(mode="json", exclude_none=True)]),
         )
+        if (reply is not None and "have verified information to answer that here" in reply
+                and not updated_context.is_confirmed
+                and re.search(r"\b(?:build|make|create|plan|show|give)\b.*\b(?:itinerary|route|schedule|plan)\b", planning_text, re.I)):
+            # The itinerary needs the open question or summary answered first.
+            reply = None
         answers_message = reply is not None and interpretation.response_intent.value in _ANSWERING_INTENTS
         if reply is None and unverified_notice is not None:
             reply, answers_message = unverified_notice, True
@@ -1544,7 +1549,10 @@ async def _process_conversation_turn(
                 and _has_current_confirmation_summary(updated_context)):
             saved = await run_in_threadpool(load_recommendation_pages, state)
         if saved is None:
-            selection_reply = "The requested selection cannot run without a current verified recommendation list. Which place would you like to find in the current trip?"
+            selection_reply = (
+                "There are no places to choose from yet. Say yes to the trip details above and I'll find some."
+                if updated_context.stage is TravelContextStage.AWAITING_CONFIRMATION else
+                "There are no places to choose from yet. What kind of place would you like to find?")
         else:
             page_state, saved_groups = saved
             try:

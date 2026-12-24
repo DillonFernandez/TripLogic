@@ -1084,12 +1084,12 @@ def _fair_candidate_ids(
 
 
 async def _collect_candidates(
-    request: RecommendationRequest,
+    request: RecommendationRequest, *, any_town: bool = False,
 ) -> list[dict[str, Any]]:
     radius = SEARCH_RADIUS_BY_TYPE[request.recommendation_type]
     provider_searches = _provider_searches(request)
     provider_result_limit = _provider_search_result_limit(len(provider_searches))
-    locality_name = request.location.locality_name
+    locality_name = None if any_town else request.location.locality_name
     near = None
 
     if locality_name is not None:
@@ -1835,6 +1835,12 @@ async def generate_recommendations(
     )
 
     candidates = await _collect_candidates(request)
+    if (request.restaurant_cuisine_preferences and request.location.locality_name is not None
+            and not any(food_match(request, candidate) == 0 for candidate in candidates)):
+        # The town has no place listed for this food, so one just outside it is better than a guess.
+        listed = [candidate for candidate in await _collect_candidates(request, any_town=True)
+                  if food_match(request, candidate) == 0]
+        candidates = without_repeats([*listed, *candidates], request.recommendation_type)[:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
 
     if not candidates:
         return {

@@ -206,7 +206,11 @@ def _reference(
     count = None
     rank = None
     counted = False
-    if match := _NUMBER.match(cleaned):
+    # "Museum 2" is the same card as "card 2" in the museum list.
+    trailing = re.fullmatch(r"(\D+?) (?:card |number |no )?([1-9]\d?)", cleaned)
+    if trailing and not _NUMBER.match(cleaned) and _terms(trailing[1]) - {"card", "number", "no", "option"}:
+        rank, cleaned, counted = int(trailing[2]), trailing[1], True
+    elif match := _NUMBER.match(cleaned):
         rank, cleaned = int(match[1]), cleaned[match.end():]
     else:
         first, _, rest = cleaned.partition(" ")
@@ -392,7 +396,7 @@ def apply_selections(
             if not is_supported_coordinate(result.place.get("latitude"), result.place.get("longitude")):
                 raise SelectionClarification("I could not verify that card's location in Sri Lanka. Which verified displayed place should I use?")
             notices = [
-                f"{item['message'].rstrip('.')} ({item['evidence']})"
+                item["message"].rstrip(".") + (f" ({item['evidence']})" if item.get("evidence") else "")
                 for item in suitability_warnings(result.place)
             ]
             if "suitabilityWarnings" not in result.place:

@@ -278,7 +278,7 @@ def _traveller_description(
     if context.travel_party_description is not None:
         party = _humanize_value(context.travel_party_description)
         # "Solo" adds nothing to "Solo traveller". "Family of four" does add to "Family".
-        if not values or not set(party.casefold().split()) <= set(values[0].casefold().split()):
+        if not values or not set(party.casefold().split()) - {"a", "an", "the"} <= set(values[0].casefold().split()):
             values.append(party)
 
     if context.traveller_ages:

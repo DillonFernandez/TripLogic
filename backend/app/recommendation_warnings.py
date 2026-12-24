@@ -19,7 +19,7 @@ def suitability_warnings(place, request=None, unverified_preferences=()):
     route = place.get("route") or {}
     if route.get("timeFeasible") is False:
         add("conflict", "The travel and visit take longer than the time you have.", "")
-    elif route.get("available") is not True and time_limited:
+    elif route.get("available") is not True and time_limited and getattr(request, "route_origin", None) is not None:
         add("unknown", "I couldn't check whether the travel fits the time you have.", "")
 
     access = place.get("venueAccessibility") or {}

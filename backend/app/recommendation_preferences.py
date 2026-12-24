@@ -65,6 +65,8 @@ def _names_category(value: str, category: str) -> bool:
 
 
 _NATURE = re.compile(r"(?:quiet |peaceful |calm )?(?:nature|natural)(?: (?:places?|spots?|sites?|attractions?))?", re.I)
+_NATURAL_PLACE = re.compile(
+    r"\b(?:parks?|gardens?|lakes?|lagoons?|beach(?:es)?|forests?|nature|mountains?|waterfalls?|rivers?|wildlife|trails?)\b", re.I)
 _QUIET = re.compile(r"\b(?:quiet\w*|peaceful|calm|uncrowded|not (?:too )?(?:busy|crowded))\b", re.I)
 _SPECIAL_MENU = re.compile(r"\b(?:fast food|pizza|burgers?|desserts?|ice cream|bakery|juice|tea|coffee|caf[eé]|bubble tea)\b", re.I)
 
@@ -161,6 +163,9 @@ def evaluate_preferences(
                 category["name"] for category in categories
                 if category.get("id") in ids or ids and _names_category(value, category["name"])
             ]
+            if _NATURE.fullmatch(value.strip()):
+                relevant_names = list(dict.fromkeys([
+                    *relevant_names, *(category["name"] for category in categories if _NATURAL_PLACE.search(category["name"]))]))
             matched.extend(relevant_names)
             # A suitable place category does not establish the availability,
             # difficulty, or other details of the activity itself.

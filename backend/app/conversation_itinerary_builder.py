@@ -229,14 +229,15 @@ async def build_conversation_itinerary(
     for stop, conditions in zip(stops, weather, strict=True):
         stop["visitWeather"] = conditions
     if reordered:
-        text += "\nI reordered the same stops to reduce forecast risk during their scheduled visits."
+        text += "\nI changed the order of your stops so the visits have better weather."
     if forecasts:
         for stop in stops:
             conditions = stop["visitWeather"]
             if summary := forecast_observation_text(conditions):
-                text += f'\n{stop["name"]}: Visit forecast — {summary}.'
-            if conditions["status"] != "unknown":
-                text += f'\n{stop["name"]}: {conditions["status"]} weather risk in available hourly forecasts during the visit.'
+                text += f'\n{stop["name"]}: {summary}.'
+            if conditions["status"] in {"high", "moderate"}:
+                likely = "is likely to" if conditions["status"] == "high" else "may"
+                text += f'\nThe weather {likely} affect your visit to {stop["name"]}.'
             if not conditions["complete"]:
                 text += f'\n{stop["name"]}: hourly forecast coverage for the visit is incomplete.'
     itinerary = {

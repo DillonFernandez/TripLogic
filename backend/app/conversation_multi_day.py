@@ -356,18 +356,19 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
     if any(day.overnight for day in days):
         lines.append("Accommodation times are for planning. Confirm the actual check-in and checkout times with the hotel.")
     if weather_shift:
-        lines.append("\nI moved visits to times with lower forecast risk while keeping the same stops and daily constraints.")
+        lines.append("\nI moved some visits to times with better weather. Your stops are the same.")
     partial = False
     for route in routes:
         for stop in route.visits:
             weather = scheduler.conditions(stop)
             if summary := forecast_observation_text(weather):
-                lines.append(f"{stop['name']} ({stop['visitStart'][:10]}): Visit forecast — {summary}.")
+                lines.append(f"{stop['name']}, {date.fromisoformat(stop['visitStart'][:10]):%a %d %b}: {summary}.")
             if weather["status"] in {"high", "moderate"}:
-                lines.append(f"{stop['name']} ({stop['visitStart'][:10]}): {weather['status']} forecast risk during the visit.")
+                likely = "is likely to" if weather["status"] == "high" else "may"
+                lines.append(f"The weather {likely} affect your visit to {stop['name']}.")
             partial |= not weather["complete"]
     if partial:
-        lines.append("Hourly forecast coverage is missing or incomplete for some scheduled visits.")
+        lines.append("There's no full forecast yet for some of these visits.")
     return "\n".join(lines)
 
 
