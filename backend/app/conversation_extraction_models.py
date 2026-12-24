@@ -535,8 +535,8 @@ class TravelContextPatch(CamelModel):
     travel_party_description: TextFieldPatch | None = Field(
         default=None,
         description=(
-            "Preserve the traveller's supplied party phrase, such as three "
-            "colleagues, even when no travellerType category applies. Null "
+            "Who is travelling, without how many, such as colleagues, even "
+            "when no travellerType category applies. Null "
             "means the latest message does not change this description."
         ),
     )

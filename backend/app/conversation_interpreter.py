@@ -181,12 +181,12 @@ Context extraction rules:
     neither a route estimate nor a search match verifies venue accessibility.
 30. Supported traveller types are solo traveller, couple, family,
     friends group, and senior travellers.
-    Record relationships and composition in travelPartyDescription. Include a
-    number only when the traveller stated it, such as "4 friends" or "2 adults
-    and 1 child". Keep a stated conference or meeting there too, such as
-    "3 friends attending a business meeting". Keep explicit age information
-    separately. Never ask how many
-    people are travelling or infer a total. Preserve solo, couple, family,
+    Record relationships and composition in travelPartyDescription without
+    numbers, such as "colleagues" or "adults and children". Keep a stated
+    conference or meeting there too, such as "friends attending a business
+    meeting". Keep explicit age information separately. Never ask, repeat,
+    record or infer how many people are travelling, anywhere in the output.
+    Preserve solo, couple, family,
     friends, business and mixed compositions. Leave travellerType unset if no supported category fits.
     Use friends group only when they are friends, not for colleagues or people
     at a conference.

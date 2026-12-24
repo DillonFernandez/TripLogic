@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS, TravelContext
-from app.conversation_legacy_fields import REMOVED_COUNT_KEYS, strip_retired_card_data
+from app.conversation_legacy_fields import strip_retired_card_data
 
 PAGE_SIZE = 3
 GROUP_QUESTION = "Which recommendation group would you like to see more of?"
@@ -104,10 +104,9 @@ def restore_page_context(paging: dict, context: TravelContext, saved_context: di
     old_key = paging.get("contextKey")
     if old_key == current_key:
         return paging
-    if not isinstance(saved_context, dict) or not REMOVED_COUNT_KEYS.intersection(saved_context):
+    if not isinstance(saved_context, dict):
         return None
     facts = _context_facts(context)
-    facts["traveller_count"] = saved_context.get("travellerCount", saved_context.get("traveller_count"))
     facts["travel_party_description"] = saved_context.get("travelPartyDescription", saved_context.get("travel_party_description"))
     if _digest(facts) != old_key:
         return None

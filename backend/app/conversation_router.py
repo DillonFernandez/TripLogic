@@ -1291,7 +1291,7 @@ async def _process_conversation_turn(
         patched_context = refresh_missing_fields(patched_context.model_copy(update={"request_groups": distinct}))
     if (state.recent_messages and re.search(r"(?:travelling with|joining you|solo|on your own|alone)[^?]*\?$", state.recent_messages[-1], re.I)
             and "travellerType" in state.context.missing_fields and "travellerType" in patched_context.missing_fields
-            and "?" not in planning_text and len(planning_text.split()) <= 5 and not question_only and not keep_current_facts):
+            and "?" not in planning_text and (len(planning_text.split()) <= 5 or re.search(r"\bof us\b|\bpeople\b", planning_text, re.I)) and not question_only and not keep_current_facts):
         # Party was asked once and the traveller moved on. Record that openly.
         patched_context = refresh_missing_fields(patched_context.model_copy(update={"travel_party_description": "Not specified"}))
 

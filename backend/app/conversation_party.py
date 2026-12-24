@@ -1,4 +1,4 @@
-"""Keeps who is travelling, how many were stated and their ages."""
+"""Keeps who is travelling and their ages, never how many there are."""
 
 from __future__ import annotations
 
@@ -9,17 +9,20 @@ from app.conversation_time_parser import NUMBER_WORDS, QUANTITY_PATTERN
 MAXIMUM_RECORDED_AGES = 50
 _PARTY_NOUN = (r"(?:(?:adult |young |senior )?(?:travell?ers?|people|persons?|guests?|"
                r"friends?|colleagues?|coworkers?|co-workers?|families|parents?|siblings?|"
-               r"children|kids?|adults?|teenagers?|seniors?|grandparents?|couples?)|of us)")
-_CARDINAL = r"(?:[+-]?\d+(?:\.\d+)?|" + "|".join(word for word in NUMBER_WORDS if len(word) > 2) + r")"
+               r"child(?:ren)?|kids?|adults?|teenagers?|teens?|seniors?|grandparents?|couples?|toddlers?|babies|infants?|"
+               r"sons?|daughters?|sisters?|brothers?|cousins?|mates?|batchmates?|classmates?|roommates?|buddies|students?|"
+               r"women|men|girls?|boys?|ladies|relatives?|members?|partners?|staff|employees?|teammates?|pax)|of us)")
+_CARDINAL = (r"(?:[+-]?\d+(?:\.\d+)?|(?:a )?(?:couple|pair|dozen)(?: of)?(?= \w+s\b| people| children)|"
+             + "|".join(word for word in NUMBER_WORDS if len(word) > 2) + r")")
 _QUANTIFIED_PARTY = re.compile(
     rf"(?<![\w.]){_CARDINAL}(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?"
-    rf"(?:\s+(?:or|to)\s+{_CARDINAL})?\s+(?={_PARTY_NOUN}\b)", re.I,
+    rf"(?:\s+(?:or|to)\s+{_CARDINAL})?(?:\s+(?={_PARTY_NOUN}\b|(?:other|close|more|of my|of our)\b)|[- ](?:person|member|people|strong)\s+(?:of\s+)?)", re.I,
 )
 _GENERIC_PARTY = re.compile(
     r"(?:actually\s+)?(?:(?:we are|there are|make that|it is|just)\s+)?"
     r"(?:travell?ers?|people|persons?|guests?|of us)(?:\s+in total)?[.!]?", re.I,
 )
-_GROUP_SIZE = re.compile(rf"\b(?:a )?(?:group|party) of\s+{_CARDINAL}\b(?![ -](?:year|years)\b)", re.I)
+_GROUP_SIZE = re.compile(rf"\b((?:group|party|family|team|bunch)) of\s+{_CARDINAL}\b(?![ -](?:year|years)\b)", re.I)
 _COUNT_QUESTION = re.compile(
     r"\b(?:headcount|(?:party|group) size|number of (?:travellers?|travelers?|people|guests?)|"
     r"how many (?:\w+ ){0,2}(?:travellers?|travelers?|people|guests?|adults?|children|friends?|colleagues?)|"
@@ -37,62 +40,15 @@ _AGE_CHANGE = re.compile(
 PARTY_ISSUES = ("The supplied ages ", "Which traveller's age ")
 
 
-_STATED_PARTY = re.compile(
-    rf"\b(?:(me|i|myself|us) and |with (?:my )?)?((?:family|group|party) of {_CARDINAL}(?! (?:year|day|night|hour))"
-    rf"|(?<![\w.-]){_CARDINAL}\s+{_PARTY_NOUN}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:{_CARDINAL}|an?)\s+{_PARTY_NOUN})*)\b", re.I,
-)
-
-
-def stated_party(message: str) -> str | None:
-    """The size of the party in the traveller's own words, such as "2 adults and 2 kids"."""
-    match = _STATED_PARTY.search(message)
-    if match is None or re.search(r"[-+.]\d|\d\.\d", match[2]):
-        return None
-    size = re.sub(r"\bof us\b", "people", re.sub(r"\btravell?ers?\b", "people", match[2].casefold()))
-    return f"you and {size}" if match[1] else size
-
-
-def _digits(number: str) -> str:
-    return str(NUMBER_WORDS.get(number, number))
-
-
-def _party_words(text: str) -> set[str]:
-    words = {re.sub(r"s$", "", word) for word in re.findall(r"[a-z]+", text.casefold())}
-    words = {"child" if word in {"kid", "children"} else word for word in words}
-    return words - {"a", "an", "the", "and", "of", "my", "our", "with", "you", "u", "we", "are",
-                    "group", "party", "people", "person", "guest", "traveller", "traveler"}
-
-
-def party_description(value: str | None, message: str, current: str | None = None) -> str | None:
-    """Keeps a number only when the traveller stated it."""
-    stated = stated_party(message)
-    if value and current and not _party_words(re.sub(_CARDINAL, "", value, flags=re.I)):
-        value = None if stated else value
-    if stated and value is None and current and not re.search(r"\b(?:no|not|only|just|without)\b", message, re.I) and not _party_words(re.sub(_CARDINAL, "", stated, flags=re.I)):
-        # "There are six people" changes the size, not who they are.
-        kept = composition_without_quantities(current)
-        value = re.sub(r"^(?:you and )?(?:(?:people|persons?|guests?|group|party)\b[\s,]*(?:and\s+)?)?", "", kept or "", flags=re.I)
-    if value is None or stated and not re.search(rf"\b{_CARDINAL}\b", value, re.I):
-        # The size alone would drop who they are, such as a family or colleagues.
-        if not (stated and value and _party_words(value) - _party_words(stated)):
-            return stated or value
-        value = value.strip()
-        noun = stated.rsplit(" ", 1)[-1]
-        if value.casefold().startswith(noun + " "):
-            return stated + value[len(noun):]
-        return f"{stated}, {value}"
-    numbers = re.findall(rf"\b{_CARDINAL}\b", value.casefold())
-    said = {_digits(number) for number in re.findall(rf"\b{_CARDINAL}\b", message.casefold())}
-    if all(_digits(number) in said for number in numbers) and not re.fullmatch(
-        QUANTITY_PATTERN, value.strip(), re.I,
-    ):
-        return re.sub(r"\btravell?ers\b", "people", value)
-    return stated or composition_without_quantities(value)
-
-
 def composition_without_quantities(description: str) -> str | None:
-    cleaned = _QUANTIFIED_PARTY.sub("", _GROUP_SIZE.sub("group", description)).strip(" ,;")
-    if not cleaned or _GENERIC_PARTY.fullmatch(cleaned):
+    """Keeps who is travelling, such as "family and colleagues". Ages stay as given."""
+    cleaned = _GROUP_SIZE.sub(r"\1", _QUANTIFIED_PARTY.sub("", description))
+    cleaned = re.sub(r"^(?:just|only|about|around|we are|we're|there are)\s+", "", cleaned.strip(" ,;:"), flags=re.I)
+    cleaned = re.sub(r"^(?:me|i|myself|us)\s+and\b", "you and", cleaned, flags=re.I)
+    # "5 people, family and colleagues" leaves "people, family and colleagues".
+    cleaned = re.sub(r"^(?:people|persons?|guests?|travell?ers?|of us)\s*[,:;]\s*(?:and\s+)?(?:an?\s+)?", "", cleaned, flags=re.I).strip(" ,;")
+    cleaned = re.sub(r"^of\s+(?=my\b|our\b)", "", cleaned, flags=re.I)
+    if not cleaned or _GENERIC_PARTY.fullmatch(cleaned) or cleaned.casefold() in {"group", "a group", "party", "a party"}:
         return None
     if re.fullmatch(rf"(?:actually\s+)?(?:make (?:it|that)\s+)?{QUANTITY_PATTERN}(?:\s+in total)?[.!]?", cleaned, re.I):
         return None

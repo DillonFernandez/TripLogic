@@ -562,7 +562,7 @@ class TravelContext {
       fixedPlaces: fixedPlaces,
       selectedPlaceIds: _stringList(json['selectedPlaceIds']),
       missingFields: _stringList(json['missingFields'])
-          .where((value) => value != 'roomCount' && value != 'travellerCount')
+          .where((value) => value != 'roomCount')
           .toList(),
       uncertainties: _stringList(json['uncertainties']),
       confirmationSummary: _stringValue(json['confirmationSummary']),

@@ -48,8 +48,7 @@ from app.conversation_party import (
     asks_for_headcount,
     correct_description_age,
     literal_ages,
-    party_description,
-    stated_party,
+    composition_without_quantities,
 )
 from app.conversation_decisions import SUPPORTED_MODE_WORDS, is_mode_advice, requests_wheelchair_mode, unresolved_mode_request
 from app.conversation_preference_rules import activity_presets
@@ -611,14 +610,12 @@ def apply_conversation_interpretation(
 
     for field in ("traveller_type", "travel_party_description"):
         party_patch = getattr(patch, field)
-        described = field == "travel_party_description"
-        if party_patch is None and not (described and stated_party(traveller_message) and (
-                context_data.get(field) is None or _message_explicitly_mentions_party(traveller_message))):
+        if party_patch is None:
             continue
         current_value = context_data.get(field)
-        new_value = _apply_scalar_patch(patch=party_patch) if party_patch is not None else None
-        if described and (party_patch is None or new_value is not None):
-            new_value = party_description(new_value, traveller_message, current_value)
+        new_value = _apply_scalar_patch(patch=party_patch)
+        if field == "travel_party_description" and new_value is not None:
+            new_value = composition_without_quantities(new_value)
             if new_value is None:
                 continue
         if new_value != current_value and _should_allow_party_patch(
@@ -634,7 +631,7 @@ def apply_conversation_interpretation(
     ages, age_issue = literal_ages(traveller_message, context_data["traveller_ages"])
     if (current_context.traveller_type is not None
             and context_data["traveller_type"] != current_context.traveller_type):
-        # Ages and numbers given for the earlier group do not describe the new one.
+        # Ages given for the earlier group do not describe the new one.
         if ages == current_context.traveller_ages:
             ages = []
         if context_data["travel_party_description"] == current_context.travel_party_description:
