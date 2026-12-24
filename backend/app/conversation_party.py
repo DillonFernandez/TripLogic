@@ -52,11 +52,29 @@ def stated_party(message: str) -> str | None:
     return f"you and {size}" if match[1] else size
 
 
-def party_description(value: str | None, message: str) -> str | None:
+def _party_words(text: str) -> set[str]:
+    words = {re.sub(r"s$", "", word) for word in re.findall(r"[a-z]+", text.casefold())}
+    words = {"child" if word in {"kid", "children"} else word for word in words}
+    return words - {"a", "an", "the", "and", "of", "my", "our", "with", "you", "u", "we", "are",
+                    "group", "party", "people", "person", "guest", "traveller", "traveler"}
+
+
+def party_description(value: str | None, message: str, current: str | None = None) -> str | None:
     """Keeps a number only when the traveller stated it."""
     stated = stated_party(message)
-    if value is None or stated and not re.search(_CARDINAL, value, re.I):
-        return stated or value
+    if stated and value is None and current and not _party_words(re.sub(_CARDINAL, "", stated, flags=re.I)):
+        # "There are six people" changes the size, not who they are.
+        kept = composition_without_quantities(current)
+        value = re.sub(r"^(?:you and )?(?:(?:people|persons?|guests?|group|party)\b[\s,]*(?:and\s+)?)?", "", kept or "", flags=re.I)
+    if value is None or stated and not re.search(rf"\b{_CARDINAL}\b", value, re.I):
+        # The size alone would drop who they are, such as a family or colleagues.
+        if not (stated and value and _party_words(value) - _party_words(stated)):
+            return stated or value
+        value = value.strip()
+        noun = stated.rsplit(" ", 1)[-1]
+        if value.casefold().startswith(noun + " "):
+            return stated + value[len(noun):]
+        return f"{stated}, {value}"
     numbers = re.findall(rf"\b{_CARDINAL}\b", value.casefold())
     if all(re.search(rf"\b{re.escape(number)}\b", message.casefold()) for number in numbers) and not re.fullmatch(
         QUANTITY_PATTERN, value.strip(), re.I,
