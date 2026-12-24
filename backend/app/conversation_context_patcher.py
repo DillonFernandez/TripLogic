@@ -238,6 +238,9 @@ _COUNTED_HIKE = re.compile(
     r"(?:hikes?|hiking trails?))\b",
     re.I,
 )
+_VENUES_TO_AVOID = re.compile(
+    r"(?<!don't )(?<!do not )(?<!don’t )\bavoid(?:ing)?\s+((?:any\s+)?(?:places?|venues?|restaurants?|hotels?|spots?|bars?|caf[eé]s?)\s+"
+    r"(?:that|which|who|where|with|serving|selling|playing|near|full of)\b[^.,;!?\n]*?)(?=\s+(?:and|but)\s|[.,;!?\n]|$)", re.I)
 _COUNTED_RESORT = re.compile(r"\b(?:[1-9]\d*|one|two|three|a|an)\s+(resort)\s+hotels?\b", re.I)
 
 
@@ -777,6 +780,16 @@ def apply_conversation_interpretation(
             current_values=context_data.get("avoidances", []),
             patch=patch.avoidances,
         )
+
+    if avoided := _VENUES_TO_AVOID.search(traveller_message):
+        # Kept for the whole trip, wherever the AI filed it. It is about places, not food.
+        kept = " ".join(avoided[1].split()).strip(" .")
+        current = context_data.get("avoidances") or []
+        if len(kept) <= 100 and not any(kept.casefold() in value.casefold() or value.casefold() in kept.casefold() for value in current):
+            context_data["avoidances"] = [*current, kept]
+        for group in context_data.get("request_groups") or []:
+            group["food_avoidances"] = [value for value in group.get("food_avoidances") or []
+                                        if value.casefold() not in kept.casefold() or " " not in value]
 
     try:
         custom = update_constraints(
