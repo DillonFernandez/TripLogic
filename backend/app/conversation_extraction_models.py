@@ -552,6 +552,14 @@ class TravelContextPatch(CamelModel):
         description="Verbatim clauses of unusual trip-specific constraints from the latest message, including severity and units.",
     )
 
+    @field_validator("request_groups", mode="before")
+    @classmethod
+    def ignore_empty_addition(cls, value: object) -> object:
+        """Adding nothing changes nothing, as when an activity has no search type."""
+        if isinstance(value, dict) and value.get("operation") == "add" and not value.get("groups") and not value.get("targets"):
+            return None
+        return value
+
 
 class WeatherQuery(CamelModel):
     """A question whose answer needs live conditions or a forecast."""
