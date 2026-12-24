@@ -28,7 +28,9 @@ def literal_planning_details(text: str, *, has_booked_base: bool) -> dict:
             following = BOOKED_STATEMENT.search(name[clause.end():])
             stay = _DETAILS.search(following[1]) if following else None
             name = name[:clause.start()].strip() + (f" {stay[1]}" if stay else "")
-        if not re.search(r"[;]|\b(?:and (?:find|plan|recommend|start|end)|but (?:find|plan|recommend|start|end))\b", name, re.I):
+        if not re.search(r"[;]|(?:[.!?,]|\band|\bbut)\s+(?:please\s+|then\s+|also\s+|can you\s+|could you\s+)*"
+                         r"(?:find|plan|recommend|suggest|show|give|get|list|build|make|start|end|what|which|where|how|"
+                         r"(?:i|we)(?:'d| would)? (?:want|need|like)|looking for)\b", name, re.I):
             stay = None
             if details := _DETAILS.search(name):
                 name, stay = name[:details.start()].strip(), details[1]
