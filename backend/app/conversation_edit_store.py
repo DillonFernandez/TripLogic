@@ -141,6 +141,26 @@ def _legacy_checkpoint(
     return store.turn_checkpoint(replace(state, context=previous.context), request, None)
 
 
+def _undelivered_checkpoint(
+    state: store.ConversationState, request: ConversationTurnRequest,
+) -> dict[str, Any] | None:
+    """The trip as it stood when a message failed. A failed message changed nothing, so
+    this is the state before the next processed message, or the current one."""
+    chat = state.chat_reference
+    following = list(chat.collection("requests").where(
+        filter=FieldFilter("travellerMessageSequence", ">", request.traveller_message_sequence),
+    ).order_by("travellerMessageSequence").limit(1).stream())
+    if following:
+        saved = chat.collection("turnCheckpoints").document(following[0].id).get().to_dict()
+        if saved is None:
+            return None
+    else:
+        saved = {"context": state.context.model_dump(mode="json", by_alias=True),
+                 "pages": strip_retired_card_data(store.load_saved_pages(state))}
+    return {**saved, "travellerMessageId": request.traveller_message_id,
+            "travellerMessageSequence": request.traveller_message_sequence}
+
+
 def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> HistoricalEdit:
     try:
         state = store.load_conversation_state(uid=uid, request=request)
@@ -171,6 +191,8 @@ def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> Hi
         checkpoint = None
         if isinstance(message.get("requestId"), str):
             checkpoint = chat.collection("turnCheckpoints").document(message["requestId"]).get().to_dict()
+        if checkpoint is None and message.get("deliveryStatus") != "delivered":
+            checkpoint = _undelivered_checkpoint(state, request)
         if checkpoint is None:
             checkpoint = _legacy_checkpoint(state, request, message)
         if (checkpoint.get("travellerMessageId") != target.id

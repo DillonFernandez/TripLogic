@@ -471,6 +471,10 @@ def _retire_chat(transaction: Any, chat: Any, uid: str) -> bool:
     return True
 
 
+def load_saved_pages(state: ConversationState) -> dict | None:
+    return _recommendation_pages_reference(state).get().to_dict()
+
+
 def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict]] | None:
     if state.historical_pages is not None:
         paging, groups = state.historical_pages
