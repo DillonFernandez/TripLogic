@@ -187,6 +187,7 @@ _CONFIRMED_SAME = _pairs("""
     selva vinayakar temple kandi | kandy pillayar temple
     royal palace park | wales park kandy
     royal palace park | wales park
+    udawatta kele sanctuary | udawaththa kelle forest reserve
     kandy lake | bogambara lake
     kandy lake | nuwara wawa
     bogambara lake | nuwara wawa

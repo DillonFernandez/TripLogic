@@ -432,7 +432,9 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
         nearby = seen.setdefault((identity,kind), [])
         if any(_distance(y,x,a,b) <= 35 for a,b in nearby):
             continue
-        same = places.get(kind) or places.setdefault(kind, _KeptPlaces(kind))
+        # Forests and mountains may be filed as sights in one record and not in another.
+        sort = "attraction" if kind == "other" else kind
+        same = places.get(sort) or places.setdefault(sort, _KeptPlaces(sort))
         if same.find(name, label, y, x):
             continue
         nearby.append((y,x))
