@@ -1658,6 +1658,9 @@ async def _process_conversation_turn(
             notices = list(dict.fromkeys(
                 group["result"]["constraintNotice"] for group in recommendation_groups if group["result"].get("constraintNotice")
             ))
+            if updated_context.avoidances and any(group["result"].get("count") for group in recommendation_groups):
+                notices.append(f"You asked to avoid: {', '.join(updated_context.avoidances)}. "
+                               "I can't check that for these places, so please ask them before you go.")
             if notices:
                 constraint_notice = "\n".join(notices)
         if updated_context.requires_complete_itinerary and not explicit_stops:
