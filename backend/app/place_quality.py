@@ -16,6 +16,7 @@ _DISPUTED = {
 }
 _DISPUTED |= {
     "ov:3cfbab02-2705-41fa-864a-210b2a6ebd3e": "mountain",  # Adams Peak, pinned in Kandy
+    "ov:148f6b8b-ddcc-4937-bcc5-bd7bc3036b24": "mountain",  # Ella Rock, pinned in Ella town
     "ov:0a961241-05be-4824-9854-7ed916174a35": "park",  # Edward Park in Matale, pinned in Kandy
     "ov:dd543e8f-5134-4fdf-b79f-67189242fe5f": "lake",  # Thalkote Lake in Sigiriya, pinned in Kotte
     "ov:f79cdfed-5204-435a-b56a-64c785b0c039": "lake",
