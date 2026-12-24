@@ -40,8 +40,10 @@ class PreparedConversationTurn {
 
   ConversationTurnRequest toRequest({
     ConversationDeviceLocation? deviceLocation,
+    String? waitingLocationText,
   }) {
     return ConversationTurnRequest.newMessage(
+      waitingLocationText: waitingLocationText,
       requestId: requestId,
       chatId: chatId,
       travellerMessageId: travellerMessageId,

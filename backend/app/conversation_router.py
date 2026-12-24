@@ -776,6 +776,12 @@ async def _process_conversation_turn(
     else:
         state = edit.state
 
+    if edit is None and request.waiting_location_text and request.device_location is None:
+        state = replace(state, recent_messages=(
+            *state.recent_messages, f"Traveller: {request.waiting_location_text}",
+            "Assistant: Trip Logic needs your location for that. Allow location access or type a town.",
+        ))
+
     load_state_seconds = perf_counter() - load_state_started_at
 
     planning_text, excluded_scope = supported_planning_text(request.text)

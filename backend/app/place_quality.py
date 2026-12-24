@@ -138,6 +138,7 @@ _WORSHIP_LABELS = {"Buddhist Temple", "Hindu Temple", "Spiritual Center", "Templ
                    "Monastery"}
 _TEMPLE_WORDS = _WORSHIP - {"raja", "maha", "purana", "buddhist", "hindu", "jumma"}
 _FALLS = {"falls", "fall", "waterfall", "waterfalls"}
+_HILL_LABELS = {"Mountain", "Hill", "Hiking Trail"}
 _BROAD_LABELS = {"Historic and Protected Site", "Tourist Attraction", "Scenic Lookout"}
 _NUMERALS = {"i", "ii", "iii", "iv", "v", "vi", "one", "two", "three", "north", "south", "east", "west", "upper", "lower"}
 NEARBY_COPY_METERS, NEARBY_TYPO_METERS, NEARBY_VARIANT_METERS = 100, 75, 30
@@ -191,6 +192,12 @@ _CONFIRMED_SAME = _pairs("""
     kandy lake | bogambara lake
     kandy lake | nuwara wawa
     bogambara lake | nuwara wawa
+    small adams peak | little adams peak
+    little adams peak end point | little adams peak
+    little adams peak end point | small adams peak
+    little adams peak ella sri lanka | little adams peak
+    little adams peak ella sri lanka | small adams peak
+    little adams peak ella sri lanka | little adams peak end point
 """)
 _CONFIRMED_NAMES = {name: frozenset().union(*(pair for pair in _CONFIRMED_SAME if name in pair)) - {name}
                     for pair in _CONFIRMED_SAME for name in pair}
@@ -236,7 +243,7 @@ def confirmed_names(name):
 
 def confirmed_metres(label):
     # The Beira Lake park runs along the shore for over two kilometres.
-    return 2500 if label == "Park" else 1000 if label == "Lake" else 250
+    return 2500 if label == "Park" else 1300 if label in _HILL_LABELS | {"Scenic Lookout"} else 1000 if label == "Lake" else 250
 
 
 def without_town(name, towns):
@@ -257,7 +264,8 @@ def without_town(name, towns):
 def repeated_name_metres(name, label):
     if spelling_key(name) is None:
         return 35  # Separate shrines can share a name such as Buddha Statue.
-    return SAME_PLACE_METERS if _family(label)[0] == "eating" else 500
+    # The trail up a hill is pinned at its start and the hill at its top.
+    return SAME_PLACE_METERS if _family(label)[0] == "eating" else 1000 if label in _HILL_LABELS else 500
 
 
 def true_label(name, label):

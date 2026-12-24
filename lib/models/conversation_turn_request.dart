@@ -51,6 +51,7 @@ class ConversationTurnRequest {
     required this.expectedContextRevision,
     required this.chatId,
     this.deviceLocation,
+    this.waitingLocationText,
   }) {
     _validate();
   }
@@ -64,10 +65,12 @@ class ConversationTurnRequest {
     required int expectedContextRevision,
     required String chatId,
     ConversationDeviceLocation? deviceLocation,
+    String? waitingLocationText,
     DateTime? clientCreatedAt,
   }) {
     return ConversationTurnRequest(
       requestId: requestId,
+      waitingLocationText: waitingLocationText,
       operation: ConversationTurnOperation.sendMessage,
       chatId: chatId,
       travellerMessageId: travellerMessageId,
@@ -128,6 +131,10 @@ class ConversationTurnRequest {
 
   final ConversationDeviceLocation? deviceLocation;
 
+  /// An earlier message held back because it needed the phone's location, so
+  /// typing a town instead still answers it.
+  final String? waitingLocationText;
+
   bool get isEdit {
     return operation == ConversationTurnOperation.editMessage;
   }
@@ -153,6 +160,7 @@ class ConversationTurnRequest {
       'clientCreatedAt': clientCreatedAt.toUtc().toIso8601String(),
       'expectedContextRevision': expectedContextRevision,
       'deviceLocation': deviceLocation?.toJson(),
+      'waitingLocationText': ?waitingLocationText,
     };
   }
 

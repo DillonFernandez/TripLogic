@@ -64,10 +64,12 @@ class _ChatEntry {
       ? 'Waiting for your location'
       : title;
 
-  bool get hasSearchArea =>
-      travelContext.startingLocation != null ||
-      travelContext.requestGroups.any((group) => group.searchLocation != null);
+  bool get hasSearchArea => _hasSearchArea(travelContext);
 }
+
+bool _hasSearchArea(TravelContext context) =>
+    context.startingLocation != null ||
+    context.requestGroups.any((group) => group.searchLocation != null);
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -714,10 +716,18 @@ class _HomePageState extends State<HomePage> {
         _activeTurnId = turn.turnId;
       });
       if (identical(_selectedChat, selectedChat)) _watchSelectedTranscript();
-      await _apiService.processConversationTurn(
-        turn.toRequest(deviceLocation: deviceLocation),
+      final waiting = selectedChat.pendingGps;
+      final response = await _apiService.processConversationTurn(
+        turn.toRequest(
+          deviceLocation: deviceLocation,
+          waitingLocationText: waiting?.text,
+        ),
       );
       _answeredTurnIds.add(turn.turnId);
+      if (waiting != null && _hasSearchArea(response.context)) {
+        // The traveller gave a place, so the phone's location is not needed.
+        await _clearGpsIntent(selectedChat, uid, chatId);
+      }
     } catch (_) {
       if (!mounted) return;
       if (preparedTurn == null) {
@@ -1077,7 +1087,7 @@ class _HomePageState extends State<HomePage> {
     });
     try {
       await _apiService.processConversationTurn(request);
-      await _clearEditedGpsIntent(entry, uid, chatId);
+      await _clearGpsIntent(entry, uid, chatId);
     } on ApiException catch (error) {
       if (mounted && identical(_selectedChat, entry)) {
         _showMessage(error.message);
@@ -1104,7 +1114,7 @@ class _HomePageState extends State<HomePage> {
     }
     try {
       await _apiService.resumeConversationEdit(chatId);
-      await _clearEditedGpsIntent(entry, uid, chatId);
+      await _clearGpsIntent(entry, uid, chatId);
     } on ApiException catch (error) {
       if (mounted && identical(_selectedChat, entry)) {
         _showMessage(error.message);
@@ -1114,7 +1124,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _clearEditedGpsIntent(
+  Future<void> _clearGpsIntent(
     _ChatEntry entry,
     String uid,
     String chatId,

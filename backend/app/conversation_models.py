@@ -165,6 +165,8 @@ class ConversationTurnRequest(CamelModel):
     client_created_at: AwareDatetime
     expected_context_revision: int = Field(ge=0)
     device_location: ConversationDeviceLocation | None = None
+    # An earlier message the app held back because it needed the phone's location.
+    waiting_location_text: NonEmptyText | None = None
 
 
 class TravelLocation(CamelModel):
