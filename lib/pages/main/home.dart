@@ -1168,6 +1168,8 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
+      // A deleted chat can no longer be read, which would look like lost internet.
+      if (identical(_selectedChat, chatEntry)) _transcript.stop();
       try {
         await _apiService.deleteConversation(chatId);
       } catch (error, stackTrace) {
@@ -1176,6 +1178,7 @@ class _HomePageState extends State<HomePage> {
         if (!mounted) {
           return;
         }
+        if (identical(_selectedChat, chatEntry)) _watchSelectedTranscript();
 
         _showMessage('Unable to delete the conversation.', inDrawer: fromDrawer);
 
