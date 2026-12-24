@@ -22,6 +22,7 @@ from app.conversation_itinerary_timing import (
     leg_buffer_seconds,
     matrix_value,
     meal_options,
+    missing_meals,
     scheduled_travel_seconds,
     shortened_notice,
     visit_duration,
@@ -216,6 +217,8 @@ async def build_conversation_itinerary(
     for stop, seconds in zip(route.order, visits, strict=True):
         if notice := shortened_notice(candidates[stop - 1]["name"], seconds, candidates[stop - 1]["visit"]):
             text += f"\n{notice}"
+    if skipped := missing_meals(start, finish, {stop.get("meal") for stop in stops}):
+        text += f"\nNo {' or '.join(skipped)} stop is planned. Choose a restaurant if you'd like one added."
     if travel_mode == "driving":
         text += f"\n{DRIVING_TIME_NOTICE}"
     for notice in access_notices([*stops, *base_access]):
@@ -680,13 +683,14 @@ def _build_schedule(
         travel_end = cursor + timedelta(seconds=seconds)
         arrival = travel_end + timedelta(seconds=buffer)
         lines.append(f"{_format_time(cursor)} to {_format_time(travel_end)} {_travel_label(mode)} to {destination}")
-        lines.append(f"{_format_time(travel_end)} to {_format_time(arrival)} Extra time for delays ({_format_duration(buffer)})")
+        slack = buffer + (STOP_BUFFER_SECONDS if candidate else 0)
+        lines.append(f"{_format_time(travel_end)} to {_format_time(travel_end + timedelta(seconds=slack))} "
+                     f"Extra time for delays ({_format_duration(slack)})")
         cursor = arrival
         if candidate is None:
             lines.append(f"{_format_time(cursor)} Finish at {endpoint}")
             break
         settled = visit_start = arrival + timedelta(seconds=STOP_BUFFER_SECONDS)
-        lines.append(f"{_format_time(arrival)} to {_format_time(settled)} Extra time for delays")
         meal = None
         if candidate["recommendationType"] == "restaurant":
             slot = _meal_slot(candidate, used_meals, settled, visits[position])

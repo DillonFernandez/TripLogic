@@ -13,7 +13,7 @@ from app.conversation_itinerary_builder import (
 from app.conversation_itinerary_access import access_notices, access_order_penalty
 from app.conversation_itinerary_stays import Stay, accommodation_plan
 from app.conversation_itinerary_timing import (
-    MEALS, REST_AFTER_SECONDS, REST_SECONDS, STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value,
+    MEALS, REST_AFTER_SECONDS, REST_SECONDS, STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, missing_meals,
     scheduled_travel_seconds, shortened_notice, visit_seconds,
 )
 from app.conversation_models import FixedTravelPlaceRole, TravelContext, TravelRequestKind
@@ -311,7 +311,13 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
     for day, route in zip(days, routes, strict=True):
         lines.extend(("", f"{day.start:%d %b %Y} · {_format_time(day.start)} {day.origin[0]} → "
                       f"{_format_time(route.finish)} {day.end[0]} (limit {_format_time(day.deadline)})"))
+        events = []
         for event in route.events:
+            if event["type"] == "buffer" and events and events[-1]["type"] == "buffer":
+                events[-1] = {**events[-1], "endTime": event["endTime"]}
+            else:
+                events.append(event)
+        for event in events:
             kind = event["type"]
             label = event.get("name") or {
                 "rest": "Rest", "buffer": "Extra time for delays", "waiting": "Free time before the hotel",
@@ -349,6 +355,12 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
     visits = {candidate["id"]: candidate["visit"] for candidate in scheduler.candidates}
     lines.extend(notice for route in routes for stop in route.visits
                  if (notice := shortened_notice(stop["name"], stop["visitSeconds"], visits[stop["id"]])))
+    skipped = {}
+    for day, route in zip(days, routes, strict=True):
+        for meal in missing_meals(day.start, route.finish, {stop.get("meal") for stop in route.visits}) if route.visits else ():
+            skipped.setdefault(meal, []).append(f"{day.start:%d %b}")
+    for meal, dates in skipped.items():
+        lines.append(f"No {meal} stop is planned on {', '.join(dates)}. Choose a restaurant if you'd like one added.")
     if mode == "driving":
         lines.append(DRIVING_TIME_NOTICE)
     if mode == "wheelchair":

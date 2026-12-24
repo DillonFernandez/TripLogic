@@ -7,6 +7,7 @@ import sqlite3
 import unicodedata
 from collections import Counter
 from contextlib import closing, nullcontext
+from statistics import median
 from functools import lru_cache
 from typing import Any
 
@@ -132,6 +133,41 @@ def _misplaced_copies(*indexes):
     return frozenset(copies)
 
 
+def _peak_key(name):
+    return re.sub(r"\b(?:mountain|rock|kanda|peak|hill)\b", "", _key(name)).strip()
+
+
+def _pins_far_from_address(overture, osm):
+    """Sights whose whole address is the name of one well-known town far from the pin,
+    and mountains that OpenStreetMap maps only somewhere else.
+    """
+    towns, sights, peaks = {}, [], {}
+    for path in (overture, osm):
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            for uid, name, kind, label, y, x, locality, address in db.execute(
+                    "SELECT uid, name, kind, label, lat, lon, locality, address FROM places"):
+                if locality:
+                    towns.setdefault(_key(locality), []).append((y, x))
+                if kind == "attraction" or label == "Mountain":
+                    sights.append((uid, name, label, y, x, _key(locality or ""), _key(address or "")))
+                if path == osm and label == "Mountain" and _peak_key(name):
+                    peaks.setdefault(_peak_key(name), []).append((y, x))
+    wrong = set()
+    for uid, name, label, y, x, locality, address in sights:
+        if (label == "Mountain" and (spots := peaks.get(_peak_key(name)))
+                and min(_distance(y, x, *spot) for spot in spots) > 10_000):
+            wrong.add(uid)
+            continue
+        pins = towns.get(address, ())
+        if len(pins) < 20 or address in {locality, "new town"}:
+            continue
+        centre = median(pin[0] for pin in pins), median(pin[1] for pin in pins)
+        if (sum(_distance(*centre, *pin) < 12_000 for pin in pins) >= len(pins) * 0.7
+                and min(_distance(y, x, *pin) for pin in pins) > 15_000):
+            wrong.add(uid)
+    return wrong
+
+
 @lru_cache(maxsize=1)
 def _wrong_pins(overture, osm):
     """Overture records on a default town pin, and those that OpenStreetMap maps
@@ -159,7 +195,7 @@ def _wrong_pins(overture, osm):
             elif (len(spots := mapped.get(distinct_words(name), ())) == 1 and _ONE_OF_A_KIND.search(name)
                     and _distance(y, x, *spots[0]) > FAR_PIN_METERS):
                 wrong.add(uid)
-    return frozenset(wrong)
+    return frozenset(wrong | _pins_far_from_address(overture, osm))
 
 
 _STREET_WORDS = {"road", "street", "mawatha", "lane", "lanka", "place", "main"}

@@ -1,7 +1,7 @@
 """Holds the visit lengths and travel buffers used in schedules."""
 
 from dataclasses import dataclass
-from datetime import time
+from datetime import datetime, time
 from math import ceil, isfinite
 import re
 
@@ -99,6 +99,12 @@ def meal_options(preferences: list[str] | tuple[str, ...], categories: list[str]
     if wanted:
         return wanted
     return set(MEALS) if _MORNING_PLACES.search(" ".join([*preferences, *categories])) else {"lunch", "dinner"}
+
+
+def missing_meals(start: datetime, finish: datetime, planned: set[str]) -> list[str]:
+    """Lunch or dinner that falls inside the plan without a place to eat."""
+    return [meal for meal, begins, ends in (("lunch", time(12, 30), time(13)), ("dinner", time(19), time(19, 30)))
+            if meal not in planned and start.time() <= begins and finish.time() >= ends]
 
 
 def visit_seconds(visit: VisitDuration, share: float) -> int:
