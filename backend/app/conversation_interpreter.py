@@ -709,7 +709,9 @@ Clarification and next-question rules:
     unresolvedTravelMode using the traveller's own wording. Never map a bus,
     train, tuk tuk, boat or other unsupported profile to a supported mode.
     Leave contextPatch.travelModes null until a supported
-    choice is explicit. Requests such as walking or cycling need clarification.
+    choice is explicit. A mode listed on its own among trip details, such as
+    "walking, solo" or "on foot", is an explicit choice, so set travelModes and do
+    not ask about it. A wish for walks or hikes as an activity is not a mode.
     A capability question is not a change to the traveller's chosen mode.
 66. When currentTravelContext.awaitingTripDecision is true, interpret a natural
     answer to modify the existing trip or start a new trip. Use startNewTrip

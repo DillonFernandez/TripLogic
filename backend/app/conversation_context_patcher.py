@@ -41,7 +41,7 @@ from app.conversation_models import (
     TravelRequestKind,
 )
 from app.sri_lanka_boundary import is_supported_coordinate
-from app.conversation_trip_window import TIMING_FIELDS, booked_nights_end, resolve_timing_details
+from app.conversation_trip_window import TIMING_FIELDS, booked_nights_end, booked_nights_start, resolve_timing_details
 from app.conversation_time_parser import NUMBER_WORDS
 from app.conversation_party import (
     PARTY_ISSUES,
@@ -595,6 +595,9 @@ def apply_conversation_interpretation(
     )
     start_date, end_date = context_data.get("trip_start_date"), context_data.get("trip_end_date")
     stay = next((place["notes"] for place in context_data["fixed_places"] if place["id"].startswith("booked-base-")), None)
+    if start_date is None and end_date is None and patch.booked_hotel_stay is not None and booked_nights_end(
+            first := booked_nights_start(stay) or booked_nights_start(traveller_message), stay):
+        start_date = context_data["trip_start_date"] = first
     if (end_date is None or end_date == start_date) and (
         patch.booked_hotel_stay is not None or start_date != current_context.trip_start_date
     ) and not re.search(r"\b(?:one|single|same)[ -]day\b|\bday trip\b", traveller_message, re.I):
@@ -644,6 +647,11 @@ def apply_conversation_interpretation(
     elif unresolved_mode is not None:
         context_data["unresolved_travel_mode"] = unresolved_mode
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
+    elif (patch.travel_modes is None and not context_data.get("travel_modes")
+            and re.search(r"(?:^|,)\s*(?:walking|on foot|by foot)\s*(?:,|[.!]?$)", traveller_message, re.I)):
+        # "Tomorrow, walking, solo" states the mode, even when the AI wanted to ask.
+        context_data["travel_modes"] = ["walking"]
+        context_data["unresolved_travel_mode"] = None
     elif requests_wheelchair_mode(traveller_message) and not is_mode_advice(traveller_message):
         context_data["travel_modes"] = ["wheelchair"]
         context_data["unresolved_travel_mode"] = None
@@ -828,7 +836,9 @@ def apply_conversation_interpretation(
             context_data["travel_party_description"], traveller_message,
         )
 
-    issues = [*(issue for issue in interpretation.uncertainties if not asks_for_headcount(issue)), *timing_issues]
+    issues = [*(issue for issue in interpretation.uncertainties if not asks_for_headcount(issue)
+                and not (context_data.get("travel_modes") and re.search(r"\b(?:walking|route mode|travel mode)\b", issue, re.I))),
+              *timing_issues]
     if party_issue:
         issues.insert(0, party_issue)
     context_data["uncertainties"] = list(dict.fromkeys(issues))

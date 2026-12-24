@@ -287,6 +287,15 @@ def _time_text(seconds: int) -> str:
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
+def booked_nights_start(stay: str | None):
+    """The first night of a stay such as "two nights from tomorrow"."""
+    match = re.search(r"\b(?:from|starting|beginning)\s+(today|tonight|tomorrow|(?:the )?day after tomorrow)\b", stay or "", re.I)
+    if match is None:
+        return None
+    word = match[1].casefold()
+    return sri_lanka_now().date() + timedelta(days=2 if "after" in word else 1 if word == "tomorrow" else 0)
+
+
 def booked_nights_end(start, stay: str | None):
     """The checkout date of a hotel booked for a stated number of nights."""
     stated = [match[0] for match in _DAY_TOTAL.finditer(stay or "") if "night" in match[0].casefold()]
