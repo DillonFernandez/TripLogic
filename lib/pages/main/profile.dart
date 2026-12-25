@@ -411,9 +411,11 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       return;
     }
 
-    try {
-      await _syncVerifiedEmail();
+    // Checking for a changed email takes several trips to the server, so the
+    // saved profile does not wait for it.
+    unawaited(_syncVerifiedEmail());
 
+    try {
       final snapshot = await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
@@ -458,9 +460,12 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
             ? storedFullName.trim()
             : (user.displayName?.trim() ?? '');
 
-        _profileEmail = storedEmail is String
-            ? storedEmail.trim()
-            : (user.email?.trim() ?? '');
+        // The email check may already have found a newer address.
+        if (_profileEmail.isEmpty) {
+          _profileEmail = storedEmail is String
+              ? storedEmail.trim()
+              : (user.email?.trim() ?? '');
+        }
 
         _dateOfBirth = parsedDateOfBirth;
         _hasSavedPhone = parsedPhoneNumber != null;

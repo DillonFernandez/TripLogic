@@ -55,12 +55,10 @@ class _LoginPageState extends State<LoginPage> {
     _isLoading.value = true;
 
     try {
-      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
-
-      await credential.user?.getIdToken(true);
 
       if (!mounted) return;
 
