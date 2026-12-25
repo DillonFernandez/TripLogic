@@ -4,461 +4,106 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from enum import Enum
 from types import MappingProxyType
 from typing import Mapping
-
-
-class PlaceCategoryFamily(str, Enum):
-    """Trip Logic family for a verified Open Places category."""
-
-    HOTEL = "hotel"
-    RESTAURANT = "restaurant"
-    MUSEUMS = "museums"
-    ART_AND_CULTURE = "art_and_culture"
-    HERITAGE = "heritage"
-    SPIRITUAL = "spiritual"
-    SCENIC = "scenic"
-    PARKS_AND_GARDENS = "parks_and_gardens"
-    NATURAL_FEATURES = "natural_features"
-    WILDLIFE = "wildlife"
-    TRAILS_AND_OUTDOORS = "trails_and_outdoors"
-    FAMILY = "family"
-    EDUCATIONAL = "educational"
 
 
 @dataclass(frozen=True, slots=True)
 class PlaceCategory:
     provider_category_id: str
     official_name: str
-    family: PlaceCategoryFamily
-    generic_discovery: bool = False
 
 
 HOTEL_CATEGORY = PlaceCategory(
     provider_category_id="kindhotel",
     official_name="Hotel",
-    family=PlaceCategoryFamily.HOTEL,
 )
 
 RESTAURANT_CATEGORY = PlaceCategory(
     provider_category_id="kindrestaurant",
     official_name="Restaurant",
-    family=PlaceCategoryFamily.RESTAURANT,
 )
 
 
 ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
-    PlaceCategory(
-        "museum",
-        "Museum",
-        PlaceCategoryFamily.MUSEUMS,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "artmuseum",
-        "Art Museum",
-        PlaceCategoryFamily.MUSEUMS,
-    ),
-    PlaceCategory(
-        "historymuseum",
-        "History Museum",
-        PlaceCategoryFamily.MUSEUMS,
-    ),
-    PlaceCategory(
-        "sciencemuseum",
-        "Science Museum",
-        PlaceCategoryFamily.MUSEUMS,
-    ),
-    PlaceCategory(
-        "artgallery",
-        "Art Gallery",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "culturalcenter",
-        "Cultural Center",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "performingartsvenue",
-        "Performing Arts Venue",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "amphitheater",
-        "Amphitheater",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "concerthall",
-        "Concert Hall",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "operahouse",
-        "Opera House",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "theater",
-        "Theater",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "exhibit",
-        "Exhibit",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "publicart",
-        "Public Art",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "outdoorsculpture",
-        "Outdoor Sculpture",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "streetart",
-        "Street Art",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "sculpturegarden",
-        "Sculpture Garden",
-        PlaceCategoryFamily.ART_AND_CULTURE,
-    ),
-    PlaceCategory(
-        "historicandprotectedsite",
-        "Historic and Protected Site",
-        PlaceCategoryFamily.HERITAGE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "monument",
-        "Monument",
-        PlaceCategoryFamily.HERITAGE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "memorialsite",
-        "Memorial Site",
-        PlaceCategoryFamily.HERITAGE,
-    ),
-    PlaceCategory(
-        "palace",
-        "Palace",
-        PlaceCategoryFamily.HERITAGE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "castle",
-        "Castle",
-        PlaceCategoryFamily.HERITAGE,
-    ),
-    PlaceCategory(
-        "lighthouse",
-        "Lighthouse",
-        PlaceCategoryFamily.HERITAGE,
-    ),
-    PlaceCategory(
-        "bridge",
-        "Bridge",
-        PlaceCategoryFamily.HERITAGE,
-    ),
-    PlaceCategory(
-        "fountain",
-        "Fountain",
-        PlaceCategoryFamily.HERITAGE,
-    ),
-    PlaceCategory(
-        "spiritualcenter",
-        "Spiritual Center",
-        PlaceCategoryFamily.SPIRITUAL,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "buddhisttemple",
-        "Buddhist Temple",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "hindutemple",
-        "Hindu Temple",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "church",
-        "Church",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "mosque",
-        "Mosque",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "shrine",
-        "Shrine",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "monastery",
-        "Monastery",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "temple",
-        "Temple",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "confuciantemple",
-        "Confucian Temple",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "sikhtemple",
-        "Sikh Temple",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "synagogue",
-        "Synagogue",
-        PlaceCategoryFamily.SPIRITUAL,
-    ),
-    PlaceCategory(
-        "sceniclookout",
-        "Scenic Lookout",
-        PlaceCategoryFamily.SCENIC,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "hill",
-        "Hill",
-        PlaceCategoryFamily.SCENIC,
-    ),
-    PlaceCategory(
-        "waterfront",
-        "Waterfront",
-        PlaceCategoryFamily.SCENIC,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "botanicalgarden",
-        "Botanical Garden",
-        PlaceCategoryFamily.PARKS_AND_GARDENS,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "garden",
-        "Garden",
-        PlaceCategoryFamily.PARKS_AND_GARDENS,
-    ),
-    PlaceCategory(
-        "park",
-        "Park",
-        PlaceCategoryFamily.PARKS_AND_GARDENS,
-    ),
-    PlaceCategory(
-        "nationalpark",
-        "National Park",
-        PlaceCategoryFamily.PARKS_AND_GARDENS,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "naturalpark",
-        "Natural Park",
-        PlaceCategoryFamily.PARKS_AND_GARDENS,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "stateorprovincialpark",
-        "State or Provincial Park",
-        PlaceCategoryFamily.PARKS_AND_GARDENS,
-    ),
-    PlaceCategory(
-        "urbanpark",
-        "Urban Park",
-        PlaceCategoryFamily.PARKS_AND_GARDENS,
-    ),
-    PlaceCategory(
-        "mountain",
-        "Mountain",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "waterfall",
-        "Waterfall",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "beach",
-        "Beach",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "lake",
-        "Lake",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "river",
-        "River",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-    ),
-    PlaceCategory(
-        "cave",
-        "Cave",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "forest",
-        "Forest",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "island",
-        "Island",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "hotspring",
-        "Hot Spring",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-    ),
-    PlaceCategory(
-        "bay",
-        "Bay",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-    ),
-    PlaceCategory(
-        "reservoir",
-        "Reservoir",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-    ),
-    PlaceCategory(
-        "dam",
-        "Dam",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-    ),
-    PlaceCategory(
-        "harborormarina",
-        "Harbor or Marina",
-        PlaceCategoryFamily.NATURAL_FEATURES,
-    ),
+    PlaceCategory("museum", "Museum"),
+    PlaceCategory("artmuseum", "Art Museum"),
+    PlaceCategory("historymuseum", "History Museum"),
+    PlaceCategory("sciencemuseum", "Science Museum"),
+    PlaceCategory("artgallery", "Art Gallery"),
+    PlaceCategory("culturalcenter", "Cultural Center"),
+    PlaceCategory("performingartsvenue", "Performing Arts Venue"),
+    PlaceCategory("amphitheater", "Amphitheater"),
+    PlaceCategory("concerthall", "Concert Hall"),
+    PlaceCategory("operahouse", "Opera House"),
+    PlaceCategory("theater", "Theater"),
+    PlaceCategory("exhibit", "Exhibit"),
+    PlaceCategory("publicart", "Public Art"),
+    PlaceCategory("outdoorsculpture", "Outdoor Sculpture"),
+    PlaceCategory("streetart", "Street Art"),
+    PlaceCategory("sculpturegarden", "Sculpture Garden"),
+    PlaceCategory("historicandprotectedsite", "Historic and Protected Site"),
+    PlaceCategory("monument", "Monument"),
+    PlaceCategory("memorialsite", "Memorial Site"),
+    PlaceCategory("palace", "Palace"),
+    PlaceCategory("castle", "Castle"),
+    PlaceCategory("lighthouse", "Lighthouse"),
+    PlaceCategory("bridge", "Bridge"),
+    PlaceCategory("fountain", "Fountain"),
+    PlaceCategory("spiritualcenter", "Spiritual Center"),
+    PlaceCategory("buddhisttemple", "Buddhist Temple"),
+    PlaceCategory("hindutemple", "Hindu Temple"),
+    PlaceCategory("church", "Church"),
+    PlaceCategory("mosque", "Mosque"),
+    PlaceCategory("shrine", "Shrine"),
+    PlaceCategory("monastery", "Monastery"),
+    PlaceCategory("temple", "Temple"),
+    PlaceCategory("confuciantemple", "Confucian Temple"),
+    PlaceCategory("sikhtemple", "Sikh Temple"),
+    PlaceCategory("synagogue", "Synagogue"),
+    PlaceCategory("sceniclookout", "Scenic Lookout"),
+    PlaceCategory("hill", "Hill"),
+    PlaceCategory("waterfront", "Waterfront"),
+    PlaceCategory("botanicalgarden", "Botanical Garden"),
+    PlaceCategory("garden", "Garden"),
+    PlaceCategory("park", "Park"),
+    PlaceCategory("nationalpark", "National Park"),
+    PlaceCategory("naturalpark", "Natural Park"),
+    PlaceCategory("stateorprovincialpark", "State or Provincial Park"),
+    PlaceCategory("urbanpark", "Urban Park"),
+    PlaceCategory("mountain", "Mountain"),
+    PlaceCategory("waterfall", "Waterfall"),
+    PlaceCategory("beach", "Beach"),
+    PlaceCategory("lake", "Lake"),
+    PlaceCategory("river", "River"),
+    PlaceCategory("cave", "Cave"),
+    PlaceCategory("forest", "Forest"),
+    PlaceCategory("island", "Island"),
+    PlaceCategory("hotspring", "Hot Spring"),
+    PlaceCategory("bay", "Bay"),
+    PlaceCategory("reservoir", "Reservoir"),
+    PlaceCategory("dam", "Dam"),
+    PlaceCategory("harborormarina", "Harbor or Marina"),
     # Wildlife. Nature Preserve is grouped here because it is the closest
     # verified provider category for wildlife reserves and sanctuaries.
-    PlaceCategory(
-        "naturepreserve",
-        "Nature Preserve",
-        PlaceCategoryFamily.WILDLIFE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "zoo",
-        "Zoo",
-        PlaceCategoryFamily.WILDLIFE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "aquarium",
-        "Aquarium",
-        PlaceCategoryFamily.WILDLIFE,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "hikingtrail",
-        "Hiking Trail",
-        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "biketrail",
-        "Bike Trail",
-        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-    ),
-    PlaceCategory(
-        "divespot",
-        "Dive Spot",
-        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-    ),
-    PlaceCategory(
-        "surfspot",
-        "Surf Spot",
-        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-    ),
-    PlaceCategory(
-        "rockclimbingspot",
-        "Rock Climbing Spot",
-        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-    ),
-    PlaceCategory(
-        "campground",
-        "Campground",
-        PlaceCategoryFamily.TRAILS_AND_OUTDOORS,
-    ),
-    PlaceCategory(
-        "amusementpark",
-        "Amusement Park",
-        PlaceCategoryFamily.FAMILY,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "attraction",
-        "Attraction",
-        PlaceCategoryFamily.FAMILY,
-    ),
-    PlaceCategory(
-        "waterpark",
-        "Water Park",
-        PlaceCategoryFamily.FAMILY,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "arcade",
-        "Arcade",
-        PlaceCategoryFamily.FAMILY,
-    ),
-    PlaceCategory(
-        "escaperoom",
-        "Escape Room",
-        PlaceCategoryFamily.FAMILY,
-    ),
-    PlaceCategory(
-        "gokarttrack",
-        "Go Kart Track",
-        PlaceCategoryFamily.FAMILY,
-    ),
-    PlaceCategory(
-        "minigolfcourse",
-        "Mini Golf Course",
-        PlaceCategoryFamily.FAMILY,
-    ),
-    PlaceCategory(
-        "planetarium",
-        "Planetarium",
-        PlaceCategoryFamily.EDUCATIONAL,
-        generic_discovery=True,
-    ),
-    PlaceCategory(
-        "observatory",
-        "Observatory",
-        PlaceCategoryFamily.EDUCATIONAL,
-        generic_discovery=True,
-    ),
+    PlaceCategory("naturepreserve", "Nature Preserve"),
+    PlaceCategory("zoo", "Zoo"),
+    PlaceCategory("aquarium", "Aquarium"),
+    PlaceCategory("hikingtrail", "Hiking Trail"),
+    PlaceCategory("biketrail", "Bike Trail"),
+    PlaceCategory("divespot", "Dive Spot"),
+    PlaceCategory("surfspot", "Surf Spot"),
+    PlaceCategory("rockclimbingspot", "Rock Climbing Spot"),
+    PlaceCategory("campground", "Campground"),
+    PlaceCategory("amusementpark", "Amusement Park"),
+    PlaceCategory("attraction", "Attraction"),
+    PlaceCategory("waterpark", "Water Park"),
+    PlaceCategory("arcade", "Arcade"),
+    PlaceCategory("escaperoom", "Escape Room"),
+    PlaceCategory("gokarttrack", "Go Kart Track"),
+    PlaceCategory("minigolfcourse", "Mini Golf Course"),
+    PlaceCategory("planetarium", "Planetarium"),
+    PlaceCategory("observatory", "Observatory"),
 )
 
 
