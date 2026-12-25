@@ -990,26 +990,17 @@ async def _process_conversation_turn(
     except ConversationInterpreterTimeoutError as error:
         raise HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail=(
-                "Trip Logic could not interpret the message "
-                "before the request timed out. Please try again."
-            ),
+            detail="Trip Logic could not complete this request in time. Please try again.",
         ) from error
     except ConversationInterpreterUnavailableError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Trip Logic language understanding is temporarily "
-                "unavailable. Please try again."
-            ),
+            detail="Trip Logic is temporarily unavailable. Please try again.",
         ) from error
     except ConversationInterpreterOutputError as error:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=(
-                "Trip Logic received an invalid language "
-                "interpretation. No conversation data was changed."
-            ),
+            detail="Trip Logic could not process this message. Your conversation was not changed. Please try again.",
         ) from error
 
     interpretation = interpretation.model_copy(update={
@@ -1223,9 +1214,7 @@ async def _process_conversation_turn(
     except ValueError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=(
-                "The interpreted travel information could not " "be applied safely."
-            ),
+            detail="Trip Logic could not process these details. Please check them and try again.",
         ) from error
 
     pending_location = None

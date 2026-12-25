@@ -400,7 +400,7 @@ async def named_venues(name, *, latitude=None, longitude=None, radius=10000):
     try:
         return await asyncio.to_thread(_venues, name, latitude, longitude, radius)
     except (sqlite3.Error,OSError) as exc:
-        raise HTTPException(503, "The local place index is unavailable.") from exc
+        raise HTTPException(503, "Places are unavailable right now. Please try again.") from exc
 
 
 def _search(lat, lon, radius, limit, sort, near, query, ids):
@@ -511,7 +511,7 @@ async def search_places(*, latitude, longitude, query=None, near=None, category_
         return await asyncio.to_thread(_search,latitude,longitude,radius,limit,sort,near,query,
                                        {i.lower() for i in category_ids or []})
     except (sqlite3.Error,OSError) as exc:
-        raise HTTPException(503, "The local place index is unavailable.") from exc
+        raise HTTPException(503, "Places are unavailable right now. Please try again.") from exc
 
 
 def _normalize_locality_text(

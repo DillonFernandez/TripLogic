@@ -66,7 +66,7 @@ class ConversationInProgress(HTTPException):
         super().__init__(409, "This request is already processing. Check the saved conversation for its result.")
 
 
-_INTERRUPTED_REQUEST = "The previous execution was interrupted. Your trip is saved. Send a new message if you want to try again."
+_INTERRUPTED_REQUEST = "This request was interrupted. Your trip is saved. Send a new message if you want to try again."
 
 
 class ConversationExecutionInterrupted(HTTPException):
@@ -234,7 +234,7 @@ def load_conversation_state(
     try:
         checkpoint_pages = pages_read.result()
     except GoogleAPICallError as error:
-        raise HTTPException(status_code=503, detail="Unable to read saved conversation state.") from error
+        raise HTTPException(status_code=503, detail="Unable to read the conversation at this time.") from error
     # Most messages after a search need its cards, so they load while the request is being reserved.
     saved_cards = _reads.submit(messages.document(checkpoint_pages["assistantMessageId"]).get) if checkpoint_pages else None
 
@@ -360,7 +360,7 @@ def validate_traveller_message(
         try:
             outcome = loading_read.result() if loading_read else _loading_reference(state.chat_reference, request).get()
         except GoogleAPICallError as error:
-            raise HTTPException(status_code=503, detail="Unable to read request progress.") from error
+            raise HTTPException(status_code=503, detail="Unable to read the conversation at this time.") from error
         if outcome.exists and (outcome.to_dict() or {}).get("type") == "error":
             raise HTTPException(status_code=409, detail="This request already ended. Send a new message.")
 
@@ -641,10 +641,7 @@ def _persist_response_transaction(
     if response.context_revision != expected_response_revision:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "The response context revision must be exactly one greater "
-                "than the stored conversation revision."
-            ),
+            detail="Unable to save the conversation at this time.",
         )
 
     learning_update = None
@@ -813,10 +810,7 @@ def _read_stored_response(
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "The request ID has already been used for a different "
-                "conversation operation."
-            ),
+            detail="This message changed. Reopen the chat and try again.",
         )
 
     raw_response = request_data.get("response")

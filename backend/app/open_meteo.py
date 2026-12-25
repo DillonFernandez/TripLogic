@@ -56,7 +56,7 @@ async def search_sri_lankan_locations(
     except httpx.HTTPStatusError as error:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The location service returned an error.",
+            detail="The location service is currently unavailable.",
         ) from error
 
     except httpx.RequestError as error:
@@ -70,7 +70,7 @@ async def search_sri_lankan_locations(
     except ValueError as error:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The location service returned an invalid response.",
+            detail="The location service is currently unavailable.",
         ) from error
 
     if not isinstance(payload, dict):

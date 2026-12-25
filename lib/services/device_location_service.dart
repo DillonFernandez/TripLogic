@@ -107,8 +107,7 @@ class DeviceLocationService {
       if (permission != LocationPermission.whileInUse &&
           permission != LocationPermission.always) {
         throw const LocationServiceException(
-          'The device could not determine the '
-          'location permission status.',
+          'Your location permission could not be checked. Please try again.',
           reason: LocationFailureReason.unavailable,
         );
       }
@@ -144,7 +143,7 @@ class DeviceLocationService {
                   .first;
         } on TimeoutException {
           throw const LocationServiceException(
-            'The device did not provide a fresh approximate location fix.',
+            'Your approximate location could not be found. Please try again.',
             reason: LocationFailureReason.approximateUnavailable,
           );
         }
@@ -166,7 +165,7 @@ class DeviceLocationService {
           result.timestamp.millisecondsSinceEpoch <
               requestedAt.millisecondsSinceEpoch) {
         throw LocationServiceException(
-          'The device did not provide a fresh, valid location fix.',
+          'Your current location could not be found. Please try again.',
           reason: result.approximate
               ? LocationFailureReason.approximateUnavailable
               : LocationFailureReason.unavailable,

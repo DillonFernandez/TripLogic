@@ -867,9 +867,9 @@ class _HomePageState extends State<HomePage> {
           LocationFailureReason.timeout =>
             'The device did not provide a location in time. Your GPS request is still saved.',
           LocationFailureReason.unavailable =>
-            'A fresh, valid device location could not be retrieved. Your GPS request is still saved.',
+            'Your current location could not be found. Your GPS request is still saved.',
           LocationFailureReason.approximateUnavailable =>
-            'Android did not supply a fresh approximate fix. Your GPS request is still saved. You can review location access in the app settings.',
+            'Your approximate location could not be found. Your GPS request is still saved. You can review location access in the app settings.',
           null => 'Waiting for your current device location…',
         };
     final theme = Theme.of(context);

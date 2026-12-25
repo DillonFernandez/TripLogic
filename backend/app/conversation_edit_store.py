@@ -45,7 +45,7 @@ def reserve_edit(edit: HistoricalEdit) -> HistoricalEdit:
     try:
         _reserve_edit(store.firestore_db.transaction(), edit, token)
     except GoogleAPICallError as error:
-        raise HTTPException(status_code=503, detail="Unable to reserve the conversation edit.") from error
+        raise HTTPException(status_code=503, detail="Unable to start saving the edit. Please try again.") from error
     return replace(edit, claim_token=token)
 
 
@@ -85,7 +85,7 @@ def release_edit(edit: HistoricalEdit) -> None:
 def _unavailable_history() -> HTTPException:
     return HTTPException(
         status_code=409,
-        detail="This older message cannot be edited safely because its original trip state cannot be verified.",
+        detail="This older message cannot be edited safely because its original trip details cannot be verified.",
     )
 
 
@@ -226,7 +226,7 @@ def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> Hi
         state = replace(state, context=context, historical_pages=(pages, groups))
         return HistoricalEdit(state, target.update_time, checkpoint)
     except GoogleAPICallError as error:
-        raise HTTPException(status_code=503, detail="Unable to read historical conversation state.") from error
+        raise HTTPException(status_code=503, detail="Unable to read the conversation at this time.") from error
 
 
 def persist_historical_edit(
@@ -301,7 +301,7 @@ def _require_same_edit(journal: dict[str, Any], request: ConversationTurnRequest
         request.request_id, request.turn_id, request.text, request.traveller_message_id,
         request.traveller_message_sequence, request.expected_context_revision,
     ):
-        raise HTTPException(status_code=409, detail="The edit request ID is already in use.")
+        raise HTTPException(status_code=409, detail="The conversation changed. Reopen it before editing.")
 
 
 def resume_pending_edit(
