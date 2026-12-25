@@ -2065,6 +2065,9 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       backgroundColor: colorScheme.surface,
       key: _scaffoldKey,
+      // Flutter tells Android about opened pages, but not about the side menu.
+      // Without this, Back would leave the app instead of closing the menu.
+      onDrawerChanged: SystemNavigator.setFrameworkHandlesBack,
       // Built when it opens, so a long chat list costs nothing before that.
       drawer: Builder(
         builder: (context) {
