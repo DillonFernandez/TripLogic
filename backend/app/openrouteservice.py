@@ -55,6 +55,10 @@ def _normalize_profile(
     return profile
 
 
+class RouteSearchTooLargeError(HTTPException):
+    """The provider could not search this many journeys at once, but fewer may work."""
+
+
 def _extract_error_message(
     response: httpx.Response,
 ) -> str | None:
@@ -218,12 +222,14 @@ async def get_route_matrix(
             )
 
     except httpx.TimeoutException as error:
+        logger.warning("The route service took too long to respond.")
         raise HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
             detail=("The route service took too long " "to respond."),
         ) from error
 
     except httpx.RequestError as error:
+        logger.warning("The route service could not be reached: %s", type(error).__name__)
         raise HTTPException(
             status_code=(status.HTTP_503_SERVICE_UNAVAILABLE),
             detail=("The route service is currently " "unavailable."),
@@ -240,17 +246,18 @@ async def get_route_matrix(
         )
 
     if response.status_code == 429:
+        logger.warning("The route service request limit has been reached.")
         raise HTTPException(
             status_code=(status.HTTP_503_SERVICE_UNAVAILABLE),
             detail=("The route service request limit " "has been reached."),
         )
 
     if response.status_code < 200 or response.status_code >= 300:
-        logger.warning(
-            "Route service error %s: %s", response.status_code, _extract_error_message(response),
-        )
+        message = _extract_error_message(response) or ""
+        logger.warning("Route service error %s: %s", response.status_code, message)
 
-        raise HTTPException(
+        too_large = "limit of visited nodes" in message.casefold()
+        raise (RouteSearchTooLargeError if too_large else HTTPException)(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="The route service returned an error.",
         )

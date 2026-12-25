@@ -14,7 +14,9 @@ from app.open_places import (
     search_places,
     without_repeats,
 )
-from app.openrouteservice import MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
+from app.openrouteservice import (
+    MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, RouteSearchTooLargeError, get_route_matrix,
+)
 from app.recommendation_models import (
     PlaceFilter,
     RecommendationCategory,
@@ -1367,7 +1369,7 @@ async def _load_route_information(
         matrix = None
         if (request.travel_mode == "wheelchair" and len(routable_candidates) > 4
                 and any(item.kind in {"travelTimeLimit", "travelDistanceLimit"} for item in request.custom_constraints)
-                and "limit of visited nodes" in str(error.detail).casefold()):
+                and isinstance(error, RouteSearchTooLargeError)):
             # Request only the journeys that are needed, because a full wheelchair
             # matrix can exceed the provider's limits.
             matrix = await _wheelchair_constraint_legs(route_locations, routable_candidates, final_index)
