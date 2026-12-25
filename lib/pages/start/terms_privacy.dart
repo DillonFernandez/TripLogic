@@ -21,6 +21,7 @@ class TermsPrivacyPage extends StatefulWidget {
   final VoidCallback? onDecline;
   final String? initialDocument;
 
+  /// Creates the state that holds the selected document and the agreement.
   @override
   State<TermsPrivacyPage> createState() => _TermsPrivacyPageState();
 }
@@ -31,6 +32,7 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
   late final ValueNotifier<_LegalDocument> _selectedDocument;
   final _hasAccepted = ValueNotifier(false);
 
+  /// Opens the document that was asked for, or the terms by default.
   @override
   void initState() {
     super.initState();
@@ -41,11 +43,14 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
     );
   }
 
+  /// Closes the page without changing the agreement.
   void _goBack() {
     FocusManager.instance.primaryFocus?.unfocus();
     Navigator.maybePop(context);
   }
 
+  /// Switches between the two documents and scrolls back to the top
+  /// of the text.
   void _selectDocument(_LegalDocument document) {
     if (_selectedDocument.value == document) {
       return;
@@ -68,6 +73,7 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
     });
   }
 
+  /// Reports the agreement, but only when the box is ticked.
   void _agreeAndContinue() {
     if (!_hasAccepted.value) {
       return;
@@ -81,6 +87,7 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
     Navigator.maybePop(context, true);
   }
 
+  /// Reports that the traveller did not agree.
   void _decline() {
     if (widget.onDecline != null) {
       widget.onDecline!();
@@ -90,6 +97,7 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
     Navigator.maybePop(context, false);
   }
 
+  /// Releases the notifiers.
   @override
   void dispose() {
     _selectedDocument.dispose();
@@ -97,6 +105,8 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
     super.dispose();
   }
 
+  /// Builds the header, the document and the agreement area, which stays
+  /// visible at the bottom.
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -212,6 +222,7 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel();
 
+  /// Builds the small label above the document.
   @override
   Widget build(BuildContext context) {
     return const TripTag(
@@ -225,6 +236,7 @@ class _SectionLabel extends StatelessWidget {
 class _LegalNotice extends StatelessWidget {
   const _LegalNotice();
 
+  /// Builds the notice about booked accommodation and data protection law.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -278,6 +290,7 @@ class _DocumentPill extends StatelessWidget {
   final VoidCallback onTermsPressed;
   final VoidCallback onPrivacyPressed;
 
+  /// Builds the switch between the terms and the privacy policy.
   @override
   Widget build(BuildContext context) {
     return TripSegmentedControl<_LegalDocument>(
@@ -318,6 +331,8 @@ class _LegalDocumentView extends StatelessWidget {
   final List<_LegalSectionData> sections;
   final String contactDescription;
 
+  /// Builds one document with its title and folding sections, of which the
+  /// first is open.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -429,6 +444,7 @@ class _LegalExpansionTile extends StatelessWidget {
   final _LegalSectionData section;
   final bool initiallyExpanded;
 
+  /// Builds one folding section that remembers whether it is open.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -469,6 +485,8 @@ class _SectionContent extends StatelessWidget {
 
   final _LegalSectionData section;
 
+  /// Builds the paragraphs of a section. Selectable text scrolls, so each one
+  /// needs a saved position separate from the open or closed section.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -502,6 +520,7 @@ class _ContactSection extends StatelessWidget {
 
   final String description;
 
+  /// Builds the card with the support contact.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -550,6 +569,7 @@ class _ContactRow extends StatelessWidget {
   final String label;
   final String value;
 
+  /// Builds one line of contact details.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -596,6 +616,8 @@ class _AgreementArea extends StatelessWidget {
   final VoidCallback onAgree;
   final VoidCallback onDecline;
 
+  /// Builds the tick box and both buttons. The agree button works only after
+  /// the box is ticked.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

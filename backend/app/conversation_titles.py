@@ -17,11 +17,14 @@ _MINOR_WORDS = {"a", "an", "and", "at", "by", "for", "from", "in", "near", "of",
 _running: dict[tuple[str, str], asyncio.Task] = {}
 
 
+# Tells whether the chat still has its first name and may be named automatically.
 def needs_title(chat: dict) -> bool:
     return (chat.get("titleAutomaticallyAssigned") is False and chat.get("titleManuallyRenamed") is False
             and str(chat.get("title", "")).strip().casefold() in _PLACEHOLDERS)
 
 
+# Removes symbols and emojis from a title and sets its capital letters. The joining mark stays
+# between letters, because Sinhala needs it while emojis use it too.
 def clean_title(text: str) -> str:
     text = unicodedata.normalize("NFC", text).replace("&", " and ").replace("’", "'")
     kept = []
@@ -42,11 +45,13 @@ def clean_title(text: str) -> str:
     )
 
 
+# Returns the cleaned title only when it has two to four words.
 def valid_title(text: str) -> str | None:
     title = clean_title(text)
     return title if MINIMUM_TITLE_WORDS <= len(title.split()) <= MAXIMUM_TITLE_WORDS and len(title) <= 100 else None
 
 
+# Starts naming the chat in the background, unless that is already running.
 def start_chat_title(state, request) -> None:
     key = (state.uid, request.chat_id)
     if (request.operation is not ConversationTurnOperation.SEND_MESSAGE or key in _running
@@ -57,6 +62,8 @@ def start_chat_title(state, request) -> None:
     task.add_done_callback(lambda _: _running.pop(key, None))
 
 
+# Asks for a title and saves it, with one more try. If both fail, the chat keeps "New Chat" and the
+# next message tries again.
 async def _assign_title(state, request) -> None:
     from app.conversation_store import save_generated_title
 

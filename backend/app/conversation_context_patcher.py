@@ -66,6 +66,8 @@ class ContextPatchClarificationRequired(ValueError):
 _TEMPLE_AND_NATURE = ("temples", "nature")
 
 
+# Splits temples and nature into two searches when the AI merged them into one, because the
+# traveller asked for both. A targeted replacement keeps its own meaning.
 def _separate_explicit_attraction_groups(
     patch: RequestGroupsPatch, message: str
 ) -> RequestGroupsPatch:
@@ -105,6 +107,7 @@ def _separate_explicit_attraction_groups(
     return patch.model_copy(update={"groups": groups})
 
 
+# Simplifies text to lower-case letters, digits and hyphens, so patterns need only one spelling.
 def _normalize_text_for_matching(text: str) -> str:
     normalized = text.casefold().replace("’", "'").replace("–", "-").replace("—", "-")
     normalized = normalized.replace("'", "")
@@ -113,16 +116,19 @@ def _normalize_text_for_matching(text: str) -> str:
     return normalized.strip()
 
 
+# Simplifies a place name for comparison but keeps letters of every language.
 def _normalize_location_identity(text: str) -> str:
     normalized = unicodedata.normalize("NFKC", text).casefold()
     normalized = re.sub(r"[^\w]+", " ", normalized, flags=re.UNICODE)
     return " ".join(normalized.split())
 
 
+# Returns the search wording in a form that can be compared.
 def _request_group_query_identity(group: TravelRequestGroup) -> str:
     return " ".join(group.query.casefold().split())
 
 
+# Returns the names a search location is known by.
 def _request_group_location_identities(
     group: TravelRequestGroup,
 ) -> set[str]:
@@ -140,6 +146,7 @@ def _request_group_location_identities(
     return identities
 
 
+# Tells whether a search is about the named place.
 def _request_group_matches_location_text(
     group: TravelRequestGroup,
     location_text: str,
@@ -151,6 +158,7 @@ def _request_group_matches_location_text(
     )
 
 
+# Tells whether two searches are about the same place.
 def _request_group_locations_match(
     first: TravelRequestGroup,
     second: TravelRequestGroup,
@@ -164,6 +172,7 @@ def _request_group_locations_match(
     )
 
 
+# Tells whether the message says who is travelling.
 def _message_explicitly_mentions_party(
     traveller_message: str,
 ) -> bool:
@@ -187,6 +196,8 @@ def _message_explicitly_mentions_party(
     return False
 
 
+# Allows a change to the travellers only when the message is about them, so the AI cannot change
+# them by mistake.
 def _should_allow_party_patch(
     *,
     current_value: object,
@@ -211,6 +222,7 @@ def _should_allow_party_patch(
     )
 
 
+# Finds the kinds of place the message names directly.
 def _latest_explicit_request_scope_kinds(message: str) -> set[TravelRequestKind]:
     normalized = _normalize_text_for_matching(message)
     if not normalized:
@@ -242,6 +254,7 @@ _VENUES_TO_AVOID = re.compile(
 _COUNTED_RESORT = re.compile(r"\b(?:[1-9]\d*|one|two|three|a|an)\s+(resort)\s+hotels?\b", re.I)
 
 
+# Finds a request such as "two easy hikes", unless it says to avoid them.
 def _explicit_hike_request(message: str) -> re.Match[str] | None:
     match = _COUNTED_HIKE.search(message)
     if match and not re.search(r"\b(?:avoid|exclude|not|without)\s*$", message[:match.start()], re.I):
@@ -249,6 +262,7 @@ def _explicit_hike_request(message: str) -> re.Match[str] | None:
     return None
 
 
+# Tells whether the message adds to the searches instead of replacing them.
 def _contains_additive_scope_language(message: str) -> bool:
     normalized = _normalize_text_for_matching(message)
     if not normalized:
@@ -263,6 +277,7 @@ def _contains_additive_scope_language(message: str) -> bool:
     return any(re.search(pattern, normalized) for pattern in additive_patterns)
 
 
+# Tells whether the message leaves out a kind of place or asks for one kind only.
 def _contains_negative_scope_language(message: str) -> bool:
     normalized = _normalize_text_for_matching(message)
     if not normalized:
@@ -276,6 +291,7 @@ def _contains_negative_scope_language(message: str) -> bool:
     return any(re.search(pattern, normalized) for pattern in negative_patterns)
 
 
+# Keeps only the kinds of place named in the latest message, unless it adds to the earlier ones.
 def _filter_request_groups_by_latest_explicit_scope(
     *,
     groups: list[dict],
@@ -336,6 +352,7 @@ def _filter_request_groups_by_latest_explicit_scope(
     return groups
 
 
+# Reads a number written directly before the kind of place, such as "5 hotels".
 def _explicit_requested_count(
     message: str,
     kind: TravelRequestKind,
@@ -359,6 +376,8 @@ def _explicit_requested_count(
     )
 
 
+# Adds searches the traveller named but the AI left out, using the shared location when there
+# is only one.
 def _restore_omitted_explicit_scope_groups(
     *,
     groups: list[dict],
@@ -436,6 +455,11 @@ def _restore_omitted_explicit_scope_groups(
     return [group.model_dump(mode="python") for group in parsed_groups]
 
 
+# Applies everything the AI understood to a copy of the trip and checks the result. A duration
+# replaces the old dates but keeps the first day and the daily times, and booked hotel nights count
+# until checkout. Ages belong to the group they were given for. Travel mode is asked only when a
+# route needs it, and any change withdraws the earlier confirmation, because it may name a place
+# that is not verified yet.
 def apply_conversation_interpretation(
     *,
     current_context: TravelContext,
@@ -871,6 +895,7 @@ def apply_conversation_interpretation(
     return refresh_missing_fields(updated_context)
 
 
+# Fills in the traveller's own location for later searches that name no other area.
 def _share_current_location(groups: list[dict], before: TravelContext) -> None:
     """A later request in a chat about places near the traveller uses that same location."""
     areas = [group.search_location for group in before.request_groups if group.search_location is not None]
@@ -883,6 +908,7 @@ def _share_current_location(groups: list[dict], before: TravelContext) -> None:
             group["search_location"] = areas[0].model_dump(mode="python")
 
 
+# Returns the new value of a single field, or nothing when it is cleared.
 def _apply_scalar_patch(
     *,
     patch: (
@@ -898,6 +924,8 @@ def _apply_scalar_patch(
     return patch.value
 
 
+# Sets or clears a location. The same place keeps its verified details, and a new one waits
+# to be verified.
 def _apply_location_patch(
     *,
     current_value: object,
@@ -931,6 +959,8 @@ def _apply_location_patch(
     )
 
 
+# Turns the phone's position into a location, which counts as verified only inside Sri Lanka. An
+# approximate position must say how rough it is.
 def current_device_location(device_location: ConversationDeviceLocation) -> TravelLocation:
     supported = (device_location.approximate is not True or device_location.accuracy_metres is not None) and is_supported_coordinate(
         device_location.latitude, device_location.longitude,
@@ -949,6 +979,7 @@ def current_device_location(device_location: ConversationDeviceLocation) -> Trav
     )
 
 
+# Sets or removes the place where the trip ends and leaves all other fixed places alone.
 def _apply_final_ending_location_patch(
     *,
     current_places: list[dict],
@@ -1015,6 +1046,7 @@ def _apply_final_ending_location_patch(
     ]
 
 
+# Adds, replaces or removes values in a list of preferences, ignoring ones the app does not support.
 def _apply_text_list_patch(
     *,
     current_values: list[str],
@@ -1040,6 +1072,7 @@ def _apply_text_list_patch(
     return [value for value in values if value.casefold() not in remove_values]
 
 
+# Adds, replaces or removes travel modes.
 def _apply_enum_list_patch(
     *,
     current_values: list[str],
@@ -1061,6 +1094,9 @@ def _apply_enum_list_patch(
     return [value for value in current_values if value.casefold() not in remove_values]
 
 
+# Adds, replaces or removes searches. "Hiking and good coffee" refines one search and adds another.
+# A correction replaces its targets in order, never merging it into a similar search or reordering
+# the others, while a new request may change how many there are.
 def _apply_request_groups_patch(
     *,
     current_groups: list[dict],
@@ -1159,6 +1195,8 @@ def _apply_request_groups_patch(
     return [group.model_dump(mode="python") for group in groups]
 
 
+# Tells whether the traveller wrote this place name. The first five letters or more are enough, so
+# short forms count.
 def _names_place(name: str, supplied_text: str) -> bool:
     key = " ".join(name.casefold().split())
     return bool(re.search(rf"(?<!\w){re.escape(key)}(?!\w)", supplied_text)) or any(
@@ -1166,6 +1204,7 @@ def _names_place(name: str, supplied_text: str) -> bool:
     )
 
 
+# Creates a search from what the AI extracted. A cuisine is not repeated as a general preference.
 def _create_request_group(
     extracted_group,
 ) -> TravelRequestGroup:
@@ -1203,7 +1242,9 @@ _GENERIC_REQUEST_WORDS = frozenset(
 )
 
 
+# Tells whether a reference could mean this search, by comparing towns and distinctive words.
 def _shares_request_wording(target: RequestGroupReference, group: TravelRequestGroup) -> bool:
+    # Collects the distinctive words and ignores a plural "s".
     def words(*values):
         return {word.removesuffix("s") for value in values if value for word in re.findall(r"\w+", value.casefold())
                 if word not in _GENERIC_REQUEST_WORDS}
@@ -1216,6 +1257,8 @@ def _shares_request_wording(target: RequestGroupReference, group: TravelRequestG
     return not query or bool(query & (words(group.query, *group.preferences, *group.cuisine_preferences) | saved_town))
 
 
+# Finds the searches a change refers to. The wording may differ from the saved search, but it must
+# point at exactly one of them, otherwise the traveller is asked.
 def _resolve_target_indexes(
     *,
     groups: list[TravelRequestGroup],
@@ -1270,6 +1313,7 @@ def _resolve_target_indexes(
     return matched_indexes
 
 
+# Adds new searches and merges those that repeat an existing one.
 def _merge_request_groups(
     existing: list[TravelRequestGroup],
     additions: list[TravelRequestGroup],
@@ -1338,6 +1382,7 @@ def _merge_request_groups(
     return merged
 
 
+# Finds the saved search that an addition belongs to, and asks when several would fit.
 def _request_group_merge_index(
     *,
     groups: list[TravelRequestGroup],
@@ -1427,6 +1472,8 @@ def _request_group_merge_index(
     return None
 
 
+# Updates a search with a correction of the same kind and keeps every detail the correction
+# does not mention.
 def _merge_same_kind_replacement(
     *,
     existing: TravelRequestGroup,
@@ -1472,6 +1519,7 @@ def _merge_same_kind_replacement(
     )
 
 
+# Chooses the location after a change, keeping a verified one when both name the same place.
 def _merge_search_location(
     existing: TravelRequestGroup,
     addition: TravelRequestGroup,
@@ -1495,6 +1543,7 @@ def _merge_search_location(
     return addition_location
 
 
+# Tells whether a change only sets the number of results.
 def _is_count_only_group_update(
     group: TravelRequestGroup,
 ) -> bool:
@@ -1514,6 +1563,8 @@ def _is_count_only_group_update(
     )
 
 
+# Finds the search that a short count change such as "make it 3 hotels" means, and asks when it is
+# unclear. The words only identify a kind, so a place name added by the AI is not trusted.
 def _literal_count_target(
     groups: list[TravelRequestGroup], addition: TravelRequestGroup, message: str,
 ) -> int | None:

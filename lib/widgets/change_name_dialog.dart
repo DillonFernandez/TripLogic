@@ -11,6 +11,7 @@ class ChangeNameDialog extends StatefulWidget {
 
   final String currentName;
 
+  /// Creates the state that holds the typed name.
   @override
   State<ChangeNameDialog> createState() => _ChangeNameDialogState();
 }
@@ -20,12 +21,15 @@ class _ChangeNameDialogState extends State<ChangeNameDialog> {
   bool _busy = false;
   String? _error;
 
+  /// Releases the text field.
   @override
   void dispose() {
     _name.dispose();
     super.dispose();
   }
 
+  /// Saves the new name in two places. The greeting and side menu read it from
+  /// Firebase Auth, and the profile page reads it from Firestore.
   Future<void> _save() async {
     if (_busy) return;
     final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -69,6 +73,7 @@ class _ChangeNameDialogState extends State<ChangeNameDialog> {
     if (mounted) Navigator.pop(context, name);
   }
 
+  /// Shows why the name was not saved and lets the traveller try again.
   void _fail(String message) {
     if (!mounted) return;
     setState(() {
@@ -77,6 +82,7 @@ class _ChangeNameDialogState extends State<ChangeNameDialog> {
     });
   }
 
+  /// Builds the dialog, which cannot be closed while the name is being saved.
   @override
   Widget build(BuildContext context) {
     return PopScope(

@@ -129,6 +129,8 @@ if len(CATEGORIES_BY_OFFICIAL_NAME) != len(ALL_PLACE_CATEGORIES):
     raise RuntimeError("Open Places official category names must be unique.")
 
 
+# Returns the IDs for the given type names. A misspelled name fails at startup instead of
+# being missed later.
 def _category_ids(*official_names: str) -> tuple[str, ...]:
     return tuple(
         CATEGORIES_BY_OFFICIAL_NAME[name].provider_category_id
@@ -445,6 +447,7 @@ if set(ATTRACTION_INTENT_ALIASES) != set(INTENT_CATEGORY_PRESETS):
     raise RuntimeError("Every attraction intent preset must define aliases.")
 
 
+# Reduces text to plain lower-case words.
 def normalize_attraction_intent_text(value: str) -> str:
     normalized = value.casefold().replace("’", "'").replace("“", '"')
     normalized = normalized.replace("”", '"').replace("—", " ").replace("–", " ")
@@ -454,10 +457,13 @@ def normalize_attraction_intent_text(value: str) -> str:
     return normalized.strip()
 
 
+# Tells whether a phrase appears as whole words.
 def _contains_normalized_phrase(text: str, phrase: str) -> bool:
     return f" {phrase} " in f" {text} "
 
 
+# Finds the kinds of attraction named in the text. The romantic set already contains scenic places,
+# so the general one is left out when both match.
 def resolve_attraction_intent_presets(values: tuple[str, ...]) -> tuple[str, ...]:
     normalized_values = tuple(
         normalized
@@ -484,6 +490,7 @@ def resolve_attraction_intent_presets(values: tuple[str, ...]) -> tuple[str, ...
     return tuple(matched_presets)
 
 
+# Removes phrases such as "surprise me" that name no kind of place.
 def strip_generic_attraction_signals(value: str) -> str:
     tokens = normalize_attraction_intent_text(value).split()
 

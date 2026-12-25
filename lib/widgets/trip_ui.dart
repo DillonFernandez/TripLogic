@@ -39,6 +39,8 @@ class TripCircleButton extends StatelessWidget {
 
   final Widget? child;
 
+  /// Builds a round icon button. The label also serves screen readers, and the
+  /// glass style blurs the photo behind it.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -101,6 +103,8 @@ class TripBrandMark extends StatelessWidget {
   final double size;
   final bool ring;
 
+  /// Draws the app icon in a circle. Screen readers skip it, because the
+  /// name is nearby.
   @override
   Widget build(BuildContext context) {
     return ExcludeSemantics(
@@ -137,6 +141,7 @@ class TripGlassPill extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final String? semanticsLabel;
 
+  /// Builds a see-through pill for use on photos.
   @override
   Widget build(BuildContext context) {
     final pill = ClipRRect(
@@ -175,6 +180,8 @@ class TripBrandBadge extends StatelessWidget {
 
   final IconData? icon;
 
+  /// Builds a pill with the page name, using the app icon when no other
+  /// icon is given.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -224,6 +231,7 @@ class TripAccentHeadline extends StatelessWidget {
   final TextStyle? style;
   final int? maxLines;
 
+  /// Builds a headline whose second part has the accent colour.
   @override
   Widget build(BuildContext context) {
     final base =
@@ -263,6 +271,7 @@ class TripIconTile extends StatelessWidget {
   final Color? color;
   final Color? background;
 
+  /// Builds a small square behind an icon.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -300,6 +309,7 @@ class TripCard extends StatelessWidget {
   final double radius;
   final bool border;
 
+  /// Builds the standard card. It reacts to taps only when an action is given.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -327,6 +337,7 @@ class TripSectionTitle extends StatelessWidget {
 
   final String title;
 
+  /// Builds a section title that screen readers announce as a heading.
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -358,6 +369,7 @@ class TripTag extends StatelessWidget {
   final TripTagTone tone;
   final bool dense;
 
+  /// Builds a small label in the colours of its meaning.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -404,6 +416,8 @@ class TripTag extends StatelessWidget {
     );
   }
 
+  /// Blends the status colour into the card colour, so the label stays
+  /// soft but readable.
   static (Color, Color) _status(
     AppStatus status,
     Brightness brightness,
@@ -440,6 +454,8 @@ class TripSegmentedControl<T> extends StatelessWidget {
 
   final Color? trackColor;
 
+  /// Builds the sliding switch between options. Taps on the selected segment
+  /// are reported too, so the caller decides what they do.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -514,6 +530,7 @@ class _SegmentButton extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// Builds one option as a single button for screen readers.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -579,6 +596,8 @@ class TripDialogHeader extends StatelessWidget {
 
   final Color? accentColor;
 
+  /// Builds the title of a dialog with its icon, in red for actions
+  /// that delete something.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -619,6 +638,8 @@ class TripStatusBanner extends StatelessWidget {
   final AppStatus status;
   final IconData icon;
 
+  /// Builds a status message inside the side menu, which screen readers read
+  /// out as it appears.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -651,6 +672,7 @@ class TripStatusBanner extends StatelessWidget {
   }
 }
 
+/// Creates the message at the bottom of a page in the colours of its status.
 SnackBar tripStatusSnackBar(
   BuildContext context, {
   required String message,

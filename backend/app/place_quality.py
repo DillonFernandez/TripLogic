@@ -46,11 +46,15 @@ _NOT_A_SIGHT = re.compile(
     r"construction chemicals|gym|bank|plant nursery|tattoo studio|tatoo studio)[.,!]*(?:\s*,.*)?$", re.IGNORECASE)
 
 
+# Tells whether a shop or office is filed as a place to eat. Any word about food keeps the place.
 def disputed_eatery(name, label):
     return (isinstance(name, str) and isinstance(label, str) and label not in _LODGING_LABELS
             and bool(_SHOP.search(name)) and not _FOOD.search(name))
 
 
+# Recognises records that were reviewed against the December 2026 extract and found to be wrong.
+# They count as wrong only under the label noted then, so a corrected label brings the place back.
+# Car parks and officers' messes filed as hotels are recognised too.
 def disputed_place(uid, name, label):
     return isinstance(label, str) and (
         _DISPUTED.get(uid) == label.strip().casefold()
@@ -58,6 +62,8 @@ def disputed_place(uid, name, label):
             r"\bcar\s*park\b|\b(?:officers?['’]?s?['’]?|navy|army|police)\s+mess\b", name, re.IGNORECASE)))
 
 
+# Tells whether a sight is really a home, a business or a car park. Names such as "Home" count only
+# as the whole name, so real places such as "Elephant Transit Home" stay.
 def disputed_attraction(uid, name, label):
     if not isinstance(label, str):
         return False
@@ -81,12 +87,15 @@ SAME_PLACE_METERS = 150
 SAME_BEACH_METERS = 3500
 
 
+# Returns the words that tell a place apart, or None when the name is only general words.
 def distinct_words(name):
     """The words that tell a place apart, or None when the name is only general words."""
     words = frozenset(_latin_words(name) or ()) - {"the", "of", "and", "a", "in", "at", "sri", "lanka", "srilanka"}
     return words if len(words) > 1 and not words <= _GENERIC else None
 
 
+# Turns a name into a key that ignores small spelling differences. Short words and numbers stay
+# exact, so "JJ Villa" and "Cabin 5" keep their own keys.
 def spelling_key(name):
     """Short words and numbers stay exact, so "JJ Villa" and "Cabin 5" keep their own
     keys.
@@ -98,7 +107,8 @@ def spelling_key(name):
     return "".join(_fold(word) if len(word) > 3 and word.isalpha() else word for word in words)
 
 
-# One search asks for the same name many times while it looks for duplicates.
+# Splits a name into plain Latin words. Returns None when only general words are left beside another
+# script. The result is kept, because one search asks for the same names many times.
 @lru_cache(maxsize=8192)
 def _latin_words(name):
     text = "".join(c for c in unicodedata.normalize("NFKD", name.casefold().replace("&", " and "))
@@ -110,11 +120,13 @@ def _latin_words(name):
     return tuple(words)
 
 
+# Simplifies a word, so different spellings of Sinhala and Tamil names come out the same.
 def _fold(word):
     word = re.sub(r"(?<=[bcdgkpst])h", "", word).replace("w", "v")
     return re.sub(r"(.)\1+", r"\1", re.sub(r"[aeiouy]+", "a", word))
 
 
+# Returns how far apart two pins of one place may be. Beaches are long and need more.
 def same_place_metres(label):
     return SAME_BEACH_METERS if label == "Beach" else SAME_PLACE_METERS
 
@@ -145,6 +157,7 @@ _ONE_SPELLING = {"guesthouse": "guest house", "homestay": "home stay", "hotels":
                  "foods": "food", "bakers": "bakery", "bakes": "bakery"}
 
 
+# Reads pairs of names from a list with one group per line.
 def _pairs(text):
     return frozenset(frozenset(part.strip() for part in line.split("|")) for line in text.strip().splitlines())
 
@@ -220,26 +233,34 @@ _KEPT_APART = _pairs("""
 """)
 
 
+# Returns two names as one pair in which the order does not matter.
 def _pair(one, other):
     return frozenset(" ".join(_latin_words(name) or ()) for name in (one, other))
 
 
+# Tells whether two similar names are known to be different places, such as the neighbours Aqua
+# Pizza and Aqua Pazza. Pairs that could not be confirmed as one place are kept apart too.
 def kept_apart(one, other):
     return _pair(one, other) in _KEPT_APART
 
 
+# Returns the name in plain Latin words.
 def plain_name(name):
     return " ".join(_latin_words(name) or ())
 
 
+# Returns other names of the same business, looked up on the web in December 2026.
 def confirmed_names(name):
     return _CONFIRMED_NAMES.get(plain_name(name), frozenset())
 
 
+# Returns how far apart two records of a confirmed pair may be. Parks get the most, because the
+# Beira Lake park runs along the shore for over two kilometres.
 def confirmed_metres(label):
     return 2500 if label == "Park" else 1300 if label in _HILL_LABELS | {"Scenic Lookout"} else 1000 if label == "Lake" else 250
 
 
+# Separates a name from the town at its end. Returns None when nothing distinct is left.
 def without_town(name, towns):
     words = re.sub(r"(?<=.) (?:sri lanka|srilanka)$", "", plain_name(name)).split()
     end = len(words)
@@ -255,16 +276,22 @@ def without_town(name, towns):
     return " ".join(own), " ".join(words[end:])
 
 
+# Returns how far apart two records with the same name may be. Separate shrines can share a name
+# such as Buddha Statue, so general names must be close. Hills get more, because a trail is pinned
+# at its start and the hill at its top.
 def repeated_name_metres(name, label):
     if spelling_key(name) is None:
         return 35
     return SAME_PLACE_METERS if _family(label)[0] == "eating" else 1000 if label in _HILL_LABELS else 500
 
 
+# Treats a sight whose name ends in "beach" as a beach.
 def true_label(name, label):
     return "Beach" if label in _BROAD_LABELS and (_latin_words(name) or [""])[-1] == "beach" else label
 
 
+# Returns the family of a place and the words that only describe it. "Silver Ray" and "Silver Ray
+# Cafe" are the same cafe, for example.
 def _family(label, words=()):
     if label in _BROAD_LABELS:
         if not _TEMPLE_WORDS.isdisjoint(words):
@@ -282,6 +309,9 @@ def _family(label, words=()):
     return label, {"beach", "bay"} if label == "Beach" else set()
 
 
+# Splits a name into the parts that are compared. A beach is named after its town, so the town
+# stays in its name. Temples are often named after their village, as in Kirinda Viharaya, and then
+# keep it too.
 @lru_cache(maxsize=50_000)
 def _name_parts(name, label, towns):
     words = re.sub(r"^(?:sri lanka|srilanka) (?=.)|(?<=.) (?:sri lanka|srilanka)$", "",
@@ -307,6 +337,7 @@ def _name_parts(name, label, towns):
             tuple(sorted(words)) if len(words) > 1 and not all(word in _GENERIC for word in words) else None)
 
 
+# Counts the changes between two words. Two swapped letters count as one.
 def _edits(one, other):
     before, last, row = [], [], list(range(len(other) + 1))
     for i, a in enumerate(one, 1):
@@ -319,6 +350,7 @@ def _edits(one, other):
     return row[-1]
 
 
+# Tells whether two names differ only by a spelling mistake. Longer names may differ more.
 def _misspelled(exact, exact2, folded, folded2):
     shortest = min(len(folded), len(folded2))
     allowed = 0 if shortest < 7 else 1 if shortest < 14 else 2
@@ -327,6 +359,8 @@ def _misspelled(exact, exact2, folded, folded2):
             and _edits(folded, folded2) <= allowed and _edits(exact, exact2) <= allowed + 1)
 
 
+# Tells whether two records describe the same place, judged by kind, name, town and distance. A
+# different number, such as "Cabin 5", always means another place.
 def same_place(one, other, metres, towns=frozenset()):
     family, exact, folded, numbers, types, town, faiths, words = _name_parts(*one, towns)
     family2, exact2, folded2, numbers2, types2, town2, faiths2, words2 = _name_parts(*other, towns)

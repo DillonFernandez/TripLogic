@@ -13,6 +13,7 @@ import 'package:trip_logic/widgets/trip_ui.dart';
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
 
+  /// Creates the state that holds the typed account details.
   @override
   State<RegisterPage> createState() => _RegisterPageState();
 }
@@ -28,6 +29,7 @@ class _RegisterPageState extends State<RegisterPage> {
   final _showConfirmPassword = ValueNotifier(false);
   final _isLoading = ValueNotifier(false);
 
+  /// Releases the text fields and the notifiers.
   @override
   void dispose() {
     _nameController.dispose();
@@ -40,6 +42,9 @@ class _RegisterPageState extends State<RegisterPage> {
     super.dispose();
   }
 
+  /// Checks the form, creates the account and saves the profile. If the profile
+  /// cannot be saved, the new account is removed so the traveller can register
+  /// again with the same email.
   Future<void> _register() async {
     if (_isLoading.value) return;
 
@@ -132,6 +137,7 @@ class _RegisterPageState extends State<RegisterPage> {
     }
   }
 
+  /// Turns a Firebase registration error into plain words.
   static String _firebaseErrorMessage(
     FirebaseAuthException error,
   ) => switch (error.code) {
@@ -144,6 +150,7 @@ class _RegisterPageState extends State<RegisterPage> {
     _ => 'Unable to create your account.',
   };
 
+  /// Shows a short message at the bottom and replaces the previous one.
   void _showSnackBar(
     String message,
     AppStatus status,
@@ -163,10 +170,13 @@ class _RegisterPageState extends State<RegisterPage> {
       );
   }
 
+  /// Shows an error message.
   void _showError(String message) {
     _showSnackBar(message, AppStatus.error, Icons.error_outline_rounded);
   }
 
+  /// Confirms the new account and says whether the verification email
+  /// could be sent.
   void _showVerificationMessage(bool verificationSent, String email) {
     _showSnackBar(
       verificationSent
@@ -180,6 +190,7 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
+  /// Returns to the welcome screen and clears the pages opened before it.
   void _goBack() {
     Navigator.of(context).pushAndRemoveUntil(
       noTransitionRoute(const SplashIntroPage()),
@@ -187,22 +198,27 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
+  /// Opens the sign-in page.
   void _openLogin() {
     Navigator.of(context).push(noTransitionRoute(const LoginPage()));
   }
 
+  /// Shows or hides the password.
   void _togglePasswordVisibility() {
     _showPassword.value = !_showPassword.value;
   }
 
+  /// Shows or hides the repeated password.
   void _toggleConfirmPasswordVisibility() {
     _showConfirmPassword.value = !_showConfirmPassword.value;
   }
 
+  /// Registers when the traveller presses Done on the keyboard.
   void _submitConfirmPassword(String _) {
     _register();
   }
 
+  /// Builds the page from the photo header and the registration panel.
   @override
   Widget build(BuildContext context) {
     final panel = _RegisterPanel(
@@ -265,6 +281,8 @@ class _RegisterPanel extends StatelessWidget {
   final VoidCallback onRegister;
   final VoidCallback onLogin;
 
+  /// Builds the panel with the fields, the register button and the
+  /// other registration options.
   @override
   Widget build(BuildContext context) {
     return AuthSheet(
@@ -384,6 +402,8 @@ class _UiInputField extends StatelessWidget {
   final ValueChanged<String>? onSubmitted;
   final Iterable<String>? autofillHints;
 
+  /// Builds one text field. Word suggestions are off for passwords, so the
+  /// keyboard does not learn them.
   @override
   Widget build(BuildContext context) {
     return TextField(

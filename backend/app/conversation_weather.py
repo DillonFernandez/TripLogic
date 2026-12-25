@@ -28,10 +28,13 @@ class ForecastHour:
     probability: float | None = None
 
 
+# Tells whether a weather value is usable.
 def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value) and value >= 0
 
 
+# Works out the weather risk for every hour. Open-Meteo gives rain and gusts for the hour that has
+# just ended, so they belong to the hour before their time stamp.
 def _hourly_risk(payload: dict) -> dict[datetime, str]:
     if payload.get("timezone") != "Asia/Colombo":
         return {}
@@ -63,6 +66,8 @@ def _hourly_risk(payload: dict) -> dict[datetime, str]:
     return {stamp: _weather_risk_level(values) for stamp, values in hours.items() if values}
 
 
+# Returns the risk, conditions, temperature and chance of rain for every hour. The chance of rain
+# also belongs to the hour before its time stamp.
 def _hourly_forecast(payload: dict) -> dict[datetime, ForecastHour]:
     if payload.get("timezone") != "Asia/Colombo":
         return {}
@@ -88,6 +93,7 @@ def _hourly_forecast(payload: dict) -> dict[datetime, ForecastHour]:
     return {stamp: ForecastHour(**value) for stamp, value in values.items()}
 
 
+# Sums up several hours into conditions, temperature range and highest chance of rain.
 def _observations(hours: list[ForecastHour]) -> dict:
     temperatures = [hour.temperature for hour in hours if hour.temperature is not None]
     chances = [hour.probability for hour in hours if hour.probability is not None]
@@ -99,6 +105,7 @@ def _observations(hours: list[ForecastHour]) -> dict:
     }
 
 
+# Writes the weather as one short line.
 def forecast_observation_text(evidence: dict) -> str:
     parts = [", ".join(evidence.get("conditions", []))]
     low, high = evidence.get("temperatureMinC"), evidence.get("temperatureMaxC")
@@ -109,6 +116,8 @@ def forecast_observation_text(evidence: dict) -> str:
     return " · ".join(filter(None, parts))
 
 
+# Loads the forecast for the places of a confirmed trip. The last days of a trip can lie after the
+# forecast and then simply have none. Places asked for together reach the phone in one request.
 async def load_confirmed_forecasts(context: TravelContext, coordinates: list[Coordinate]) -> dict[Coordinate, dict[datetime, ForecastHour]]:
     if (not context.is_confirmed or context.trip_start_date is None or context.trip_end_date is None
             or window_problem(context.model_dump(mode="python")) is not None):
@@ -119,6 +128,7 @@ async def load_confirmed_forecasts(context: TravelContext, coordinates: list[Coo
         return {}
     capacity = asyncio.Semaphore(30)
 
+    # Loads one place and returns no hours when that fails, so the other places still count.
     async def load(point):
         async with capacity:
             try:
@@ -130,6 +140,7 @@ async def load_confirmed_forecasts(context: TravelContext, coordinates: list[Coo
     return dict(zip(checked, await asyncio.gather(*(load(point) for point in checked)), strict=True))
 
 
+# Lists for every day how many hours have a forecast and how many are risky.
 def forecast_coverage(start: date, end: date, hours: dict[datetime, ForecastHour]) -> list[dict]:
     days = []
     for offset in range((end - start).days + 1):
@@ -141,6 +152,7 @@ def forecast_coverage(start: date, end: date, hours: dict[datetime, ForecastHour
     return days
 
 
+# Returns all verified places of the trip with their names.
 def _trip_places(context: TravelContext) -> dict[Coordinate, str]:
     locations = [context.starting_location, *(place.location for place in context.fixed_places),
                  *(group.search_location for group in context.request_groups)]
@@ -151,6 +163,8 @@ def _trip_places(context: TravelContext) -> dict[Coordinate, str]:
 _early_loads: set[asyncio.Task] = set()
 
 
+# Lets the phone load the weather while places and travel times are being looked up. The later steps
+# still ask for it themselves and find it loaded or on its way.
 def load_weather_early(context: TravelContext, stops: Iterable[Coordinate] = ()) -> None:
     """Lets the phone load the weather while places and travel times are being looked up.
 
@@ -163,6 +177,7 @@ def load_weather_early(context: TravelContext, stops: Iterable[Coordinate] = ())
     task.add_done_callback(_early_loads.discard)
 
 
+# Collects the forecast for the whole trip and reuses what the itinerary already loaded.
 async def trip_period_forecast(context: TravelContext, itinerary: dict | None) -> list[dict]:
     if not context.is_confirmed or context.trip_start_date is None or context.trip_end_date is None:
         return []
@@ -174,6 +189,7 @@ async def trip_period_forecast(context: TravelContext, itinerary: dict | None) -
              for point, stamps in hours.items())]
 
 
+# Writes the forecast of the trip for the chat and shortens it when it gets too long.
 def coverage_notice(coverage: list[dict], *, limit: int) -> str:
     reach, final = _forecast_reach(coverage)
     lines = [reach] if reach else []
@@ -213,6 +229,7 @@ def coverage_notice(coverage: list[dict], *, limit: int) -> str:
     return "\n".join([*visible_lines, fallback])
 
 
+# Explains which days have no forecast yet and returns the last day that has one.
 def _forecast_reach(coverage: list[dict]) -> tuple[str, str | None]:
     available = [max(dates) for item in coverage if (dates := [day["date"] for day in item["days"] if day["availableHours"]])]
     ends = [item["days"][-1]["date"] for item in coverage if item["days"]]
@@ -226,28 +243,34 @@ def _forecast_reach(coverage: list[dict]) -> tuple[str, str | None]:
     return f"{_reach_text(final)} There's no forecast yet for {_period(date.fromisoformat(final) + timedelta(days=1), date.fromisoformat(end))}.", final
 
 
+# Says how far ahead the weather can be checked.
 def _reach_text(final: str) -> str:
     ahead = (date.fromisoformat(final) - sri_lanka_now().date()).days
     days = "for today" if ahead <= 0 else f"{ahead} day{'s' if ahead != 1 else ''} ahead, up to {_day_label(final)}"
     return f"The weather can only be checked {days}."
 
 
+# Writes a date or a range of dates.
 def _period(first: date, last: date) -> str:
     first_label, last_label = _day_label(first.isoformat()), _day_label(last.isoformat())
     return first_label if first == last else f"{first_label} to {last_label}"
 
 
+# Writes a date such as "Fri 25 Dec".
 def _day_label(value: str) -> str:
     day = date.fromisoformat(value)
     return f"{day:%a} {day.day} {day:%b}"
 
 
+# Returns the rain for every hour, moved to the hour in which it falls.
 def _hourly_rain(payload: dict) -> dict[datetime, float]:
     return {datetime.fromisoformat(row["time"]) - timedelta(hours=1): row["precipitation"]
             for row in payload.get("hourly", []) if _number(row.get("precipitation"))}
 
 
+# Replaces dates such as 2026-12-25 in the text with "25 December".
 def spoken_dates(text: str) -> str:
+    # Writes one date in words and leaves numbers that are no date.
     def spoken(match):
         try:
             day = date.fromisoformat(match[0])
@@ -260,6 +283,7 @@ def spoken_dates(text: str) -> str:
 _DAY_PARTS = (("morning", 6, 12), ("afternoon", 12, 18), ("evening", 18, 23))
 
 
+# Lists the places whose weather matters, starting with the areas that are searched.
 def trip_weather_locations(context: TravelContext) -> list[TravelLocation]:
     locations = [group.search_location for group in context.request_groups]
     if context.booked_planning_base is not None:
@@ -269,6 +293,9 @@ def trip_weather_locations(context: TravelContext) -> list[TravelLocation]:
     return list(ready.values())
 
 
+# Collects checked weather data for a question. Without dates in the question it uses the trip, and
+# without a trip it uses today. The provider can return fewer days than usual, so the answer names
+# the last day that was really loaded.
 async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -> dict:
     now = sri_lanka_now()
     today, last = now.date(), now.date() + timedelta(days=FORECAST_DAYS_AHEAD)
@@ -294,6 +321,7 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
 
     resolved: list[tuple[str, TravelLocation | None, list[str]]] = []
     if query.location_texts:
+        # Finds a named place among those of the trip first and looks it up otherwise.
         async def locate(name):
             for known in trip_weather_locations(context):
                 if name.casefold() in {known.display_name.casefold(), (known.locality_name or "").casefold(),
@@ -314,6 +342,9 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
             evidence["problem"] = "locationNeeded"
             return evidence
 
+    # Loads one place and returns its current weather, its days and its driest and wettest
+    # day. Today does not take part in that comparison once it is partly over, because fewer
+    # hours look drier.
     async def load(name, place, candidates):
         if place is None:
             return {"name": name, "problem": "ambiguousLocation" if candidates else "locationNotVerified",
@@ -340,6 +371,7 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
         for offset in range((final - first).days + 1):
             day = first + timedelta(days=offset)
 
+            # Sums up part of a day without the hours that are already over.
             def window(begin, finish):
                 stamps = (datetime.combine(day, time(hour)) for hour in range(begin, finish))
                 floor = now.replace(minute=0, second=0, microsecond=0, tzinfo=None)
@@ -372,6 +404,7 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
     return evidence
 
 
+# Writes a weather answer from the checked data when the AI gives none.
 def weather_fallback_text(evidence: dict) -> str:
     last = _day_label(evidence["forecastAvailableThrough"])
     problem = evidence.get("problem")
@@ -405,6 +438,7 @@ def weather_fallback_text(evidence: dict) -> str:
     return "\n".join(lines)
 
 
+# Shows today's weather while the visit date is still unknown.
 async def current_conditions_notice(context: TravelContext) -> str:
     places = trip_weather_locations(context)[:2]
     if context.trip_start_date is not None or not places:
@@ -417,6 +451,7 @@ async def current_conditions_notice(context: TravelContext) -> str:
     return "Today's weather\n" + "\n".join(lines) + "\nTell me your visit date and I'll check the forecast for that day."
 
 
+# Finds the risk for the hours of one visit and tells whether all of them have a forecast.
 def visit_weather(hours: dict[datetime, ForecastHour], start: datetime, finish: datetime) -> dict:
     cursor = start.replace(minute=0, second=0, microsecond=0)
     risks = []

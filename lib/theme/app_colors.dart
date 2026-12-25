@@ -1,4 +1,5 @@
-// Defines every colour used in the app.
+// Defines every colour used in the app, chosen so that text and buttons keep
+// enough contrast in both themes.
 
 import 'package:flutter/material.dart';
 
@@ -62,9 +63,11 @@ enum AppStatus {
   final Color light;
   final Color dark;
 
+  /// The background for this kind of message in the light or dark theme.
   Color background(Brightness brightness) =>
       brightness == Brightness.dark ? dark : light;
 
+  /// The text and icon colour that stays readable on a status background.
   static Color foreground(Brightness brightness) =>
       brightness == Brightness.dark ? AppColors.darkSurface : AppColors.white;
 }
@@ -81,6 +84,8 @@ enum ProfileSwatch {
   final Color light;
   final Color dark;
 
+  /// The avatar colour for the light or dark theme. The order of the colours
+  /// must stay the same, because each account saves the position of its choice.
   Color background(Brightness brightness) =>
       brightness == Brightness.dark ? dark : light;
 }

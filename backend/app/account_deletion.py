@@ -18,6 +18,9 @@ Owner = Annotated[dict[str, Any], Depends(get_current_user)]
 RECENT_SIGN_IN_SECONDS = 300
 
 
+# Deletes everything stored for the account and then the account itself. The app asks for the
+# password just before, so an old sign-in is refused. Saved recommendation pages live outside the
+# user's own documents, and the sign-in goes last so a failure can be retried.
 @router.post("/delete")
 def delete_account(user: Owner):
     uid = user["uid"]

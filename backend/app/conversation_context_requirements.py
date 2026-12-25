@@ -22,6 +22,8 @@ MISSING_TRAVELLER_TYPE = "travellerType"
 MISSING_TRAVEL_MODE = "travelMode"
 
 
+# Lists what is still needed before the summary can be shown. A complete itinerary needs more than
+# a simple search.
 def compute_missing_fields(
     context: TravelContext,
 ) -> list[str]:
@@ -78,6 +80,8 @@ def compute_missing_fields(
     return missing_fields
 
 
+# Tells whether the trip only asks for places to be listed. Such a search needs no travel mode
+# or traveller type.
 def _is_simple_route_independent_discovery(
     context: TravelContext,
 ) -> bool:
@@ -96,6 +100,7 @@ def _is_simple_route_independent_discovery(
     )
 
 
+# Returns the trip with an updated list of missing details.
 def refresh_missing_fields(
     context: TravelContext,
 ) -> TravelContext:
@@ -106,6 +111,7 @@ def refresh_missing_fields(
     return TravelContext.model_validate(context_data)
 
 
+# Tells whether there is a place to start from, which can also be a booked or chosen hotel.
 def _has_supplied_route_anchor(
     context: TravelContext,
 ) -> bool:
@@ -120,6 +126,7 @@ def _has_supplied_route_anchor(
     )
 
 
+# Tells whether every search has an area, either its own or the starting point.
 def _has_supplied_search_location(
     context: TravelContext,
 ) -> bool:
@@ -134,6 +141,8 @@ def _has_supplied_search_location(
     )
 
 
+# Tells whether the end of the trip is known. Trips with a hotel can end there when nothing
+# else was said.
 def _has_supplied_final_ending_location(
     context: TravelContext,
 ) -> bool:

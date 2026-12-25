@@ -35,20 +35,25 @@ ATTRIBUTION = ("Overture Maps Foundation · © OpenStreetMap contributors · "
                "https://github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222")
 
 
+# Reduces a name to plain lower-case words.
 def _key(value):
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", value).casefold()))
 
 
+# Turns a type name into its ID.
 def _category(label):
     return re.sub("[^a-z0-9]", "", label.lower())
 
 
+# Returns the distance between two points in metres.
 def _distance(y, x, lat, lon):
     dy, dx = math.radians(y-lat), math.radians(x-lon)
     a = math.sin(dy/2)**2 + math.cos(math.radians(y))*math.cos(math.radians(lat))*math.sin(dx/2)**2
     return 12742000 * math.asin(min(1, math.sqrt(a)))
 
 
+# Returns all type IDs a record answers to, so a Buddhist temple is also found as
+# a spiritual center.
 def _parents(kind, label):
     keys = {_category(label), kind, 'kind' + kind}
     if label.endswith(" Museum"):
@@ -62,12 +67,14 @@ def _parents(kind, label):
     return keys
 
 
+# Simplifies a beach name, because beaches are often spelled in several ways.
 def _beach_key(name):
     text = re.sub(r"\bmt\b", "mount", _key(name).removesuffix(" sri lanka"))
     text = re.sub(r" beach$", "", text.strip())
     return re.sub(r"h\b", "", re.sub(r"(.)\1", r"\1", text))
 
 
+# Finds the beaches in both place files. This reads every record, so it is done only once.
 @lru_cache(maxsize=1)
 def _beaches(*indexes):
     """Finding the few hundred beaches reads every record, so they are found only once."""
@@ -79,6 +86,8 @@ def _beaches(*indexes):
     return beaches
 
 
+# Finds beaches by name that really lie on the coast. Many unrelated records on one spot mark a
+# default town pin, so such a beach is left out.
 def _mapped_beaches(name):
     wanted, settings, clusters = _beach_key(name), get_settings(), []
     indexes = settings.osm_index, settings.overture_index
@@ -101,6 +110,8 @@ def _mapped_beaches(name):
     return [dict(c[0], locality=next((r["locality"] for r in c if r["locality"]), None)) for c in clusters]
 
 
+# Looks up beaches without blocking other requests. A problem with the place data only means that no
+# beach is found.
 async def mapped_beaches(name: str) -> list[dict]:
     try:
         return await asyncio.to_thread(_mapped_beaches, name)
@@ -108,6 +119,7 @@ async def mapped_beaches(name: str) -> list[dict]:
         return []
 
 
+# Collects words that are used as town names often enough to be reliable.
 @lru_cache(maxsize=1)
 def _town_words(*indexes):
     counts = Counter()
@@ -118,6 +130,8 @@ def _town_words(*indexes):
     return frozenset(word for word, count in counts.items() if count >= 20 and len(word) > 3)
 
 
+# Finds records whose rounded pin is a less exact copy of another record. Only a name used by
+# exactly two records counts, so chains and common names stay.
 @lru_cache(maxsize=1)
 def _misplaced_copies(*indexes):
     """Only a name used by exactly two records counts, so chains and common names
@@ -139,10 +153,13 @@ def _misplaced_copies(*indexes):
     return frozenset(copies)
 
 
+# Removes words such as "mountain" or "rock" from a name before it is compared.
 def _peak_key(name):
     return re.sub(r"\b(?:mountain|rock|kanda|peak|hill)\b", "", _key(name)).strip()
 
 
+# Finds sights whose whole address is the name of one well-known town far from the pin, and
+# mountains that OpenStreetMap maps only somewhere else.
 def _pins_far_from_address(overture, osm):
     """Sights whose whole address is the name of one well-known town far from the pin,
     and mountains that OpenStreetMap maps only somewhere else.
@@ -174,6 +191,9 @@ def _pins_far_from_address(overture, osm):
     return wrong
 
 
+# Finds Overture records that sit on a default town pin or that OpenStreetMap maps
+# elsewhere. National parks are left out of that comparison, because they are too large for
+# two pins to be compared.
 @lru_cache(maxsize=1)
 def _wrong_pins(overture, osm):
     """Overture records on a default town pin, and those that OpenStreetMap maps
@@ -207,6 +227,8 @@ def _wrong_pins(overture, osm):
 _STREET_WORDS = {"road", "street", "mawatha", "lane", "lanka", "place", "main"}
 
 
+# Finds places that are mapped twice. The same street address at both pins is the proof, because a
+# second pin may otherwise be a branch.
 @lru_cache(maxsize=1)
 def _pinned_twice(*indexes):
     """The same street address at both pins shows one place mapped twice. Without
@@ -234,6 +256,7 @@ def _pinned_twice(*indexes):
     return twice
 
 
+# Lists every kind and label in the place files with the type IDs they answer to.
 @lru_cache(maxsize=1)
 def _place_types(*indexes):
     """Every kind and label in each index, with the category IDs they answer to."""
@@ -248,6 +271,8 @@ def _place_types(*indexes):
 _preparing = Lock()
 
 
+# Prepares the name lists before the first search. Searches that arrive in the meantime wait for it
+# instead of repeating it.
 def prepare_place_names():
     """Searches that arrive during the first preparation wait for it instead of repeating it."""
     settings = get_settings()
@@ -263,11 +288,14 @@ def prepare_place_names():
 
 
 class _KeptPlaces:
+    # Prepares the lists that make it quick to recognise a place again.
     def __init__(self, kind):
         indexes = get_settings().overture_index, get_settings().osm_index
         self._spelled, self._cells, self._names, self._bare = {}, {}, {}, {}
         self._kind, self._towns, self._twice = kind, _town_words(*indexes), _pinned_twice(*indexes)
 
+    # Finds a kept place with the same name, or one confirmed as the same business. How far apart
+    # the two may be depends on the kind of place.
     def _named_alike(self, name, label, y, x):
         reach = {plain_name(name): self._twice.get((_key(name), self._kind), 0),
                  **dict.fromkeys(confirmed_names(name), confirmed_metres(label))}
@@ -282,6 +310,8 @@ class _KeptPlaces:
                     return value
         return None
 
+    # Finds a kept place that is the same as this one, first by name, then by spelling and at last
+    # among its neighbours.
     def find(self, name, label, y, x):
         label = true_label(name, label)
         if (value := self._named_alike(name, label, y, x)) is not None:
@@ -295,6 +325,7 @@ class _KeptPlaces:
                     return value
         return None
 
+    # Remembers a place for later comparisons.
     def add(self, name, label, y, x, value):
         label = true_label(name, label)
         entry = (y,x,same_place_metres(label),(name,label),value)
@@ -306,6 +337,8 @@ class _KeptPlaces:
         if bare := without_town(name, self._towns):
             self._bare.setdefault(bare[0], []).append((y,x,repeated_name_metres(name, label),(name,label),value,bare[1]))
 
+    # Returns the map cells around a point. Beaches use larger cells, because their pins can
+    # lie far apart.
     @staticmethod
     def _around(label, y, x):
         beach = label == "Beach"
@@ -314,6 +347,7 @@ class _KeptPlaces:
         return [(beach,row+i,column+j) for i in (-1,0,1) for j in (-1,0,1)]
 
 
+# Removes repeated places and adds their matched types to the one that is kept.
 def without_repeats(places, kind):
     kept, seen = [], _KeptPlaces(kind)
     for place in places:
@@ -330,6 +364,8 @@ def without_repeats(places, kind):
     return kept
 
 
+# Shares places between several rankings in turn, so every group gets good results and no
+# place appears twice.
 def share_places(rankings, kind):
     seen, shared = _KeptPlaces(kind), [[] for _ in rankings]
     waiting = [iter(places) for places in rankings]
@@ -353,10 +389,13 @@ _STATION = re.compile(r"\b(?:railway|train) station\b")
 _COMMON_VENUE_WORDS = {"the", "of", "hotel", "resort", "railway", "train", "station", "sri", "lanka"}
 
 
+# Finds places whose name contains every important word. OpenStreetMap comes first, because its
+# places are drawn on the map.
 def _venues(name, lat, lon, radius):
     prepare_place_names()
     settings = get_settings()
     indexes = settings.overture_index, settings.osm_index
+    # Simplifies a name and drops its apostrophes, so names match with or without them.
     def spoken(text):
         return _key(re.sub(r"['\u2018\u2019`]", "", text))
 
@@ -390,6 +429,8 @@ def _venues(name, lat, lon, radius):
     return [place for kind, places in groups.items() for place in without_repeats(places, kind)]
 
 
+# Finds places whose names hold every distinct word asked for, anywhere in Sri Lanka or
+# around one point.
 async def named_venues(name, *, latitude=None, longitude=None, radius=10000):
     """Places whose names hold every distinct word asked for, anywhere in Sri Lanka
     or around one point.
@@ -400,6 +441,11 @@ async def named_venues(name, *, latitude=None, longitude=None, radius=10000):
         raise HTTPException(503, "Places are unavailable right now. Please try again.") from exc
 
 
+# Searches both place files around a point and joins records of the same place. SQLite picks the
+# wanted types itself, because handing every nearby row to Python made parallel searches hold
+# each other up. Among several spellings of one place, the one searched for wins, then the area's
+# own spelling, then the record with the right type. Details from OpenStreetMap are never added
+# to a different record.
 def _search(lat, lon, radius, limit, sort, near, query, ids):
     prepare_place_names()
     settings = get_settings()
@@ -479,6 +525,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
     return results
 
 
+# Checks a search and runs it without blocking other requests.
 async def search_places(*, latitude, longitude, query=None, near=None, category_ids=None,
                         radius=DEFAULT_SEARCH_RADIUS_METERS, limit=6, sort="RELEVANCE"):
     if (any(type(v) not in (int,float) for v in (latitude,longitude)) or
@@ -505,6 +552,7 @@ async def search_places(*, latitude, longitude, query=None, near=None, category_
         raise HTTPException(503, "Places are unavailable right now. Please try again.") from exc
 
 
+# Simplifies a town name and removes endings such as "city".
 def _normalize_locality_text(
     value: str,
 ) -> str:
@@ -525,6 +573,7 @@ def _normalize_locality_text(
     return " ".join(words)
 
 
+# Tells whether two words differ by one letter at most.
 def _is_one_edit_apart(
     first: str,
     second: str,
@@ -558,6 +607,7 @@ def _is_one_edit_apart(
     return differences + (len(second) - second_index) <= 1
 
 
+# Tells whether two town names mean the same town. Longer names may differ by one letter.
 def _locality_names_match(
     expected: str,
     actual: str,
@@ -579,6 +629,8 @@ def _locality_names_match(
     )
 
 
+# Tells whether a place belongs to another town than the one searched for. Names without Latin
+# letters cannot be compared and do not count.
 def _has_conflicting_locality(
     raw_location: Any,
     *,

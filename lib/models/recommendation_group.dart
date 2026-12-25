@@ -13,6 +13,8 @@ class RecommendationGroup {
     this.paged = false,
   });
 
+  /// Reads one group of place cards. An unknown kind is kept as unknown, so
+  /// [isValid] can leave the group out later.
   factory RecommendationGroup.fromJson(Map<String, dynamic> json) {
     final resultMap = mapValue(json['result']);
 
@@ -44,9 +46,12 @@ class RecommendationGroup {
   final RecommendationResult result;
   final bool paged;
 
+  /// The cards to show. A paged group shows only its current page, because the
+  /// rest comes when the traveller asks for more.
   List<PlaceRecommendation> get visibleRecommendations =>
       paged ? result.topRecommendations : result.allRecommendations;
 
+  /// Whether the group has a usable ID, a known kind and a sensible count.
   bool get isValid {
     return requestGroupId.trim().isNotEmpty &&
         !requestGroupId.contains('/') &&
@@ -68,6 +73,7 @@ class RecommendationResult {
          moreRecommendations,
        );
 
+  /// Reads the search result, treating missing card lists as empty.
   factory RecommendationResult.fromJson(Map<String, dynamic> json) {
     final topRecommendations = _placeRecommendationList(
       json['topRecommendations'],
@@ -91,6 +97,7 @@ class RecommendationResult {
 
   final String? searchedPlace;
 
+  /// The best matches followed by the remaining ones, as a single list.
   List<PlaceRecommendation> get allRecommendations {
     return List<PlaceRecommendation>.unmodifiable([
       ...topRecommendations,
@@ -99,6 +106,8 @@ class RecommendationResult {
   }
 }
 
+/// Turns the searched location into a short name for the card heading, without
+/// its district or country.
 String? _searchedPlace(Map<String, dynamic>? location) {
   final name = stringValue(
     location?['displayName'],
@@ -130,6 +139,8 @@ class PlaceRecommendation {
     this.rank,
   }) : categories = List<RecommendationPlaceCategory>.unmodifiable(categories);
 
+  /// Reads one place card. Old cards with a 24-digit ID come from a retired
+  /// place provider, so they only show a note to search again.
   factory PlaceRecommendation.fromJson(Map<String, dynamic> json) {
     final identifier = stringValue(json['id']) ?? '';
     if (RegExp(r'^[0-9a-fA-F]{24}$').hasMatch(identifier)) {
@@ -227,6 +238,8 @@ class PlaceRecommendation {
   final List<RecommendationWarning> suitabilityWarnings;
   final int? rank;
 
+  /// Whether the card has the two things it cannot be shown without, an ID
+  /// and a name.
   bool get isValid {
     return id.trim().isNotEmpty && name.trim().isNotEmpty;
   }
@@ -235,6 +248,7 @@ class PlaceRecommendation {
 class RecommendationWarning {
   const RecommendationWarning(this.status, this.message, this.evidence);
 
+  /// Reads a note about something the place does not meet or cannot confirm.
   factory RecommendationWarning.fromJson(Map<String, dynamic> json) =>
       RecommendationWarning(
         stringValue(json['status']) ?? 'unknown',
@@ -250,6 +264,7 @@ class RecommendationWarning {
 class RecommendationConstraintCheck {
   const RecommendationConstraintCheck(this.kind, this.strength, this.status);
 
+  /// Reads how well the place meets one special trip requirement.
   factory RecommendationConstraintCheck.fromJson(Map<String, dynamic> json) {
     return RecommendationConstraintCheck(
       stringValue(json['kind']),
@@ -266,6 +281,7 @@ class RecommendationConstraintCheck {
 class RecommendationPlaceCategory {
   const RecommendationPlaceCategory({required this.name});
 
+  /// Reads the name of a place type.
   factory RecommendationPlaceCategory.fromJson(Map<String, dynamic> json) {
     return RecommendationPlaceCategory(
       name: stringValue(json['name']) ?? '',
@@ -274,6 +290,7 @@ class RecommendationPlaceCategory {
 
   final String name;
 
+  /// Whether the place type has a name to show.
   bool get isValid {
     return name.trim().isNotEmpty;
   }
@@ -282,6 +299,7 @@ class RecommendationPlaceCategory {
 class RecommendationPlaceLocation {
   const RecommendationPlaceLocation({this.displayAddress});
 
+  /// Reads the address, which many places do not have.
   factory RecommendationPlaceLocation.fromJson(Map<String, dynamic> json) {
     return RecommendationPlaceLocation(
       displayAddress: stringValue(json['displayAddress']),
@@ -305,6 +323,8 @@ class RecommendationRoute {
     this.outboundDistanceMeters,
   });
 
+  /// Reads the travel details. Every figure is optional, because the route
+  /// service may not have answered.
   factory RecommendationRoute.fromJson(Map<String, dynamic> json) {
     return RecommendationRoute(
       available: json['available'] == true,
@@ -337,6 +357,8 @@ class RecommendationRoute {
   final double? outboundDistanceMeters;
 }
 
+/// Describes the forecast in one line. Newer replies send the conditions as
+/// text, while older saved cards hold only weather codes.
 String? forecastDescription(Object? value) {
   final data = mapValue(value);
   if (data == null) return null;
@@ -389,6 +411,7 @@ String? forecastDescription(Object? value) {
 class RecommendationWeatherSuitability {
   const RecommendationWeatherSuitability({this.status, this.message});
 
+  /// Reads the note about whether the weather suits this place.
   factory RecommendationWeatherSuitability.fromJson(Map<String, dynamic> json) {
     return RecommendationWeatherSuitability(
       status: stringValue(json['status']),
@@ -400,6 +423,7 @@ class RecommendationWeatherSuitability {
   final String? message;
 }
 
+/// Reads a list of place cards and leaves out the ones that cannot be shown.
 List<PlaceRecommendation> _placeRecommendationList(dynamic value) {
   if (value is! List) {
     return const <PlaceRecommendation>[];
@@ -424,6 +448,8 @@ List<PlaceRecommendation> _placeRecommendationList(dynamic value) {
   return recommendations;
 }
 
+/// Returns a whole number, or null when the value has a fractional part or is
+/// not a number.
 int? _integerValue(dynamic value) {
   if (value is int) {
     return value;
@@ -440,6 +466,7 @@ int? _integerValue(dynamic value) {
   return null;
 }
 
+/// Returns a decimal number, or null when the value is not a normal number.
 double? _doubleValue(dynamic value) {
   if (value is num && value.isFinite) {
     return value.toDouble();
@@ -448,7 +475,8 @@ double? _doubleValue(dynamic value) {
   return null;
 }
 
-/// Older saved chats can still hold opening-hours warnings.
+/// Whether a saved warning is about opening hours, which older chats can still
+/// hold although the app no longer shows them.
 bool _isRetiredHours(String message) => RegExp(
   r'^(?:Opening hours (?:for the proposed day|are listed)|No published opening interval|'
   r'The proposed visit does not fit the published opening hours|'

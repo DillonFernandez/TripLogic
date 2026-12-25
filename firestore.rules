@@ -1,34 +1,42 @@
-// Limits each traveller to their own data in Firestore.
+// Limits each traveller to their own data in Firestore and keeps saved travel preferences for the
+// backend alone, because they hold internal event IDs.
 
 rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Tells whether the signed-in account owns this data.
     function ownsUserData(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    // Tells whether a chat still exists. A deleted chat stays behind as an empty marker.
     function activeChat(data) {
       return !('deletedAt' in data);
     }
 
+    // Limits the length of a chat title.
     function validTitle(title) {
       return title is string && title.size() > 0 && title.size() <= 200;
     }
 
-    // Matches the app's rule for names a traveller chooses.
+    // Allows only names of two to four words, the same rule as in the app.
     function validRename(title) {
       return validTitle(title) && title.matches('\\S+( \\S+){1,3}');
     }
 
+    // Builds the path of a chat.
     function chatPath(uid, chatId) {
       return /databases/$(database)/documents/users/$(uid)/chats/$(chatId);
     }
 
+    // Builds the path of a message.
     function messagePath(uid, chatId, messageId) {
       return /databases/$(database)/documents/users/$(uid)/chats/$(chatId)/messages/$(messageId);
     }
 
+    // Checks that a chat changes only together with a new message and its loading placeholder, so the
+    // chat list always matches the messages.
     function validTurn(uid, chatId, oldSequence) {
       let chat = request.resource.data;
       let id = chat.lastTurnId[5:];
@@ -42,6 +50,8 @@ service cloud.firestore {
         && getAfter(loading).data.requestId == getAfter(traveller).data.requestId;
     }
 
+    // Allows the app to create only its own new message or the loading placeholder. Replies come from the
+    // backend, so the app cannot invent one.
     function validMessage(uid, chatId, id) {
       let message = request.resource.data;
       let chat = getAfter(chatPath(uid, chatId)).data;

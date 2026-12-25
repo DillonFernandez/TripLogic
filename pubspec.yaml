@@ -1,3 +1,4 @@
+# Lists the packages, images and fonts of the app and the settings for its icon and start screen.
 name: trip_logic
 description: "A new Flutter project."
 publish_to: "none"

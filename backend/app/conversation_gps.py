@@ -37,6 +37,9 @@ SEARCH_TARGET = "search_location"
 _GPS_AREA = "Current GPS search area"
 
 
+# Finds out what the current location is needed for and whether the message asks for nothing
+# else. The search wording must stay in step with lib/services/gps_chat_intent.dart, which
+# attaches the location.
 def gps_location_target(text: str, *, has_area: bool = False) -> tuple[str | None, bool]:
     normalized = " ".join(text.casefold().replace("’", "'").split())
     if not _NEGATIVE.search(normalized) and not _NOT_A_SEARCH.search(normalized) and not _REQUEST.search(normalized) and (
@@ -51,11 +54,13 @@ def gps_location_target(text: str, *, has_area: bool = False) -> tuple[str | Non
     return target, bool(_SIMPLE.fullmatch(normalized))
 
 
+# Tells whether the trip already has a place to search around.
 def has_search_area(context: TravelContext) -> bool:
     return context.starting_location is not None or any(
         group.search_location is not None for group in context.request_groups)
 
 
+# Chooses the phone's location, or a current location that already is the starting point.
 def gps_search_area(device_location, context: TravelContext) -> TravelLocation | None:
     """The phone's location, or the one already used as the trip's starting point."""
     from app.conversation_context_patcher import current_device_location
@@ -66,6 +71,7 @@ def gps_search_area(device_location, context: TravelContext) -> TravelLocation |
     return start if start is not None and start.source is TravelLocationSource.CURRENT and start.is_route_ready else None
 
 
+# Moves the searches named in this message to the area, or every search when none was named.
 def search_groups_at(context: TravelContext, area: TravelLocation) -> TravelContext:
     """Moves the groups named in this message, or every group when none was named."""
     named = [group for group in context.request_groups
@@ -79,6 +85,8 @@ def search_groups_at(context: TravelContext, area: TravelLocation) -> TravelCont
     ]})
 
 
+# Adds the current location to what the AI understood and removes its question about the place,
+# because the phone answers it.
 def apply_gps_target(interpretation: ConversationInterpretation, target: str) -> ConversationInterpretation:
     patch = interpretation.context_patch or TravelContextPatch()
     if target == SEARCH_TARGET:

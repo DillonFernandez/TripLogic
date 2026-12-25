@@ -23,6 +23,8 @@ _MODIFY_WINDOW = re.compile(
 )
 
 
+# Splits a message such as "temples, nature and hotels" into separate searches. If any part is not
+# recognised, the AI reads the whole message.
 def literal_combined_discovery(text: str) -> tuple[list[dict], bool] | None:
     normalized = " ".join(text.casefold().strip().rstrip(".!").split())
     clauses = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", normalized)
@@ -41,6 +43,8 @@ def literal_combined_discovery(text: str) -> tuple[list[dict], bool] | None:
     return (groups, quiet) if len({group["query"] for group in groups}) == len(groups) else None
 
 
+# Reads one specific change that sets the number of days and swaps seafood restaurants
+# for nature places.
 def literal_duration_and_groups(text: str) -> tuple[int, bool] | None:
     match = re.fullmatch(
         rf"(?:please )?(?:change|make) the trip to ({QUANTITY_PATTERN}) (?:calendar )?days?"
@@ -53,6 +57,7 @@ def literal_duration_and_groups(text: str) -> tuple[int, bool] | None:
     return (int(amount), bool(match[2])) if amount is not None and int(amount) == amount else None
 
 
+# Reads a new finishing time for the current trip and returns it in 24-hour form.
 def literal_modified_deadline(text: str) -> str | None:
     match = _MODIFY_WINDOW.fullmatch(" ".join(text.strip().rstrip(".!").split()))
     if not match:

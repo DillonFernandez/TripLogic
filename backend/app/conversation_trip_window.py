@@ -31,10 +31,13 @@ CLOCK_REFERENCE = re.compile(
 )
 
 
+# Returns the current time in Sri Lanka, whatever the time zone of the server.
 def sri_lanka_now() -> datetime:
     return datetime.now(SRI_LANKA_TIMEZONE)
 
 
+# Finds a problem with the dates or times, such as a start in the past or beyond the forecast
+# period, and words it as a question.
 def window_problem(data: Mapping[str, Any], *, now: datetime | None = None) -> str | None:
     current = (now or sri_lanka_now()).astimezone(SRI_LANKA_TIMEZONE)
     first, last = current.date(), current.date() + timedelta(days=MAXIMUM_RECOMMENDATION_DAYS)
@@ -60,6 +63,10 @@ def window_problem(data: Mapping[str, Any], *, now: datetime | None = None) -> s
     return None
 
 
+# Fills in dates and times that follow clearly from the traveller's words. Supplied values always
+# win, and conflicts become a question instead of being moved to fit. "Temples tomorrow" is one day
+# out, while "starting tomorrow" stays open-ended. "At 8" does not become 08:00 or 20:00 just
+# because the AI chose one, and "2 or 3 hours" does not become two hours.
 def resolve_timing_details(
     data: dict[str, Any], *, previous: Mapping[str, Any], message: str, changed_fields: set[str],
     cleared_fields: set[str] | None = None, finding_places: bool = False,
@@ -227,10 +234,12 @@ def resolve_timing_details(
     return issues
 
 
+# Tells whether the message names the end of the trip, as in "until Sunday".
 def _named_boundaries(text: str) -> set[str]:
     return {"trip_end_date"} if re.search(r"\b(?:until|till|through|ending|end on|to the)\b", text) else set()
 
 
+# Tells whether an hour without AM or PM can only mean one time, judged by the other end of the day.
 def _bare_hour_is_clear(field: str, data: Mapping[str, Any], previous: Mapping[str, Any], text: str) -> bool:
     value = _clock(data[field])
     start, end = _clock(data.get("daily_start_time")), _clock(data.get("daily_end_time"))
@@ -247,6 +256,7 @@ def _bare_hour_is_clear(field: str, data: Mapping[str, Any], previous: Mapping[s
     return False
 
 
+# Asks for the next missing date or time once the traveller has started to give them.
 def timing_question(data: Mapping[str, Any], missing: list[str]) -> str | None:
     if not any(data.get(field) is not None for field in TIMING_FIELDS):
         return None
@@ -263,18 +273,22 @@ def timing_question(data: Mapping[str, Any], missing: list[str]) -> str | None:
     return next((questions[field] for field in missing if field in questions), None)
 
 
+# Turns a saved time into a time value.
 def _clock(value: str | None) -> time | None:
     return time.fromisoformat(value) if value is not None else None
 
 
+# Returns a time as seconds since midnight.
 def _seconds(value: time) -> int:
     return value.hour * 3600 + value.minute * 60 + value.second
 
 
+# Writes seconds since midnight as a clock time.
 def _time_text(seconds: int) -> str:
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
+# Finds the first night of a stay such as "two nights from tomorrow".
 def booked_nights_start(stay: str | None):
     """The first night of a stay such as "two nights from tomorrow"."""
     match = re.search(r"\b(?:from|starting|beginning)\s+(today|tonight|tomorrow|(?:the )?day after tomorrow)\b", stay or "", re.I)
@@ -284,6 +298,7 @@ def booked_nights_start(stay: str | None):
     return sri_lanka_now().date() + timedelta(days=2 if "after" in word else 1 if word == "tomorrow" else 0)
 
 
+# Finds the checkout date of a hotel that is booked for a number of nights.
 def booked_nights_end(start, stay: str | None):
     """The checkout date of a hotel booked for a stated number of nights."""
     stated = [match[0] for match in _DAY_TOTAL.finditer(stay or "") if "night" in match[0].casefold()]
@@ -291,6 +306,7 @@ def booked_nights_end(start, stay: str | None):
     return start + timedelta(days=count[0]) if start is not None and count else None
 
 
+# Reads a number of days or nights and tells which of them was meant.
 def _day_count(value: str) -> tuple[int, bool] | None:
     match = re.fullmatch(rf"\s*({QUANTITY_PATTERN})\s*(?:calendar\s+)?(days?|nights?)\s*", value.casefold())
     if match is None:

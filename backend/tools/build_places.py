@@ -38,6 +38,7 @@ categories = {
 lodging = {'hotel','hostel','resort','guest_house','guesthouse','beach_resort','motel',
            'bed_and_breakfast','chalet','lodging','apartment_hotel','homestay'}
 food = {'restaurant','cafe','fast_food','food_court','coffee_shop','casual_eatery','pizzeria'}
+# Turns a source tag into the kind and label used by the app.
 def classify(tag):
     if tag in lodging:
         return 'hotel', tag.replace('_',' ').title().replace('Guest House','Guesthouse')
@@ -49,9 +50,11 @@ def classify(tag):
         return 'attraction',categories[tag]
     return 'other',tag.replace('_',' ').title()
 
+# Cleans a text and limits its length.
 def text(value):
     return ' '.join(unicodedata.normalize('NFC',value or '').split())[:250]
 
+# Saves a place, unless it is incomplete, outside Sri Lanka or already there.
 def record(uid, name, tag, x, y, locality='', address='', hours='', cuisine='', access='', sources=''):
     kind, label = classify(tag)
     if not name or not text(name) or not tag:
@@ -72,12 +75,15 @@ def record(uid, name, tag, x, y, locality='', address='', hours='', cuisine='', 
     counts[kind]+=1
 
 class OSM(osmium.SimpleHandler):
+    # Prepares the conversion of map shapes.
     def __init__(self):
         super().__init__()
         self.factory=osmium.geom.WKBFactory()
+    # Adds a place that is mapped as a point.
     def node(self,obj):
         if obj.location.valid():
             self.add(obj,'node',obj.location.lon,obj.location.lat)
+    # Adds a place that is mapped as an area, using a point that surely lies inside it.
     def area(self,obj):
         if not obj.tags.get('name') and not obj.tags.get('name:en'):
             return
@@ -89,6 +95,7 @@ class OSM(osmium.SimpleHandler):
             counts['geometry_error']+=1
             return
         self.add(obj,'way' if obj.from_way() else 'relation',point.x,point.y)
+    # Reads the name and type from the map tags. Places that are closed or private are left out.
     def add(self,obj,kind,x,y):
         t=obj.tags
         name=t.get('name:en') or t.get('name')
@@ -104,6 +111,7 @@ class OSM(osmium.SimpleHandler):
         record(f'osm:{kind}:{oid}',name,tag,x,y,t.get('addr:city'),t.get('addr:street'),t.get('opening_hours'),
                t.get('cuisine'),t.get('wheelchair'),'OpenStreetMap')
 
+# Adds the open Sri Lankan places from Overture. Records with any other licence are left out.
 def overture():
     for path in sorted(ROOT.glob('part-*.parquet')):
         for batch in pq.ParquetFile(path).iter_batches(batch_size=4096):

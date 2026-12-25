@@ -46,6 +46,7 @@ class ItineraryNotFeasible(ConversationItineraryBuilderError):
 
 
 class SelectedRouteOverrun(ItineraryNotFeasible):
+    # Explains how much time is missing and which places could be removed to fit the plan.
     def __init__(
         self, required_seconds: int, available_seconds: int, suggestions: list[dict],
         itinerary_text: str, itinerary_data: dict,
@@ -78,6 +79,7 @@ class SelectedRouteOverrun(ItineraryNotFeasible):
             'or type "I accept the overrun" to keep this route and arrive after the agreed finish time.'
         )
 
+    # Returns the figures that are saved with the message.
     def details(self) -> dict:
         return {
             "requiredSeconds": self.required_seconds,
@@ -87,6 +89,9 @@ class SelectedRouteOverrun(ItineraryNotFeasible):
         }
 
 
+# Builds the itinerary for one day, or passes longer trips to the multi-day planner. Among the
+# possible orders, meals at mealtimes come first, then full visits with little travel and waiting. A
+# route that takes too long is reported with ways to shorten it.
 async def build_conversation_itinerary(
     *,
     context: TravelContext,
@@ -280,6 +285,8 @@ async def build_conversation_itinerary(
     return text, itinerary
 
 
+# Reads the travel times or distances for one order of stops. Returns None when any leg
+# has no route.
 def _route_legs(matrix: list, order: tuple[int, ...], endpoint: int, *, rounded: bool = True) -> list | None:
     legs = []
     for source, destination in zip((0, *order), (*order, endpoint), strict=True):
@@ -290,6 +297,8 @@ def _route_legs(matrix: list, order: tuple[int, ...], endpoint: int, *, rounded:
     return legs
 
 
+# Tries every order of the stops and pairs the shortest plan with a more comfortable one, starting
+# with the fastest.
 def _route_options(schedule_args, positions, metrics, endpoint, allowance):
     durations, distances = metrics
     candidates = schedule_args[-1]
@@ -307,6 +316,8 @@ def _route_options(schedule_args, positions, metrics, endpoint, allowance):
     return sorted(options, key=lambda option: (option[0].seconds, option[0].distance, option[0].order))
 
 
+# Finds the fullest version of a plan that fits. It gives up a rest first, then visit time and at
+# last the mealtimes.
 def _comfortable_schedule(schedule_args, order, legs, metres, allowance):
     """The fullest version that fits, giving up a rest first, then visit time, then mealtimes."""
     candidates = schedule_args[-1]
@@ -320,12 +331,15 @@ def _comfortable_schedule(schedule_args, order, legs, metres, allowance):
     return None
 
 
+# Compares orders by travel, buffers, waiting and visit time that had to be cut.
 def _route_cost(route, candidates) -> int:
     shortage = sum(candidates[index - 1]["visit"].target - seconds
                    for index, seconds in zip(route.order, route.visits, strict=True))
     return sum(route.legs) + route.buffer_seconds + route.wait_seconds + shortage
 
 
+# Finds the fewest places to remove so that the route fits, and offers up to three choices. At least
+# one chosen place always stays.
 def _removal_suggestions(schedule_args, original, positions, metrics, endpoint, allowance):
     candidates = schedule_args[-1]
     removable = tuple(i for i in positions if not candidates[i - 1].get("required"))
@@ -354,12 +368,15 @@ def _removal_suggestions(schedule_args, original, positions, metrics, endpoint, 
     return []
 
 
+# Matches each visit with the forecast for its own hours.
 def _schedule_weather(stops: list[dict], forecasts: dict) -> list[dict]:
     return [visit_weather(forecasts.get((stop["latitude"], stop["longitude"]), {}),
                           datetime.fromisoformat(stop["visitStart"]), datetime.fromisoformat(stop["visitEnd"]))
             for stop in stops]
 
 
+# Counts visits with a high or moderate weather risk. Returns None when a forecast is incomplete,
+# because the orders could not be compared fairly.
 def _weather_score(weather: list[dict]) -> tuple[int, int] | None:
     if not all(visit["complete"] for visit in weather):
         return None
@@ -367,6 +384,8 @@ def _weather_score(weather: list[dict]) -> tuple[int, int] | None:
             sum(visit["status"] == "moderate" for visit in weather))
 
 
+# Adds the visit length and suitable meals to each stop and refuses a stop with a
+# known access barrier.
 def _prepare_visits(context: TravelContext, candidates: list[dict]) -> None:
     groups = {group.id: group for group in context.request_groups}
     for candidate in candidates:
@@ -382,6 +401,8 @@ def _prepare_visits(context: TravelContext, candidates: list[dict]) -> None:
             raise ItineraryNotFeasible(problem)
 
 
+# Checks the special requirements against every stop. A required one that fails or cannot be checked
+# stops the plan, and other results become notes.
 def _verify_itinerary_constraints(context, candidates, metrics, coordinates, origin) -> list[str]:
     if not context.custom_constraints:
         return []
@@ -412,6 +433,7 @@ def _verify_itinerary_constraints(context, candidates, metrics, coordinates, ori
     return notes
 
 
+# Prepares the fixed hotels for the same check of special requirements.
 def _fixed_base_candidates(context) -> list[dict]:
     if not context.custom_constraints:
         return []
@@ -427,6 +449,7 @@ def _fixed_base_candidates(context) -> list[dict]:
     ]
 
 
+# Checks the access information of the fixed hotels. A known barrier stops the plan.
 def _accommodation_access(context: TravelContext) -> list[dict]:
     results = []
     for place in context.fixed_places:
@@ -441,6 +464,8 @@ def _accommodation_access(context: TravelContext) -> list[dict]:
     return results
 
 
+# Collects the stops from the traveller's choices and the required places. Every choice must match a
+# saved result, so an unknown place can never enter the plan.
 def _explicit_candidates(
     context: TravelContext, selected_results: dict, *, limit: int | None = MAXIMUM_ITINERARY_STOPS,
 ) -> list[dict]:
@@ -513,6 +538,8 @@ def _explicit_candidates(
     return list(candidates.values())
 
 
+# Chooses where the trip ends, which is the booked hotel or the starting point when nothing
+# else was given.
 def _route_endpoint(context: TravelContext, origin: tuple[str, float, float]) -> tuple[str, float, float]:
     endpoints = [place for place in context.fixed_places if place.role is FixedTravelPlaceRole.END_POINT]
     if not endpoints:
@@ -525,6 +552,8 @@ def _route_endpoint(context: TravelContext, origin: tuple[str, float, float]) ->
     return place.name, float(place.location.latitude), float(place.location.longitude)
 
 
+# Chooses where the trip starts, using the booked hotel or another daily base when no starting
+# point was given.
 def _route_anchor(
     context: TravelContext,
 ) -> tuple[str, float, float]:
@@ -567,6 +596,7 @@ def _route_anchor(
     )
 
 
+# Compares coordinates with a tiny tolerance, because decimal numbers are rarely exactly equal.
 def _coordinates_match(
     first_latitude: float,
     first_longitude: float,
@@ -595,19 +625,23 @@ class ScheduledRoute:
     wait_seconds: int = 0
     missed_meals: int = 0
 
+    # Adds up the whole day with travel, visits, buffers, rests and waiting.
     @property
     def seconds(self) -> int:
         return sum(self.legs) + sum(self.visits) + self.buffer_seconds + self.rest_seconds + self.wait_seconds
 
+    # Adds up the extra time for delays on the way and at each stop.
     @property
     def buffer_seconds(self) -> int:
         return sum(self.leg_buffers) + STOP_BUFFER_SECONDS * len(self.visits)
 
+    # Adds up the distance of all legs.
     @property
     def distance(self) -> float:
         return sum(self.distances)
 
 
+# Finds the first mealtime this restaurant visit can start in, and which meal it is.
 def _meal_slot(candidate, used, arrival, seconds):
     """The first mealtime this restaurant visit can start in, and which meal it is."""
     slots = []
@@ -620,6 +654,8 @@ def _meal_slot(candidate, used, arrival, seconds):
     return min(slots) if slots else None
 
 
+# Writes the timeline for one order of stops with rests and meals. If a restaurant comes first, the
+# traveller leaves later instead of waiting there. A plan that runs past midnight is refused.
 def _build_schedule(
     start, origin, endpoint, mode, candidates, order, visits, legs, distances, *, meals=False, rest=False,
 ):
@@ -700,6 +736,7 @@ def _build_schedule(
                           resting, waiting, missed)
 
 
+# Writes a duration in hours and minutes, or with seconds when they matter.
 def _format_duration(value: int) -> str:
     if value >= 3600 and value % 60 == 0:
         hours, minutes = divmod(value // 60, 60)
@@ -708,6 +745,7 @@ def _format_duration(value: int) -> str:
     return f"{minutes} min {seconds} sec" if seconds else f"{minutes} min"
 
 
+# Reads a saved time and reports a clear error when it is damaged.
 def _parse_time(
     value: str,
 ) -> time:
@@ -719,12 +757,14 @@ def _parse_time(
         ) from error
 
 
+# Writes a clock time and shows seconds only when there are any.
 def _format_time(
     value: datetime,
 ) -> str:
     return value.strftime("%H:%M:%S" if value.second else "%H:%M")
 
 
+# Returns the word for travelling in this mode. The app recognises travel steps by these words.
 def _travel_label(
     travel_mode: str,
 ) -> str:

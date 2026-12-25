@@ -40,6 +40,8 @@ _AGE_CHANGE = re.compile(
 PARTY_ISSUES = ("The supplied ages ", "Which traveller's age ")
 
 
+# Keeps who is travelling, such as "family and colleagues", without how many there are. Ages
+# stay as given.
 def composition_without_quantities(description: str) -> str | None:
     """Keeps who is travelling, such as "family and colleagues". Ages stay as given."""
     cleaned = _GROUP_SIZE.sub(r"\1", _QUANTIFIED_PARTY.sub("", description))
@@ -54,14 +56,18 @@ def composition_without_quantities(description: str) -> str | None:
     return cleaned
 
 
+# Tells whether a question asks for the number of travellers, which the app never needs.
 def asks_for_headcount(text: str) -> bool:
     return bool(_COUNT_QUESTION.search(text))
 
 
+# Tells whether the message does nothing but correct an age.
 def is_literal_age_correction(message: str) -> bool:
     return bool(re.fullmatch(r"change (?:the )?age (?:of )?\d{1,3} to \d{1,3}[.!]?", message.strip(), re.I))
 
 
+# Reads ages from the traveller's own words. If it is unclear whose age changes, it keeps the old
+# ages and returns a question.
 def literal_ages(message: str, previous: list[int]) -> tuple[list[int], str | None]:
     correction = _AGE_CHANGE.search(message)
     if correction:
@@ -94,6 +100,7 @@ def literal_ages(message: str, previous: list[int]) -> tuple[list[int], str | No
     return ages, None
 
 
+# Applies a corrected age to the description of the travellers.
 def correct_description_age(description: str, message: str) -> str:
     correction = _AGE_CHANGE.search(message)
     if not correction:

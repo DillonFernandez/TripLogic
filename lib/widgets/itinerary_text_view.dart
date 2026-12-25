@@ -17,6 +17,9 @@ class ItineraryTextView extends StatelessWidget {
     r'The itinerary uses listed regular hours)',
   );
 
+  /// Sorts the plain lines from the backend into day headings, timelines and
+  /// notes. Only the layout changes, and the opening-hours lines of older chats
+  /// are left out.
   @override
   Widget build(BuildContext context) {
     final blocks = <Widget>[];
@@ -25,6 +28,7 @@ class ItineraryTextView extends StatelessWidget {
 
     var hasTimeline = false;
 
+    /// Ends the current timeline, so the next part starts below it.
     void flushSteps() {
       if (steps.isEmpty) return;
       blocks.add(_Timeline(steps: steps));
@@ -32,6 +36,8 @@ class ItineraryTextView extends StatelessWidget {
       hasTimeline = true;
     }
 
+    /// Ends the current group of notes. Notes after a timeline get the
+    /// title "Trip notes".
     void flushNotes() {
       if (notes.isEmpty) return;
       blocks.add(_Notes(lines: notes, title: hasTimeline ? 'Trip notes' : null));
@@ -103,6 +109,7 @@ class _ItineraryStep {
     r'^(Drive|Walk|Cycle|Travel by wheelchair|Travel) to ',
   );
 
+  /// Works out what a line is about from the way the backend words it.
   _StepKind get kind {
     if (label.startsWith('Start at ')) return _StepKind.start;
     if (label.startsWith('Finish at ')) return _StepKind.finish;
@@ -116,6 +123,7 @@ class _ItineraryStep {
     return _StepKind.visit;
   }
 
+  /// The icon for this step, which for travel shows the way of travelling.
   IconData get icon => switch (kind) {
     _StepKind.start => Icons.trip_origin_rounded,
     _StepKind.finish => Icons.flag_outlined,
@@ -131,6 +139,8 @@ class _ItineraryStep {
           : Icons.directions_car_outlined,
   };
 
+  /// Splits "Name (note)" into two parts, so the note can appear in smaller
+  /// text. Only visits have such notes.
   (String, String?) get titleAndNote {
     final match = RegExp(r'^(.*\S) \(([^()]*)\)$').firstMatch(label);
     if (kind != _StepKind.visit || match == null) return (label, null);
@@ -143,6 +153,7 @@ class _Heading extends StatelessWidget {
 
   final String text;
 
+  /// Builds the title of the itinerary as a heading for screen readers.
   @override
   Widget build(BuildContext context) {
     return Semantics(
@@ -157,6 +168,7 @@ class _DayHeader extends StatelessWidget {
 
   final String text;
 
+  /// Builds the heading of a day with its date and route.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -197,6 +209,7 @@ class _Timeline extends StatelessWidget {
 
   final List<_ItineraryStep> steps;
 
+  /// Builds the steps of one day below each other.
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -214,6 +227,9 @@ class _TimelineRow extends StatelessWidget {
   final _ItineraryStep step;
   final bool isLast;
 
+  /// Builds one step with its time, marker and text. The marker is laid over
+  /// the row and takes its height, so the row is measured only once. Space is
+  /// left for it and for the gap below.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -349,6 +365,7 @@ class _Notes extends StatelessWidget {
 
   static final RegExp _labelled = RegExp(r'^([^:.]{2,40}): (.+)$');
 
+  /// Builds the notes and shows the part before a colon in bold.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

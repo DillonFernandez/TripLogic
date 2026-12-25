@@ -8,6 +8,8 @@ import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/startup_background.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
+/// Uses light icons over the photo at the top and matches the navigation bar to
+/// the panel below.
 SystemUiOverlayStyle startupOverlayStyle(ColorScheme colors) =>
     SystemUiOverlayStyle(
       statusBarColor: AppColors.transparent,
@@ -24,6 +26,8 @@ SystemUiOverlayStyle startupOverlayStyle(ColorScheme colors) =>
 
 final emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
+/// Opens a page without a transition, so the shared photo does not
+/// seem to move.
 PageRouteBuilder<T> noTransitionRoute<T>(Widget page) => PageRouteBuilder<T>(
   pageBuilder: (_, _, _) => page,
   transitionDuration: Duration.zero,
@@ -40,6 +44,8 @@ class AuthFormLayout extends StatelessWidget {
   final Widget Function(bool compact) heroBuilder;
   final Widget panel;
 
+  /// Places the form panel over the photo header, which shrinks while the
+  /// keyboard is open to leave room for the fields.
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -108,6 +114,8 @@ class AuthHero extends StatelessWidget {
   final String titleAccent;
   final String subtitle;
 
+  /// Builds the photo header. The compact form leaves out the headline while
+  /// the keyboard is open.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -206,6 +214,8 @@ class AuthSheet extends StatelessWidget {
 
   static const radius = BorderRadius.vertical(top: Radius.circular(34));
 
+  /// Builds the rounded panel that holds a form. It scrolls, and dragging it
+  /// hides the keyboard.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -255,6 +265,7 @@ class AuthSheetHeading extends StatelessWidget {
   final String title;
   final String subtitle;
 
+  /// Builds the title and the short instruction above a form.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -284,6 +295,8 @@ class AuthModeSwitch extends StatelessWidget {
   final bool loginSelected;
   final VoidCallback onSwitch;
 
+  /// Builds the switch between signing in and registering. Tapping the current
+  /// choice does nothing.
   @override
   Widget build(BuildContext context) {
     return TripSegmentedControl<bool>(
@@ -302,6 +315,8 @@ class AuthModeSwitch extends StatelessWidget {
   }
 }
 
+/// Gives the text fields of the sign-in pages the same icon, padding
+/// and hint style.
 InputDecoration authInputDecoration(
   BuildContext context, {
   required String hintText,
@@ -332,6 +347,8 @@ class AuthPrimaryButton extends StatelessWidget {
   final bool loading;
   final VoidCallback onPressed;
 
+  /// Builds the main button, which shows progress and cannot be pressed while
+  /// a request runs.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -389,6 +406,8 @@ class AuthDividerLabel extends StatelessWidget {
 
   final String label;
 
+  /// Builds a line with a label in the middle that can wrap when the
+  /// text is large.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -418,6 +437,8 @@ class AuthDividerLabel extends StatelessWidget {
 class AuthSocialOptions extends StatelessWidget {
   const AuthSocialOptions({super.key});
 
+  /// Builds the Google and Facebook options, one above the other when the
+  /// screen is narrow or the text is large.
   @override
   Widget build(BuildContext context) {
     final textScale = MediaQuery.textScalerOf(context).scale(1);
@@ -467,6 +488,8 @@ class _SocialOption extends StatelessWidget {
   final String label;
   final Widget icon;
 
+  /// Builds one option, which grows with the text size so its label is
+  /// not cut off.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

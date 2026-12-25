@@ -27,14 +27,17 @@ _ATTRIBUTES = {
 }
 
 
+# Reduces a name to plain lower-case words.
 def _identity(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
 
 
+# Finds the access feature that a wording means.
 def accessibility_attribute(text: str) -> str | None:
     return next((key for key, (_, pattern) in _ATTRIBUTES.items() if re.fullmatch(pattern, text.strip(), re.I)), None)
 
 
+# Returns the readable name of an access feature.
 def accessibility_label(key: str) -> str:
     return _ATTRIBUTES[key][0]
 
@@ -49,6 +52,8 @@ class Evidence:
     date_kind: Literal["operator page checked", "surveyed", "map record checked"]
     limitation: str
 
+    # Tells whether the information is recent enough to rely on. The date of a map record does not
+    # count, because nobody visited the place for it.
     def is_current(self, today: date) -> bool:
         return (
             self.date is not None
@@ -69,6 +74,8 @@ class Venue:
     radius_metres: int
     evidence: tuple[Evidence, ...]
 
+    # Tells whether a record is about this place. Name, town, type and position must all fit, so
+    # information never reaches a similar place nearby.
     def matches(self, candidate: dict[str, Any], kind: str) -> bool:
         location = candidate.get("location")
         lat, lon = candidate.get("latitude"), candidate.get("longitude")
@@ -98,6 +105,7 @@ class Venue:
         return 12_742_000 * math.asin(math.sqrt(min(h, 1))) <= self.radius_metres
 
 
+# Loads the access records once.
 @lru_cache(maxsize=1)
 def venue_catalog() -> tuple[Venue, ...]:
     directory = Path(__file__).with_name("venue_evidence")
@@ -126,6 +134,7 @@ class AttributeAssessment:
     reason: str
     sources: tuple[Evidence, ...] = ()
 
+    # Writes the result for one access feature with its sources.
     def explanation(self) -> str:
         sources = []
         for item in self.sources:
@@ -139,6 +148,7 @@ class AccessibilityAssessment:
     status: Status
     attributes: tuple[AttributeAssessment, ...]
 
+    # Returns the result in the form that is saved with the card.
     def payload(self) -> dict[str, Any]:
         return {
             "status": self.status,
@@ -152,6 +162,7 @@ class AccessibilityAssessment:
             ],
         }
 
+    # Writes the result for the whole place as text.
     def explanation(self) -> str:
         heading = {
             "supported": "Venue evidence supports the requested accessibility attributes.",
@@ -162,6 +173,7 @@ class AccessibilityAssessment:
         return " ".join([heading, *(attribute.explanation() for attribute in self.attributes)])
 
 
+# Judges one access feature. Old records or sources that disagree count as unknown.
 def _assess_attribute(
     key: str | None, label: str, evidence: tuple[Evidence, ...], today: date,
 ) -> AttributeAssessment:
@@ -178,6 +190,8 @@ def _assess_attribute(
     return AttributeAssessment(key, label, current[0].status, "", current)
 
 
+# Judges the access of a place for the traveller's needs. If records of several places match,
+# nothing is claimed, and one barrier makes the place unsuitable.
 def assess_venue_accessibility(
     candidate: dict[str, Any], kind: str, needs: tuple[str, ...], mode: str | None, *, today: date,
 ) -> AccessibilityAssessment | None:

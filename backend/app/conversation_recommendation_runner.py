@@ -21,6 +21,8 @@ from app.recommendation_engine import (
 from app.traveller_preferences import usual_preferences
 
 
+# Runs the searches of all groups at the same time. Groups of one kind can reach the same places, so
+# each looks further and they share the results.
 async def generate_conversation_recommendations(
     context: TravelContext,
     *,
@@ -87,6 +89,7 @@ async def generate_conversation_recommendations(
     return grouped_results
 
 
+# Shares the places between groups of the same kind, so none is shown twice.
 def _share_between_groups(tasks, results, sharing: list[int]) -> None:
     by_kind: dict[str, list[int]] = {}
     for index in sharing:
@@ -107,6 +110,7 @@ def _share_between_groups(tasks, results, sharing: list[int]) -> None:
             }
 
 
+# Cuts the results to the number the traveller asked for.
 def _limit_recommendation_result(
     *,
     result: dict[str, Any],

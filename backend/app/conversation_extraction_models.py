@@ -123,6 +123,7 @@ class RecommendationActionKind(str, Enum):
 class _FieldPatch(CamelModel):
     operation: ScalarPatchOperation
 
+    # Requires a value for every change except clearing a field.
     @model_validator(mode="after")
     def validate_patch(self):
         if self.operation is PatchOperation.CLEAR:
@@ -153,6 +154,7 @@ class TravellerTypeFieldPatch(_FieldPatch):
 class _ListPatch(CamelModel):
     operation: CollectionPatchOperation
 
+    # Requires at least one value for every change except clearing the list.
     @model_validator(mode="after")
     def validate_patch(self):
         if self.operation is PatchOperation.CLEAR:
@@ -184,6 +186,7 @@ class StartingLocationPatch(CamelModel):
     source: ExtractedLocationSource | None = None
     search_text: PatchText | None = None
 
+    # Checks that a location has a source, and search text only when a place was named.
     @model_validator(mode="after")
     def validate_patch(self) -> StartingLocationPatch:
         allowed_operations = {
@@ -266,6 +269,8 @@ class ExtractedRequestGroup(CamelModel):
 
     required: Literal[True] = True
 
+    # Drops preferences the app does not support. An empty list still clears the field, but a list
+    # with only unsupported values means there is no change to apply.
     @field_validator("preferences", "cuisine_preferences", "dietary_requirements", "food_avoidances", "meal_intents")
     @classmethod
     def preserve_omitted_supported_preferences(cls, values: list[str] | None) -> list[str] | None:
@@ -289,6 +294,7 @@ class RequestGroupReference(CamelModel):
         le=20,
     )
 
+    # Requires at least one detail that says which search is meant.
     @model_validator(mode="after")
     def require_reference(
         self,
@@ -319,6 +325,7 @@ class RequestGroupsPatch(CamelModel):
         max_length=20,
     )
 
+    # Checks that each kind of change has the searches and targets it needs.
     @model_validator(mode="after")
     def validate_patch(self) -> RequestGroupsPatch:
         if self.operation is PatchOperation.CLEAR:
@@ -347,6 +354,7 @@ class RecommendationGroupReference(CamelModel):
     kind: TravelRequestKind | None = None
     query: PatchText | None = None
 
+    # Requires a kind or search wording to find the shown results.
     @model_validator(mode="after")
     def require_reference(
         self,
@@ -386,6 +394,7 @@ class ExtractedRecommendationAction(CamelModel):
         max_length=20,
     )
 
+    # Requires a number, name or group for choices, so the backend knows which card is meant.
     @model_validator(mode="after")
     def validate_action(
         self,
@@ -449,6 +458,7 @@ class TravelContextPatch(CamelModel):
         description="Verbatim clauses of unusual trip-specific constraints from the latest message, including severity and units.",
     )
 
+    # Treats adding or swapping in nothing as no change, instead of failing the whole message.
     @field_validator("request_groups", mode="before")
     @classmethod
     def ignore_empty_request(cls, value: object) -> object:
@@ -478,6 +488,7 @@ class MemoryUpdate(CamelModel):
     replaces: PatchText | None = Field(default=None, description="Exact remembered text this fact corrects.")
     explicit: bool = Field(default=False, description="True when the traveller asked for it to be remembered.")
 
+    # Requires text for everything except forgetting all remembered facts.
     @model_validator(mode="after")
     def validate_update(self) -> MemoryUpdate:
         if self.operation != "forgetAll" and not self.text:
@@ -521,6 +532,7 @@ class ConversationInterpretation(CamelModel):
 
     requires_user_confirmation: bool = False
 
+    # Allows a suggested travel mode only together with a reply that explains it.
     @model_validator(mode="after")
     def validate_conversational_output(
         self,

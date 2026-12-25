@@ -8,6 +8,7 @@ final ValueNotifier<ThemeMode> appThemeModeNotifier = ValueNotifier(
   ThemeMode.system,
 );
 
+/// Reads the saved theme and follows the phone's setting when none was chosen.
 Future<ThemeMode> loadThemeModePreference() async {
   final prefs = await SharedPreferences.getInstance();
   final savedValue = prefs.getString('app_theme_mode');
@@ -23,6 +24,7 @@ Future<ThemeMode> loadThemeModePreference() async {
   }
 }
 
+/// Saves the theme choice for the next start.
 Future<void> saveThemeModePreference(ThemeMode mode) async {
   final prefs = await SharedPreferences.getInstance();
 
@@ -66,9 +68,11 @@ class AppTheme {
 
   static const String bodyFont = 'PlusJakartaSans';
 
+  /// A slightly darker or lighter surface for small controls.
   static Color controlSurface(ColorScheme colors) =>
       Color.alphaBlend(colors.onSurface.withValues(alpha: .08), colors.surface);
 
+  /// The surface behind icons, a little stronger in the light theme.
   static Color iconSurface(ColorScheme colors) => Color.alphaBlend(
     colors.onSurface.withValues(
       alpha: colors.brightness == Brightness.dark ? .12 : .13,
@@ -76,6 +80,8 @@ class AppTheme {
     colors.surface,
   );
 
+  /// The fill of a text field, which changes with focus and errors. Fields have
+  /// no border, so the fill is what shows their state.
   static Color inputFill(ColorScheme colors) =>
       WidgetStateColor.resolveWith((states) {
         final focused = states.contains(WidgetState.focused);
@@ -94,39 +100,53 @@ class AppTheme {
         );
       });
 
+  /// The fill of a resting text field, for parts that should match it but
+  /// are not fields.
   static Color fieldFill(ColorScheme colors) =>
       WidgetStateProperty.resolveAs(inputFill(colors), const <WidgetState>{});
 
+  /// The background of cards.
   static Color card(ColorScheme colors) => colors.surfaceContainerLowest;
 
   static const Color accent = AppColors.primary;
   static const Color onAccent = AppColors.white;
 
+  /// A soft brand surface for icons and tags.
   static Color accentSoft(ColorScheme colors) =>
       colors.brightness == Brightness.dark
       ? AppColors.darkPrimaryContainer
       : colors.surfaceContainerHigh;
 
+  /// The text colour on [accentSoft].
   static Color onAccentSoft(ColorScheme colors) =>
       colors.brightness == Brightness.dark
       ? AppColors.onDarkPrimaryContainer
       : AppColors.primaryVariant;
 
+  /// The bubble colour of the traveller's own messages.
   static Color travellerBubble(ColorScheme colors) => colors.primary;
 
+  /// The text colour inside the traveller's bubbles.
   static Color onTravellerBubble(ColorScheme colors) => colors.onPrimary;
 
+  /// The brand colour for text. The dark theme uses a lighter tint, because the
+  /// brand green is too dark to read there.
   static Color brandText(ColorScheme colors) =>
       colors.brightness == Brightness.dark ? colors.secondary : colors.primary;
 
+  /// The background of the message box, which stands out more in
+  /// the dark theme.
   static Color fieldSurface(ColorScheme colors) =>
       colors.brightness == Brightness.dark
       ? Color.alphaBlend(colors.onSurface.withValues(alpha: .14), colors.surface)
       : card(colors);
 
+  /// A thin border that hardly shows, for cards and buttons.
   static Color subtleBorder(ColorScheme colors) => colors.outlineVariant
       .withValues(alpha: colors.brightness == Brightness.dark ? .45 : .55);
 
+  /// A soft shadow below raised parts. The strength adjusts it
+  /// for smaller elements.
   static List<BoxShadow> softShadow(ColorScheme colors, {double strength = 1}) {
     final dark = colors.brightness == Brightness.dark;
     return [
@@ -139,6 +159,7 @@ class AppTheme {
     ];
   }
 
+  /// The light theme with the brand green on neutral surfaces.
   static ThemeData get lightTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: AppColors.primary,
@@ -183,6 +204,8 @@ class AppTheme {
     );
   }
 
+  /// The dark theme. Its surfaces rise in small neutral steps, so the brand
+  /// green stays visible on each of them.
   static ThemeData get darkTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: AppColors.primary,
@@ -227,6 +250,8 @@ class AppTheme {
     );
   }
 
+  /// Sets the sizes and weights for all text, with Outfit for headings and Plus
+  /// Jakarta Sans for the rest.
   static TextTheme _textTheme(TextTheme base, ColorScheme colors) {
     final body = base.apply(
       fontFamily: bodyFont,
@@ -234,6 +259,7 @@ class AppTheme {
       displayColor: colors.onSurface,
     );
 
+    /// Styles a heading with tight spacing.
     TextStyle? display(
       TextStyle? style,
       double size, {
@@ -248,6 +274,7 @@ class AppTheme {
       color: colors.onSurface,
     );
 
+    /// Styles body text and labels.
     TextStyle? text(
       TextStyle? style,
       double size,
@@ -337,6 +364,8 @@ class AppTheme {
     );
   }
 
+  /// Builds the complete theme from its colours, so both themes share the same
+  /// shapes and spacing.
   static ThemeData _buildTheme(
     ColorScheme colors,
     TextTheme baseTextTheme,

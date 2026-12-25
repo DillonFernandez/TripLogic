@@ -6,6 +6,7 @@ from firebase_admin import credentials, firestore
 from app.config import get_settings
 
 
+# Returns the Firebase connection and creates it on the first call only.
 def initialize_firebase() -> firebase_admin.App:
     try:
         return firebase_admin.get_app()

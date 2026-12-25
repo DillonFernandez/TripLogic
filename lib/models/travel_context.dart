@@ -11,7 +11,8 @@ class TravelRequestGroup {
     required this.selectedPlaceIds,
   });
 
-  /// Null when the stored group is not a complete request.
+  /// Reads one search from the trip. Returns null when the stored group is not
+  /// a complete request.
   static TravelRequestGroup? fromJson(Map<String, dynamic> json) {
     final id = stringValue(json['id']);
     final kind = enumByName(
@@ -53,6 +54,8 @@ class TravelContext {
     this.requestGroups = const <TravelRequestGroup>[],
   });
 
+  /// Reads the trip details the app needs. A later group with the same ID
+  /// replaces the earlier one.
   factory TravelContext.fromJson(Map<String, dynamic> json) {
     final rawRequestGroups = json['requestGroups'];
     final requestGroups = <String, TravelRequestGroup>{};
@@ -85,6 +88,8 @@ class TravelContext {
   final List<TravelRequestGroup> requestGroups;
 }
 
+/// Returns the text values without blanks or repeats, ignoring upper
+/// and lower case.
 List<String> _stringList(dynamic value) {
   final values = switch (value) {
     final String text => [text],

@@ -9,6 +9,8 @@ class OpenConversationTranscript {
   (String, String)? _scope;
   int _generation = 0;
 
+  /// Follows a chat unless it is already being followed. The generation number
+  /// drops late updates from the chat that was open before.
   void watch({
     required String uid,
     required String chatId,
@@ -38,6 +40,7 @@ class OpenConversationTranscript {
     );
   }
 
+  /// Ends the live connection and ignores anything that still arrives from it.
   void stop() {
     _generation++;
     _scope = null;

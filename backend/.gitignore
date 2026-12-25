@@ -1,3 +1,5 @@
-# Only the place index release the service uses is tracked
+# Keeps unused place data out of the repository.
+
+# Older place index releases. Only the one the service uses is tracked, because each is large.
 /data/places-*/
 !/data/places-20261222/

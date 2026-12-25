@@ -12,6 +12,7 @@ import 'package:trip_logic/widgets/trip_ui.dart';
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
+  /// Creates the state that holds the typed sign-in details.
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -22,6 +23,7 @@ class _LoginPageState extends State<LoginPage> {
   final _isPasswordVisible = ValueNotifier(false);
   final _isLoading = ValueNotifier(false);
 
+  /// Releases the text fields and the notifiers.
   @override
   void dispose() {
     _emailController.dispose();
@@ -31,6 +33,7 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  /// Checks the form, signs in and replaces the start pages with the chat.
   Future<void> _login() async {
     FocusScope.of(context, createDependency: false).unfocus();
 
@@ -80,6 +83,7 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  /// Asks for the address that should receive a password reset link.
   Future<void> _showPasswordResetDialog() {
     var resetEmail = _emailController.text.trim();
     final formKey = GlobalKey<FormState>();
@@ -92,6 +96,9 @@ class _LoginPageState extends State<LoginPage> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (statefulDialogContext, setDialogState) {
+            /// Sends the reset link. For an unknown address it still
+            /// reports success in general words, so nobody can find out who
+            /// has an account.
             Future<void> sendResetEmail() async {
               if (isSending) return;
 
@@ -253,6 +260,8 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  /// Turns a Firebase sign-in error into plain words. A wrong email and a wrong
+  /// password get the same text, so nobody can test for accounts.
   static String _firebaseErrorMessage(
     FirebaseAuthException error,
   ) => switch (error.code) {
@@ -266,6 +275,7 @@ class _LoginPageState extends State<LoginPage> {
     _ => 'Unable to log in. Please try again.',
   };
 
+  /// Turns a Firebase error during a password reset into plain words.
   static String _passwordResetErrorMessage(FirebaseAuthException error) =>
       switch (error.code) {
         'invalid-email' => 'Enter a valid email address.',
@@ -278,6 +288,7 @@ class _LoginPageState extends State<LoginPage> {
         _ => 'Unable to send the password reset email.',
       };
 
+  /// Shows a short message at the bottom and replaces the previous one.
   void _showSnackBar(
     String message,
     AppStatus status,
@@ -297,10 +308,12 @@ class _LoginPageState extends State<LoginPage> {
       );
   }
 
+  /// Shows an error message.
   void _showMessage(String message) {
     _showSnackBar(message, AppStatus.error, Icons.error_outline_rounded);
   }
 
+  /// Shows a success message.
   void _showSuccessMessage(
     String message, [
     Duration duration = const Duration(seconds: 4),
@@ -313,6 +326,7 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  /// Returns to the welcome screen and clears the pages opened before it.
   void _goBack() {
     Navigator.of(context).pushAndRemoveUntil(
       noTransitionRoute(const SplashIntroPage()),
@@ -320,18 +334,23 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  /// Opens the registration page.
   void _openRegister() {
     Navigator.of(context).push(noTransitionRoute(const RegisterPage()));
   }
 
+  /// Shows or hides the typed password.
   void _togglePasswordVisibility() {
     _isPasswordVisible.value = !_isPasswordVisible.value;
   }
 
+  /// Signs in when the traveller presses Done on the keyboard, unless a sign-in
+  /// is already running.
   void _submitPassword(String _) {
     if (!_isLoading.value) _login();
   }
 
+  /// Builds the page from the photo header and the sign-in panel.
   @override
   Widget build(BuildContext context) {
     final panel = _LoginPanel(
@@ -385,6 +404,8 @@ class _LoginPanel extends StatelessWidget {
   final VoidCallback onLogin;
   final VoidCallback onRegister;
 
+  /// Builds the panel with the fields, the actions and the
+  /// other sign-in options.
   @override
   Widget build(BuildContext context) {
     return AuthSheet(
@@ -473,6 +494,8 @@ class _SessionActions extends StatelessWidget {
   final bool enabled;
   final VoidCallback onForgotPassword;
 
+  /// Builds the "Stay signed in" note and the "Forgot password" link, one above
+  /// the other when the screen is narrow or the text is large.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

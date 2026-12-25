@@ -46,6 +46,8 @@ from app.traveller_preference_store import router as traveller_preference_router
 settings = get_settings()
 
 
+# Opens the slow connections in advance, so the first traveller does not wait for them. A failure is
+# only logged, because they open again when needed.
 def _open_connections() -> None:
     try:
         get_conversation_interpreter()
@@ -55,6 +57,7 @@ def _open_connections() -> None:
         logging.getLogger(__name__).warning("TRIP_LOGIC_STARTUP outcome=%s", type(error).__name__)
 
 
+# Prepares the connections in the background, so the server can answer at once.
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
     threading.Thread(target=_open_connections, daemon=True).start()
@@ -77,6 +80,8 @@ app.include_router(account_router)
 app.include_router(weather_router)
 
 
+# Returns a readable error for invalid coordinates. The default reply of FastAPI fails on infinity
+# and NaN, so these values are replaced first.
 @app.exception_handler(RequestValidationError)
 async def coordinate_validation_error(request, error: RequestValidationError):
     coordinate_fields = {"latitude", "longitude", "accuracyMetres", "accuracy_metres"}
@@ -103,6 +108,7 @@ class RouteLocation(BaseModel):
     )
 
 
+# Refuses coordinates outside Sri Lanka.
 def _require_supported_coordinates(latitude: float, longitude: float) -> None:
     if not is_supported_coordinate(latitude, longitude):
         raise HTTPException(
@@ -132,6 +138,7 @@ class RouteMatrixRequest(BaseModel):
     )
 
 
+# Reports that the server is running and which version it runs.
 @app.get("/health", tags=["System"])
 async def health_check() -> dict[str, str]:
     revision = os.getenv("RENDER_GIT_COMMIT", "")
@@ -143,6 +150,7 @@ async def health_check() -> dict[str, str]:
     }
 
 
+# Returns the account of the signed-in traveller.
 @app.get("/auth/me", tags=["Authentication"])
 async def get_authenticated_user(
     current_user: Annotated[
@@ -160,6 +168,7 @@ async def get_authenticated_user(
     }
 
 
+# Finds Sri Lankan towns by name.
 @app.get("/locations/search", tags=["Locations"])
 async def search_locations(
     query: Annotated[
@@ -188,6 +197,7 @@ async def search_locations(
     }
 
 
+# Searches the place data around a location.
 @app.get("/places/search", tags=["Places"])
 async def search_indexed_places(
     query: Annotated[
@@ -276,6 +286,7 @@ async def search_indexed_places(
     }
 
 
+# Returns travel times and distances between several places.
 @app.post("/routes/matrix", tags=["Routes"])
 async def calculate_route_matrix(
     request: RouteMatrixRequest,
@@ -300,6 +311,7 @@ async def calculate_route_matrix(
     )
 
 
+# Returns recommendations for one kind of place around a location.
 @app.post(
     "/recommendations/generate",
     tags=["Recommendations"],

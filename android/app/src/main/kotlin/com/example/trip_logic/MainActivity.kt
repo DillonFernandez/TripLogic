@@ -14,6 +14,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    // Connects the app with two Android features that Flutter does not offer itself. One opens routes in
+    // Google Maps and accepts only its directions links, and the other reads the phone's main location switch.
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "trip_logic/itinerary_navigation")

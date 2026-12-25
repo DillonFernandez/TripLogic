@@ -45,6 +45,8 @@ FIXED_PLACE_LABELS: dict[FixedTravelPlaceRole, str] = {
 MAXIMUM_CONFIRMATION_LENGTH = 4000
 
 
+# Writes the summary the traveller is asked to confirm. A summary that is too long is an error,
+# because a shortened one could hide a detail.
 def build_confirmation_summary(
     context: TravelContext,
 ) -> str:
@@ -78,6 +80,7 @@ def build_confirmation_summary(
     return summary
 
 
+# Lists the searches, with a simpler layout when there is only one.
 def _recommendation_section(
     groups: list[TravelRequestGroup],
 ) -> str:
@@ -111,6 +114,7 @@ def _recommendation_section(
     return "\n".join(lines)
 
 
+# Lists what one search will look for. Without a preference it says that Trip Logic chooses.
 def _request_group_detail_lines(
     group: TravelRequestGroup,
 ) -> list[str]:
@@ -165,6 +169,7 @@ def _request_group_detail_lines(
     return lines
 
 
+# Lists the places, dates, times, travellers and requirements that apply to the whole trip.
 def _trip_detail_lines(
     context: TravelContext,
 ) -> list[str]:
@@ -267,6 +272,8 @@ def _trip_detail_lines(
     return lines
 
 
+# Describes who is travelling and leaves out repeated words. "Solo" adds nothing to "Solo
+# traveller", but "Family and colleagues" does add to "Family".
 def _traveller_description(
     context: TravelContext,
 ) -> str | None:
@@ -286,10 +293,12 @@ def _traveller_description(
     return ", ".join(values) if values else None
 
 
+# Writes a date such as "5 January 2027" without a leading zero.
 def _format_date(value: date) -> str:
     return f"{value.day} {value.strftime('%B')} {value.year}"
 
 
+# Turns a saved 24-hour time into the 12-hour form used in the summary.
 def _format_time(value: str) -> str:
     parsed = time.fromisoformat(value)
     hour = parsed.hour
@@ -299,6 +308,7 @@ def _format_time(value: str) -> str:
     return f"{display_hour}:{parsed.minute:02d} {suffix}"
 
 
+# Turns a saved value such as "local_food" into readable text.
 def _humanize_value(value: str) -> str:
     normalized = " ".join(value.replace("_", " ").strip().split())
 
@@ -308,6 +318,7 @@ def _humanize_value(value: str) -> str:
     return normalized[:1].upper() + normalized[1:]
 
 
+# Joins several values into one readable list.
 def _format_values(values: list[str]) -> str:
     return ", ".join(
         humanized

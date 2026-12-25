@@ -11,6 +11,7 @@ from app.traveller_preferences import card_facets
 _LABELS = {"museums": "Museums", "beaches": "Beaches"}
 
 
+# Tells whether the server runs in the local test project with both emulators.
 def _isolated():
     if os.getenv("TRIP_LOGIC_ML_EXPERIMENT") != "signed-v2":
         return False
@@ -23,6 +24,8 @@ def _isolated():
         return False
 
 
+# Reorders equal attractions with a research model. Normal travellers never reach this step, because
+# it needs a demonstration account or the test project.
 def rank_open_peers(cards, request, tier):
     if request.recommendation_type != "attraction" or not request.usual_preferences:
         return

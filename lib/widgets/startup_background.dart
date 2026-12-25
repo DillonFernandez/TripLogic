@@ -17,6 +17,8 @@ class StartupBackground extends StatelessWidget {
 
   final double overlayStrength;
 
+  /// Darkens the photo towards the bottom, so white text on it stays readable
+  /// in both themes.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;

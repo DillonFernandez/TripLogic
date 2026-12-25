@@ -22,6 +22,7 @@ class TripConstraint(BaseModel):
     exclusive: bool = False
     wording: str = Field(min_length=1, max_length=200)
 
+    # Leaves out optional fields without a value, so older trips keep their saved shape.
     @model_serializer(mode="wrap")
     def serialize_constraint(self, handler):
         data = handler(self)
@@ -31,6 +32,7 @@ class TripConstraint(BaseModel):
             data.pop("exclusive", None)
         return data
 
+    # Checks that the value fits the kind of requirement, such as a positive number for a limit.
     @model_validator(mode="after")
     def validate_evidence_type(self):
         if self.kind in {"travelTimeLimit", "travelDistanceLimit"}:
@@ -45,10 +47,12 @@ class TripConstraint(BaseModel):
                 raise ValueError("unsupported accessibility attribute") from error
         return self
 
+    # Identifies a requirement, so a new limit replaces the old one of the same kind.
     @property
     def key(self) -> tuple:
         return self.kind, self.scope, self.subject, self.value if isinstance(self.value, str) else None, self.strength
 
+    # Describes a travel limit, or returns None for other requirements.
     @property
     def route_limit_label(self) -> str | None:
         if self.kind not in {"travelTimeLimit", "travelDistanceLimit"}:
@@ -109,12 +113,15 @@ _LIMIT_SUFFIX = re.compile(
 )
 
 
+# Splits a message into its separate requirements.
 def _clauses(message: str) -> list[str]:
     return [clause.strip(" ,.;!?") for clause in re.split(
         r"[;!?]|\.(?!\d)|\s+(?:and|but|also)\s+(?=(?:I |we )?(?:must|need|require|prefer|ideally|change|remove|only|no more)\b)",
         message, flags=re.I) if clause.strip(" ,.;!?")]
 
 
+# Returns the parts of a message that holds nothing but clear requirements. Such a message can be
+# handled without the AI.
 def literal_constraint_turn(message: str) -> list[str]:
     clauses = _clauses(message)
     if not clauses or "?" in message or len(clauses) > 10:
@@ -137,6 +144,7 @@ def literal_constraint_turn(message: str) -> list[str]:
     return clauses
 
 
+# Finds which kind of place a requirement is about. Returns None when several are named.
 def _scope(clause: str) -> str | None:
     subject = re.sub(r"\bfrom (?:the |our |my )?(?:hotel|base)\b", "", clause, flags=re.I)
     matches = {index for match in _SCOPE.finditer(subject) for index, part in enumerate(match.groups()) if part}
@@ -151,6 +159,7 @@ _LEAD = re.compile(
 )
 
 
+# Returns the need itself without the rest of the message around it.
 def _short_request(clause: str, literals: set[str]) -> str:
     """The need itself, without the rest of the message around it."""
     quoted = [match[0] for literal in literals if (match := re.search(re.escape(literal), " ".join(clause.split()), re.I))]
@@ -171,6 +180,8 @@ _PLACE_KINDS = {
 }
 
 
+# Tells whether a requirement concerns this place. A wish that cannot be checked is left out when it
+# names a different kind of place.
 def _concerns(item: TripConstraint, names: tuple[str, ...]) -> bool:
     """False when an unchecked wish names a different kind of place."""
     if item.kind != "unverified" or not names:
@@ -179,6 +190,7 @@ def _concerns(item: TripConstraint, names: tuple[str, ...]) -> bool:
     return not wanted or any(re.search(rf"\b(?:{pattern})\b", name, re.I) for pattern in wanted for name in names)
 
 
+# Keeps a wish that the app cannot check, so it is shown openly instead of being forgotten.
 def _unverified(clause: str, scope: str, strength: str) -> TripConstraint:
     return TripConstraint(kind="unverified", scope=scope, strength=strength, value=" ".join(clause.casefold().split()), wording=clause)
 
@@ -187,6 +199,9 @@ class ConstraintConflict(ValueError):
     """A change is ambiguous or would replace a different confirmed fact."""
 
 
+# Adds, changes or removes requirements. Only wording that the traveller really sent can become
+# a requirement, never text from the AI or from a place record. An unclear change is refused
+# with a question.
 def update_constraints(
     existing: list[TripConstraint], message: str, quoted_fragments: list[str], *, hotel_is_origin: bool,
 ) -> list[TripConstraint]:
@@ -296,6 +311,7 @@ def update_constraints(
     return list(current.values())
 
 
+# Finds a required point that cannot be checked yet and asks for what is missing.
 def constraint_problem(items: list[TripConstraint], *, route_origin: bool, mode: bool, request_groups=None) -> str | None:
     for item in items:
         if item.strength != "required":
@@ -313,12 +329,14 @@ def constraint_problem(items: list[TripConstraint], *, route_origin: bool, mode:
     return None
 
 
+# Returns the requirements that apply to this kind of place.
 def matching_constraints(items, scope: str, kinds: tuple[str, ...] = ()):
     subjects = {word.casefold().replace("é", "e") for kind in kinds for word in _SUBJECT.findall(kind)}
     return tuple(item for item in items if item.scope in {"all", scope}
                  and (item.subject is None or item.subject in subjects) and _concerns(item, kinds))
 
 
+# Returns the access features that are required.
 def constraint_access_needs(items) -> tuple[str, ...]:
     return tuple(accessibility_label(item.value) for item in items if item.kind == "venueAccess")
 
@@ -329,10 +347,12 @@ class ConstraintCheck:
     status: Literal["met", "conflict", "unknown"]
     evidence: str
 
+    # Writes the result of one check as a sentence.
     def explanation(self) -> str:
         return f'{self.requirement.strength.capitalize()} · {self.status}: {self.requirement.wording}. {self.evidence}'
 
 
+# Checks a place against every requirement. Missing data counts as unknown, never as met.
 def evaluate_constraints(
     items, access: dict | None, seconds: float | None, metres: float | None, *, venue_categories: tuple[str, ...] = (),
 ) -> list[ConstraintCheck]:

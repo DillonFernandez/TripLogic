@@ -19,6 +19,7 @@ class ConversationDeviceLocation {
   final bool? approximate;
   final DateTime capturedAt;
 
+  /// Whether the coordinates and the accuracy are within possible limits.
   bool get isValid {
     return latitude.isFinite &&
         latitude >= -90 &&
@@ -30,6 +31,7 @@ class ConversationDeviceLocation {
             (accuracyMetres!.isFinite && accuracyMetres! >= 0));
   }
 
+  /// Prepares the location for the server, with the time in UTC.
   Map<String, dynamic> toJson() {
     return {
       'latitude': latitude,
@@ -42,6 +44,8 @@ class ConversationDeviceLocation {
 }
 
 class ConversationTurnRequest {
+  /// Creates a request and rejects invalid values at once, so a broken request
+  /// never leaves the phone.
   ConversationTurnRequest({
     required this.requestId,
     required this.operation,
@@ -58,6 +62,9 @@ class ConversationTurnRequest {
     _validate();
   }
 
+  /// Creates the request for a new message. An earlier message that waited
+  /// for the phone's location can come along, so typing a town instead
+  /// still answers it.
   factory ConversationTurnRequest.newMessage({
     required String requestId,
     required String travellerMessageId,
@@ -85,6 +92,8 @@ class ConversationTurnRequest {
     );
   }
 
+  /// Creates the request for an edited message. It keeps the original sequence,
+  /// so later messages are removed and earlier ones stay.
   factory ConversationTurnRequest.editMessage({
     required String requestId,
     required String chatId,
@@ -128,6 +137,7 @@ class ConversationTurnRequest {
 
   final String? waitingLocationText;
 
+  /// Whether every field passes the same checks as in the constructor.
   bool get isValid {
     try {
       _validate();
@@ -137,6 +147,8 @@ class ConversationTurnRequest {
     }
   }
 
+  /// Prepares the request for the server. The expected context revision lets
+  /// the backend reject an update that is based on older trip details.
   Map<String, dynamic> toJson() {
     return {
       'requestId': requestId,
@@ -153,6 +165,8 @@ class ConversationTurnRequest {
     };
   }
 
+  /// Throws a [FormatException] for the first field the server
+  /// would not accept.
   void _validate() {
     validateIdentifier(requestId, fieldName: 'requestId');
 

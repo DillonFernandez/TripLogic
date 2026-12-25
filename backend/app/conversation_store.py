@@ -56,12 +56,14 @@ class ConversationState:
     turn_reads: tuple[Future, Future] | None = None
 
 
+# Reads several documents in one step and returns them in the order asked for.
 def _read_together(transaction: Any, *references: Any) -> list[Any]:
     found = {snapshot.reference.path: snapshot for snapshot in transaction.get_all(list(references))}
     return [found[reference.path] for reference in references]
 
 
 class ConversationInProgress(HTTPException):
+    # Creates the error for a message that is already being processed.
     def __init__(self):
         super().__init__(409, "This request is already processing. Check the saved conversation for its result.")
 
@@ -70,10 +72,14 @@ _INTERRUPTED_REQUEST = "This request was interrupted. Your trip is saved. Send a
 
 
 class ConversationExecutionInterrupted(HTTPException):
+    # Creates the error for a message that was interrupted. It is not started again, because
+    # services may already have been called.
     def __init__(self):
         super().__init__(409, _INTERRUPTED_REQUEST)
 
 
+# Claims the message for this request, or returns the saved reply if it is already finished. An
+# expired claim ends the message as failed instead of repeating calls to other services.
 @firestore.transactional
 def _reserve_execution(transaction, state, request):
     chat = state.chat_reference
@@ -108,6 +114,7 @@ def _reserve_execution(transaction, state, request):
     return token
 
 
+# Claims the message and reports an interrupted one to the app.
 def reserve_execution(state, request):
     result = _reserve_execution(firestore_db.transaction(), state, request)
     if result is None:
@@ -115,6 +122,8 @@ def reserve_execution(state, request):
     return result
 
 
+# Returns the saved reply if this request was already answered, after checking that the chat belongs
+# to the traveller.
 def get_processed_response(
     *,
     uid: str,
@@ -163,6 +172,8 @@ def get_processed_response(
     )
 
 
+# Loads the trip with everything the message may need. The reads do not depend on each other, so
+# they share one round trip. Most messages after a search need its cards, so those are loaded early.
 def load_conversation_state(
     *,
     uid: str,
@@ -254,6 +265,8 @@ def load_conversation_state(
     )
 
 
+# Loads the latest messages before this one. Only the text fields are read, because cards make
+# the documents large.
 def _load_recent_messages(
     *,
     chat_reference: Any,
@@ -320,6 +333,8 @@ def _load_recent_messages(
     return tuple(text for _, text in collected_messages)
 
 
+# Checks that the message is saved and matches the request. A request that already ended with an
+# error is not run again.
 def validate_traveller_message(
     *,
     state: ConversationState,
@@ -362,10 +377,12 @@ def validate_traveller_message(
     return message_data
 
 
+# Points to the placeholder that shows the app is working on a message.
 def _loading_reference(chat: Any, request: ConversationTurnRequest) -> Any:
     return chat.collection("messages").document(f"loading_{request.traveller_message_id}")
 
 
+# Saves an error in the chat when a new message fails.
 def persist_conversation_failure(*, uid: str, request: ConversationTurnRequest, status_code: int) -> None:
     if request.operation is not ConversationTurnOperation.SEND_MESSAGE:
         return
@@ -373,6 +390,8 @@ def persist_conversation_failure(*, uid: str, request: ConversationTurnRequest, 
     _persist_failure_transaction(firestore_db.transaction(), chat, uid, request, status_code)
 
 
+# Replaces the placeholder with the error, unless the reply was saved in the meantime or an
+# edit is running.
 @firestore.transactional
 def _persist_failure_transaction(transaction: Any, chat: Any, uid: str,
                                  request: ConversationTurnRequest, status_code: int) -> None:
@@ -410,6 +429,8 @@ def _persist_failure_transaction(transaction: Any, chat: Any, uid: str,
     _write_failed_turn(transaction, chat, chat_data, traveller, loading, request, text)
 
 
+# Writes the error message and marks the traveller's message as failed. The chat list changes only
+# if this is still the latest message.
 def _write_failed_turn(transaction, chat, chat_data, traveller, loading, request, text):
     created_at = datetime.now(timezone.utc)
     transaction.update(traveller, {"deliveryStatus": "failed"})
@@ -433,15 +454,19 @@ def _write_failed_turn(transaction, chat, chat_data, traveller, loading, request
         })
 
 
+# Points to the saved cards of this chat.
 def _recommendation_pages_reference(state: ConversationState) -> Any:
     return _pages_reference(state.uid, state.chat_id)
 
 
+# Points to the saved cards under a hashed name. The collection is outside the data the app
+# can read directly.
 def _pages_reference(uid: str, chat_id: str) -> Any:
     key = sha256(f"{uid}/{chat_id}".encode()).hexdigest()
     return firestore_db.collection("conversationRecommendationPages").document(key)
 
 
+# Deletes a chat with its messages and saved cards. It can be repeated safely if it was interrupted.
 def delete_conversation(*, uid: str, chat_id: str) -> None:
     chat = firestore_db.collection("users").document(uid).collection("chats").document(chat_id)
     try:
@@ -454,6 +479,8 @@ def delete_conversation(*, uid: str, chat_id: str) -> None:
         raise HTTPException(status_code=503, detail="Unable to delete the conversation. Please retry.") from error
 
 
+# Replaces the chat with an empty marker. This stops the chat ID from being used again while a
+# message is still running, and without updatedAt the chat also leaves the list.
 @firestore.transactional
 def _retire_chat(transaction: Any, chat: Any, uid: str) -> bool:
     snapshot = chat.get(transaction=transaction)
@@ -468,10 +495,12 @@ def _retire_chat(transaction: Any, chat: Any, uid: str) -> bool:
     return True
 
 
+# Loads the saved cards directly from Firestore.
 def load_saved_pages(state: ConversationState) -> dict | None:
     return _recommendation_pages_reference(state).get().to_dict()
 
 
+# Returns the saved cards if they still fit the trip and are unchanged.
 def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict]] | None:
     if state.historical_pages is not None:
         paging, groups = state.historical_pages
@@ -495,6 +524,7 @@ def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict
     return None
 
 
+# Saves the reply and turns database errors into messages the app understands.
 def persist_conversation_response(
     *,
     state: ConversationState,
@@ -536,6 +566,9 @@ def persist_conversation_response(
         ) from error
 
 
+# Saves the reply, the trip and the cards in one step, so a chat never holds only half of them.
+# Firestore requires all reads before the first write. A repeated request is recognised before the
+# revision is compared, because its first run has already raised it.
 @firestore.transactional
 def _persist_response_transaction(
     transaction: Any,
@@ -756,6 +789,8 @@ def _persist_response_transaction(
     return response
 
 
+# Saves the generated title if the traveller has not chosen one. It uses no transaction, because
+# that would lock the chat and hold up the reply being saved to it.
 def save_generated_title(chat, title: str) -> bool:
     for attempt in range(TITLE_SAVE_ATTEMPTS):
         sleep(attempt * 0.25)
@@ -772,6 +807,7 @@ def save_generated_title(chat, title: str) -> bool:
     raise TimeoutError("The chat kept changing while its title was being saved.")
 
 
+# Returns the trip as it was before this message, so the message can be edited later.
 def turn_checkpoint(
     state: ConversationState, request: ConversationTurnRequest, pages: dict | None,
 ) -> dict[str, Any]:
@@ -783,6 +819,8 @@ def turn_checkpoint(
     }
 
 
+# Returns the saved reply of a repeated request. A request with the same ID but other
+# content is refused.
 def _read_stored_response(
     *,
     request_data: dict[str, Any],
@@ -818,6 +856,8 @@ def _read_stored_response(
         ) from error
 
 
+# Checks that the reply belongs to this request and that its messages follow the traveller's
+# message without gaps.
 def _validate_response_matches_request(
     *,
     request: ConversationTurnRequest,
@@ -854,6 +894,7 @@ def _validate_response_matches_request(
         )
 
 
+# Refuses deleted chats and chats of other travellers.
 def _validate_chat_owner(
     *,
     chat_data: dict[str, Any],
@@ -870,6 +911,7 @@ def _validate_chat_owner(
         )
 
 
+# Checks that the saved message is the one the app sent, including its position and text.
 def _validate_traveller_message_data(
     *,
     message_data: dict[str, Any],
@@ -924,6 +966,7 @@ def _validate_traveller_message_data(
             )
 
 
+# Returns the revision of the trip and reports a damaged value.
 def _read_context_revision(
     chat_data: dict[str, Any],
 ) -> int:
@@ -942,6 +985,8 @@ def _read_context_revision(
     return raw_revision
 
 
+# Reads the saved trip, or starts an empty one. Older chats could be confirmed with only part of a
+# time window, so they stay readable and the rest is asked for later.
 def _read_travel_context(
     chat_data: dict[str, Any],
     *,

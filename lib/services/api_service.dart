@@ -16,6 +16,7 @@ class ApiException implements Exception {
   final String message;
   final int? statusCode;
 
+  /// Describes the error for logs, with the status code when there is one.
   @override
   String toString() {
     if (statusCode == null) {
@@ -47,6 +48,8 @@ class ApiService {
   static const _signInUnconfirmed =
       'Your sign-in could not be confirmed. Log in again if this continues.';
 
+  /// Turns a failed reply into a message for the traveller. A 401 always gets
+  /// the sign-in text, because the server's own wording is technical.
   static ApiException _failure(int statusCode, Object? detail) => ApiException(
     statusCode == 401
         ? _signInUnconfirmed
@@ -61,6 +64,8 @@ class ApiService {
   final bool _ownsClient;
   final String _baseUrl;
 
+  /// Checks the server address and removes any slash at the end, so paths can
+  /// be added safely.
   static String _normalizeBaseUrl(String value) {
     var normalizedValue = value.trim();
 
@@ -87,6 +92,7 @@ class ApiService {
     return normalizedValue;
   }
 
+  /// Deletes a chat with all its messages on the server.
   Future<void> deleteConversation(String chatId) async {
     await _postJson(
       '/conversation/chats/${Uri.encodeComponent(chatId)}/delete',
@@ -94,6 +100,7 @@ class ApiService {
     );
   }
 
+  /// Asks the server to finish an edit that was interrupted.
   Future<void> resumeConversationEdit(String chatId) async {
     await _postJson(
       '/conversation/chats/${Uri.encodeComponent(chatId)}/resume-edit',
@@ -101,6 +108,9 @@ class ApiService {
     );
   }
 
+  /// Sends a message and returns the reply, loading weather for it at the same
+  /// time. A reply for another request, chat or turn is rejected, so it cannot
+  /// appear in the wrong place.
   Future<ConversationTurnResponse> processConversationTurn(
     ConversationTurnRequest request,
   ) async {
@@ -188,6 +198,8 @@ class ApiService {
     }
   }
 
+  /// Reads JSON from the server. The saved sign-in token may have expired, so a
+  /// 401 is retried once with a new one.
   Future<Map<String, dynamic>> _getJson(
     String path, {
     String? ownerUid,
@@ -215,6 +227,8 @@ class ApiService {
     return responseData;
   }
 
+  /// Sends JSON to the server, with the same single retry for an
+  /// expired sign-in token.
   Future<Map<String, dynamic>> _postJson(
     String path, {
     required Map<String, dynamic> body,
@@ -255,6 +269,7 @@ class ApiService {
     return responseData;
   }
 
+  /// Sends one GET request and turns connection problems into clear messages.
   Future<http.Response> _sendGet({
     required Uri uri,
     required String idToken,
@@ -277,6 +292,7 @@ class ApiService {
     }
   }
 
+  /// Sends one POST request and turns connection problems into clear messages.
   Future<http.Response> _sendPost({
     required Uri uri,
     required String idToken,
@@ -304,18 +320,24 @@ class ApiService {
     }
   }
 
+  /// Loads the saved travel preferences. The account ID makes sure that a
+  /// switch to another account cannot mix them up.
   Future<Map<String, dynamic>> loadTravelPreferences(String uid) =>
       _getJson('/traveller-preferences', ownerUid: uid);
 
+  /// Saves one change to the travel preferences and returns the updated ones.
   Future<Map<String, dynamic>> changeTravelPreferences(
     String uid,
     Map<String, dynamic> change,
   ) => _postJson('/traveller-preferences', body: change, ownerUid: uid);
 
+  /// Deletes the account and everything stored for it on the server.
   Future<void> deleteAccount(String uid) async {
     await _postJson('/account/delete', body: const {}, ownerUid: uid);
   }
 
+  /// Gets the sign-in token and refuses if a different account is signed in
+  /// than the one asked for.
   Future<String> _getFirebaseIdToken({
     bool forceRefresh = false,
     String? ownerUid,
@@ -349,6 +371,8 @@ class ApiService {
     }
   }
 
+  /// Reads the reply as a JSON object. Error pages from the hosting service are
+  /// not JSON, so they become a general error.
   Map<String, dynamic> _decodeResponse(http.Response response) {
     if (response.bodyBytes.isEmpty) {
       return <String, dynamic>{};
@@ -375,6 +399,7 @@ class ApiService {
     }
   }
 
+  /// Closes the connections, unless the client was supplied from outside.
   void close() {
     if (_ownsClient) {
       _client.close();

@@ -16,6 +16,8 @@ DIGEST = "6339fc63698297e5e030e4892ae0ec0dfd171c54cc0ba8f8e8ce11c295104643"
 SUPPORTED = ("museums", "beaches", "parks")
 
 
+# Tells whether this account may see the demonstration. The permission is short, limited to test
+# accounts and can be switched off on the server.
 def authorized(claims):
     until = claims.get("tripLogicFypUntil")
     now = time.time()
@@ -25,6 +27,8 @@ def authorized(claims):
             and os.getenv("TRIP_LOGIC_DISABLE_FYP", "0") == "0")
 
 
+# Returns how likely the other categories fit someone who likes this one. The model file must match
+# its recorded checksum.
 def predict(facet):
     if facet not in SUPPORTED:
         raise ValueError("Unsupported category")
@@ -44,6 +48,8 @@ def predict(facet):
             if key in SUPPORTED}
 
 
+# Reorders attractions that are otherwise equal by the forecast. It never overrides the traveller's
+# own choices, warnings, weather or travel time, and any error keeps the normal order.
 def apply_forecast(cards, request, tier):
     preferences = request.usual_preferences
     likes = [key for key in SUPPORTED if preferences.get(key) == "like"]

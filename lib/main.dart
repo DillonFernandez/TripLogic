@@ -12,6 +12,8 @@ import 'package:trip_logic/widgets/trip_ui.dart';
 
 import 'firebase_options.dart';
 
+/// Loads Firebase, the screen orientation and the saved theme at the same time,
+/// so the first screen appears sooner.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final themeMode = loadThemeModePreference();
@@ -32,6 +34,8 @@ Future<void> main() async {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  /// Rebuilds the whole app when the traveller switches between the light, dark
+  /// and system theme.
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<ThemeMode>(
@@ -55,7 +59,7 @@ class MyApp extends StatelessWidget {
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
-  /// Re-establish the auth-aware root even when a previous route replaced it.
+  /// Re-establishes the auth-aware root even when a previous route replaced it.
   /// Removing the old stack also prevents Back from reopening private screens.
   static void resetNavigation(BuildContext context) {
     Navigator.of(context).pushAndRemoveUntil<void>(
@@ -68,6 +72,8 @@ class AuthGate extends StatelessWidget {
     );
   }
 
+  /// Shows the chat to a signed-in traveller and the welcome screen to everyone
+  /// else. The key gives each account its own chat page.
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(

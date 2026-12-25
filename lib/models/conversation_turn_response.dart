@@ -16,6 +16,8 @@ enum ConversationNextAction {
 }
 
 class ConversationTurnResponse {
+  /// Creates a reply with its messages in order and checks that all its
+  /// parts belong together.
   ConversationTurnResponse({
     required this.requestId,
     required this.chatId,
@@ -37,6 +39,8 @@ class ConversationTurnResponse {
     _validate();
   }
 
+  /// Reads the server's reply and fails when a required part is missing,
+  /// instead of showing an incomplete answer.
   factory ConversationTurnResponse.fromJson(Map<String, dynamic> json) {
     final requestId = requiredString(json, 'requestId');
 
@@ -124,6 +128,8 @@ class ConversationTurnResponse {
 
   final Map<String, dynamic> metadata;
 
+  /// Checks that the messages are unique, come from the backend and belong to
+  /// this turn, and that the context has the same revision.
   void _validate() {
     validateIdentifier(requestId, fieldName: 'requestId');
 
@@ -195,6 +201,8 @@ class ConversationTurnResponse {
   }
 }
 
+/// Reads one assistant message. It uses the time of the whole reply when the
+/// message has none.
 ConversationMessage _assistantMessageFromJson(
   Map<String, dynamic> json, {
   required String turnId,
@@ -226,6 +234,8 @@ ConversationMessage _assistantMessageFromJson(
   );
 }
 
+/// Returns a copy in sequence order, because the server's order
+/// is not guaranteed.
 List<ConversationMessage> _sortedMessages(List<ConversationMessage> messages) {
   final sortedMessages = List<ConversationMessage>.from(messages);
 
@@ -236,6 +246,7 @@ List<ConversationMessage> _sortedMessages(List<ConversationMessage> messages) {
   return sortedMessages;
 }
 
+/// Reads a whole number that must be present.
 int _requiredInteger(Map<String, dynamic> json, String fieldName) {
   final value = _integerValue(json[fieldName]);
 
@@ -246,6 +257,7 @@ int _requiredInteger(Map<String, dynamic> json, String fieldName) {
   return value;
 }
 
+/// Reads a date and time that must be present.
 DateTime _requiredDateTime(Map<String, dynamic> json, String fieldName) {
   final value = _dateTimeValue(json[fieldName]);
 
@@ -256,6 +268,7 @@ DateTime _requiredDateTime(Map<String, dynamic> json, String fieldName) {
   return value;
 }
 
+/// Reads a JSON object that must be present.
 Map<String, dynamic> _requiredMap(Map<String, dynamic> json, String fieldName) {
   final value = mapValue(json[fieldName]);
 
@@ -266,6 +279,8 @@ Map<String, dynamic> _requiredMap(Map<String, dynamic> json, String fieldName) {
   return value;
 }
 
+/// Returns a whole number, or null when the value has a fractional part or is
+/// not a number.
 int? _integerValue(dynamic value) {
   if (value is int) {
     return value;
@@ -282,6 +297,7 @@ int? _integerValue(dynamic value) {
   return null;
 }
 
+/// Returns the date for ISO text, or null when it cannot be read.
 DateTime? _dateTimeValue(dynamic value) {
   if (value is DateTime) {
     return value;
@@ -294,6 +310,8 @@ DateTime? _dateTimeValue(dynamic value) {
   return DateTime.tryParse(value.trim());
 }
 
+/// Finds the enum value with this name. Unknown names fail, because the app
+/// could not act on them correctly.
 T _requiredEnumByName<T extends Enum>(
   List<T> values,
   String name, {

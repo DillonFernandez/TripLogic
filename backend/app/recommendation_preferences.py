@@ -21,6 +21,7 @@ class PreferenceEvidence:
     matched: tuple[str, ...]
     unverified: tuple[str, ...]
 
+    # Writes which wishes the place data supports and which it cannot confirm.
     def explanation(self) -> str:
         parts = []
         if self.matched:
@@ -33,6 +34,7 @@ class PreferenceEvidence:
         return " ".join(parts)
 
 
+# Returns the usable categories of a place.
 def _categories(candidate: dict[str, Any]) -> list[dict[str, Any]]:
     raw = candidate.get("categories")
     if not isinstance(raw, list):
@@ -43,6 +45,7 @@ def _categories(candidate: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+# Tells whether a place is listed for food the traveller wants to avoid.
 def has_excluded_food_category(request: RecommendationRequest, candidate: dict[str, Any]) -> bool:
     excluded = {food_exclusion_key(value) for value in request.restaurant_food_avoidances} - {""}
     return bool(excluded and any(
@@ -50,6 +53,7 @@ def has_excluded_food_category(request: RecommendationRequest, candidate: dict[s
     ))
 
 
+# Splits text into words in singular form.
 def _words(value: str) -> list[str]:
     irregular = {"galleries": "gallery", "monasteries": "monastery", "beaches": "beach", "churches": "church",
                  "historical": "historic"}
@@ -58,6 +62,8 @@ def _words(value: str) -> list[str]:
             for word in words]
 
 
+# Tells whether a wish names a category. All its words must appear in the category and the last word
+# must be the same, so "museum" fits "History Museum".
 def _names_category(value: str, category: str) -> bool:
     wanted, actual = _words(value), _words(category)
     wanted = {"historic place": ["historic", "site"], "viewpoint": ["scenic", "lookout"],
@@ -78,21 +84,26 @@ _SPECIAL_MENU = re.compile(r"\b(?:fast food|pizza|burgers?|desserts?|ice cream|b
 _CLOCK_MEALS = {"breakfast", "brunch", "lunch", "dinner", "supper", "snack", "snacks", "meal"}
 
 
+# Simplifies the name of a food, so accents and plural forms do not matter.
 def _food_key(value: str) -> str:
     plain = "".join(letter for letter in unicodedata.normalize("NFKD", value) if not unicodedata.combining(letter))
     return re.sub(r"(?<=\w\w\w)s$", "", food_cuisine_key(plain))
 
 
+# Returns the kinds of food or eatery asked for. A mealtime such as lunch is neither.
 def _foods(request: RecommendationRequest) -> list[str]:
     """The kinds of food or eatery asked for. A mealtime such as lunch is neither."""
     return [value for value in (*request.restaurant_cuisine_preferences, *request.restaurant_meal_intents)
             if value.casefold().strip() not in _CLOCK_MEALS]
 
 
+# Tells whether no place is listed for the wanted food.
 def lacks_food_match(request: RecommendationRequest, candidates: list[dict[str, Any]]) -> bool:
     return bool(_foods(request)) and not any(food_match(request, candidate) == 0 for candidate in candidates)
 
 
+# Returns 0 when the map data lists the wanted food, 1 when it says nothing and 2 when it
+# lists something else.
 def food_match(request: RecommendationRequest, candidate: dict[str, Any]) -> int:
     """0 when the map data lists the food asked for, 1 when it says nothing, 2 when it lists something else."""
     wanted = {_food_key(value) for value in _foods(request)}
@@ -102,6 +113,7 @@ def food_match(request: RecommendationRequest, candidate: dict[str, Any]) -> int
     return 2 if any(_SPECIAL_MENU.search(name) for name in names) else 1
 
 
+# Says plainly which wishes the map data cannot confirm for the places shown.
 def unconfirmed_wishes_notice(
     request: RecommendationRequest, candidates: list[dict[str, Any]], query: str | None = None,
 ) -> str | None:
@@ -124,6 +136,8 @@ def unconfirmed_wishes_notice(
     return " ".join(notices) or None
 
 
+# Compares the wishes with the recorded categories. A category never proves access, a certificate,
+# ingredients or allergy safety, nor how difficult an activity is, so such wishes stay unconfirmed.
 def evaluate_preferences(
     request: RecommendationRequest,
     candidate: dict[str, Any],

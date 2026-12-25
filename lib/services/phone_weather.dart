@@ -22,6 +22,9 @@ class PhoneWeather {
       'precipitation,rain,showers,weather_code,visibility,'
       'wind_speed_10m,wind_gusts_10m';
 
+  /// Loads the weather for all requested places, with places that share dates
+  /// in one request. Open-Meteo counts free use by network address and hosted
+  /// servers share one with strangers, so each phone loads its own weather.
   Future<List<Map<String, dynamic>>> load(List<Object?> lookups) async {
     final groups = <(String, String), List<Map<String, dynamic>>>{};
     for (final lookup in lookups.whereType<Map<String, dynamic>>()) {
@@ -47,6 +50,9 @@ class PhoneWeather {
     return results.expand((group) => group).toList();
   }
 
+  /// Loads up to 25 places at once and tries a second time after a slow answer
+  /// or a failed connection. One place comes back alone, several as a list in
+  /// the same order, and places without weather are reported as empty.
   Future<List<Map<String, dynamic>>> _loadPlaces(
     List<Map<String, dynamic>> places,
     String start,
@@ -88,7 +94,7 @@ class PhoneWeather {
     ];
   }
 
-  /// The backend reads only these parts, so nothing else is uploaded.
+  /// Keeps only the parts the backend reads, so nothing else is uploaded.
   static Map<String, Object?>? _usedParts(Object? weather) =>
       weather is Map<String, dynamic>
       ? {

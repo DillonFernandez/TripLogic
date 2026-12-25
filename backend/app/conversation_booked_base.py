@@ -18,6 +18,8 @@ _STAY_CORRECTION = re.compile(r"^(?:(?:actually|correction)[:,]?\s+|(?:(?:we(?:'
 _NAMED_ORIGIN = re.compile(r"^(?:please )?(?:start (?:at|from)|depart from|(?:our|my|the) starting point is)\s+(.+(?:temple|museum|station|airport|park|gardens|fort|tower|hotel|landmark|palace|monument|lighthouse|terminal|bridge|market)(?:\s*,\s*.+)?)[.!]?$", re.I)
 
 
+# Reads a booked hotel, a changed stay or a named starting point from clear wording. Anything that
+# also contains another request is left to the AI.
 def literal_planning_details(text: str, *, has_booked_base: bool) -> dict:
     text = " ".join(text.replace("’", "'").split()).rstrip(".!?")
     if NEGATED_STAY.search(text):
@@ -47,18 +49,24 @@ def literal_planning_details(text: str, *, has_booked_base: bool) -> dict:
     return {}
 
 
+# Tells whether the message mentions the hotel that is already booked.
 def refers_to_booked_base(text: str) -> bool:
     return bool(_BOOKED_REFERENCE.search(text))
 
 
+# Tells whether the whole text only refers to the booked hotel.
 def is_booked_base_reference(text: str) -> bool:
     return bool(_BOOKED_REFERENCE.fullmatch(text.strip()))
 
 
+# Tells whether the traveller wants hotel suggestions, not counting words about the
+# hotel already booked.
 def requests_hotel_discovery(text: str) -> bool:
     return bool(_HOTEL_DISCOVERY.search(_BOOKED_REFERENCE.sub("", text)))
 
 
+# Adds or updates the booked hotel in the fixed places. The same hotel keeps its verified location
+# and only gets the new stay dates.
 def apply_booked_base(places: list[dict], *, name: str | None, stay: str | None) -> list[dict]:
     current = next((p for p in places if p["role"] == FixedTravelPlaceRole.DAILY_BASE
                     and p["id"].startswith("booked-base-")), None)

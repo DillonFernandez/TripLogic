@@ -51,14 +51,19 @@ OBSOLETE_SCOPE_KEYS = frozenset({
 })
 
 
+# Recognises field names for retired subjects such as budgets, prices, crowds and bookings.
 def obsolete_scope_key(value: str) -> bool:
     return re.sub(r"[_\- ]", "", value.casefold()) in OBSOLETE_SCOPE_KEYS
 
 
+# Tells whether the text is about a subject the app does not handle. "Budget" in another
+# sense is allowed.
 def _contains_excluded(text: str) -> bool:
     return bool(_SCOPE_TERMS.search(_NON_FINANCIAL_BUDGET.sub("", text)))
 
 
+# Removes unsupported wishes from a message and keeps the rest. The original separators stay,
+# because a venue name followed by its town is still one input.
 def supported_planning_text(text: str) -> tuple[str, bool]:
     if not _contains_excluded(text):
         return text, False
@@ -77,6 +82,8 @@ def supported_planning_text(text: str) -> tuple[str, bool]:
     return remaining, True
 
 
+# Removes unsupported wishes from a list. A general word such as "hotel" that is left over says
+# nothing and is removed too.
 def supported_preferences(values: list[str]) -> list[str]:
     kept = []
     for value in values:

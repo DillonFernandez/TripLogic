@@ -14,6 +14,7 @@ class ProfileAvatarBackground extends StatefulWidget {
   final String? uid;
   final Widget child;
 
+  /// Creates the state that holds the loaded colour.
   @override
   State<ProfileAvatarBackground> createState() =>
       _ProfileAvatarBackgroundState();
@@ -22,17 +23,21 @@ class ProfileAvatarBackground extends StatefulWidget {
 class _ProfileAvatarBackgroundState extends State<ProfileAvatarBackground> {
   late Future<ProfileSwatch?>? _swatch = _load();
 
+  /// Loads the colour of the account, if someone is signed in.
   Future<ProfileSwatch?>? _load() {
     final uid = widget.uid;
     return uid == null ? null : loadProfileSwatch(uid);
   }
 
+  /// Loads the colour again when another account signs in.
   @override
   void didUpdateWidget(ProfileAvatarBackground oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.uid != oldWidget.uid) _swatch = _load();
   }
 
+  /// Colours the background, using a neutral one until the saved
+  /// colour is known.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;

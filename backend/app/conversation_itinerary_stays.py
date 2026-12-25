@@ -28,6 +28,7 @@ class Stay:
     check_in: time | None
     check_out: time | None
 
+    # Returns the stay in the form that is saved with the itinerary.
     def data(self) -> dict:
         return {"id": self.identity, "name": self.venue[0], "latitude": self.venue[1],
                 "longitude": self.venue[2], "source": self.source, "firstNight": self.start.isoformat(),
@@ -36,6 +37,7 @@ class Stay:
                 "requestedCheckOutTime": self.check_out.isoformat() if self.check_out else None}
 
 
+# Reads a date from a note. Without a year, it takes the year that fits the trip best.
 def _dated(value: str, start: date, end: date) -> date:
     if value[0:4].isdigit():
         return date.fromisoformat(value)
@@ -50,6 +52,8 @@ def _dated(value: str, start: date, end: date) -> date:
     return min(options, key=lambda day: max((start - day).days, (day - end).days, 0))
 
 
+# Finds the check-in or check-out time and stops at the words for the other one, so the two cannot
+# be mixed up.
 def _requested_clock(notes: str, label, other) -> time | None:
     match = label.search(notes)
     if match is None:
@@ -65,6 +69,8 @@ def _requested_clock(notes: str, label, other) -> time | None:
     return datetime.strptime(clock, pattern).time()
 
 
+# Reads the nights and times of a stay from its notes. Unclear or conflicting details raise an error
+# instead of a guess.
 def _parse_stay(notes: str, start: date, end: date) -> tuple[date, date, time | None, time | None] | None:
     if not notes:
         return None
@@ -100,6 +106,8 @@ def _parse_stay(notes: str, start: date, end: date) -> tuple[date, date, time | 
     return first, last, check_in, check_out
 
 
+# Assigns a hotel to every night of the trip. Overlapping stays or nights without a hotel are
+# reported to the traveller.
 def accommodation_plan(context: TravelContext, selected: list[dict]) -> tuple[list[Stay], dict[date, Stay]]:
     start, end = context.trip_start_date, context.trip_end_date
     groups = {group.id: group for group in context.request_groups}

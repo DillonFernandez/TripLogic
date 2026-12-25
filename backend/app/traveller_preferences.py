@@ -37,10 +37,14 @@ _GENERIC_QUERIES = {
 }
 
 
+# Reduces text to plain lower-case words.
 def _normalize(value: str) -> str:
     return " ".join(re.findall(r"\w+", value.casefold()))
 
 
+# Returns the kinds of preference a card stands for, using only its recorded types. A search word or
+# a venue name proves nothing about food, facilities or access. Older cards with a wrong label stay
+# readable, but nothing is learned from them.
 def card_facets(place: dict, group: str) -> set[str]:
     if group == "attraction" and any(
         isinstance(item, dict) and disputed_attraction(place.get("id"), place.get("name"), item.get("name"))
@@ -54,6 +58,8 @@ def card_facets(place: dict, group: str) -> set[str]:
     return {key for key, facet in FACETS.items() if facet.group == group and names.intersection(facet.categories)}
 
 
+# Returns the learned preferences. A choice counts after two occasions and only if it does
+# not contradict itself.
 def activated(learning: dict) -> dict[str, str]:
     result = {}
     for key in FACETS:
@@ -64,6 +70,8 @@ def activated(learning: dict) -> dict[str, str]:
     return result
 
 
+# Adds new choices to the learned ones. One message counts once for each kind, and two are enough,
+# which also limits the data that is kept.
 def aggregate_events(profile: dict, events: list[tuple[str, str, tuple[str, ...]]]) -> dict | None:
     if not profile.get("learningEnabled", True):
         return None
@@ -79,6 +87,7 @@ def aggregate_events(profile: dict, events: list[tuple[str, str, tuple[str, ...]
     return learned if learned != previous else None
 
 
+# Turns chosen and rejected cards into learning events. The cards are saved only as hashed IDs.
 def collect_events(chat_id: str, cards: list[tuple[str, str, str, dict]]) -> list[tuple[str, str, tuple[str, ...]]]:
     events: dict[tuple[str, str], set[str]] = {}
     for group, identity, polarity, place in cards:
@@ -91,6 +100,8 @@ def collect_events(chat_id: str, cards: list[tuple[str, str, str, dict]]) -> lis
     return [(key, polarity, tuple(sorted(cards))) for (key, polarity), cards in sorted(events.items())]
 
 
+# Returns the usual preferences for a general search. A traveller who asks for something specific
+# gets exactly that.
 def usual_preferences(profile: dict, context, group) -> dict[str, str]:
     if not profile or _normalize(group.query) not in _GENERIC_QUERIES.get(group.kind.value, set()):
         return {}
@@ -105,6 +116,7 @@ def usual_preferences(profile: dict, context, group) -> dict[str, str]:
     return {key: value for key, value in merged.items() if key in FACETS and FACETS[key].group == group.kind.value}
 
 
+# Writes the preferences as short sentences for the AI.
 def preference_labels(profile: dict | None) -> list[str]:
     if not profile:
         return []
@@ -113,6 +125,8 @@ def preference_labels(profile: dict | None) -> list[str]:
             for key, value in {**learned, **profile.get("manual", {})}.items() if key in FACETS]
 
 
+# Reads whether the traveller wants to use their usual preferences. A plain yes or no counts only
+# after that question was asked.
 def reuse_reply(text: str, pending: bool) -> bool | None:
     normalized = _normalize(text)
     if normalized in {"use my usual preferences", "use my saved preferences"}:
@@ -127,6 +141,8 @@ def reuse_reply(text: str, pending: bool) -> bool | None:
     return None
 
 
+# Finds what the traveller accepts, as in "I accept the temple". Accepting the summary or the plan
+# is not about a card.
 def explicit_card_acceptance(text: str) -> str | None:
     if "?" in text:
         return None

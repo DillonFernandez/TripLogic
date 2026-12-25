@@ -53,11 +53,14 @@ ThemeData _phoneFieldTheme(ThemeData theme) {
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
+  /// Creates the state that holds the profile form and account actions.
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
 class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
+  /// Opens the travel preferences. The page closes its content if another
+  /// account signs in, and the chips here refresh afterwards.
   Future<void> _openTravelPreferences() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
@@ -88,6 +91,9 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     if (mounted) unawaited(_loadPreferenceLabels());
   }
 
+  /// Loads the preference chips, where a manual choice wins over a
+  /// learned one. They are optional, so a failure is ignored and the page
+  /// works without them.
   Future<void> _loadPreferenceLabels() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
@@ -158,6 +164,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   bool _isSavingProfile = false;
   ThemeMode _selectedThemeMode = ThemeMode.system;
 
+  /// Guesses the phone field's country from the phone's region, or uses the
+  /// United States when it is not known.
   static IsoCode _deviceIsoCode() {
     final countryCode = WidgetsBinding
         .instance
@@ -176,6 +184,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Loads the saved details, recent chats and preferences, and follows theme
+  /// changes made elsewhere.
   @override
   void initState() {
     super.initState();
@@ -197,6 +207,9 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Checks every five seconds whether the traveller has opened the link sent
+  /// to the new address. It gives up after 15 minutes, so the password is not
+  /// kept longer than needed.
   void _startEmailChangeWatcher({
     required String newEmail,
     required String currentPassword,
@@ -220,6 +233,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Stops checking for the new address and forgets the typed password.
   void _stopEmailChangeWatcher() {
     _emailChangeCheckTimer?.cancel();
     _emailChangeExpiryTimer?.cancel();
@@ -231,11 +245,15 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     _pendingEmailPassword = null;
   }
 
+  /// Whether Firebase ended the session, which it also does when an email
+  /// change is completed.
   static bool _isExpiredSessionError(String code) =>
       code == 'user-token-expired' ||
       code == 'invalid-user-token' ||
       code == 'user-not-found';
 
+  /// Finishes an email change once the link has been opened. Firebase ends the
+  /// old session then, so this signs in again with the new address.
   Future<void> _checkPendingEmailChange() async {
     if (_isCheckingEmailChange) return;
 
@@ -342,6 +360,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Copies a newly verified email address into the saved profile, which
+  /// Firebase Auth does not do by itself.
   Future<void> _syncVerifiedEmail() async {
     final existingUser = FirebaseAuth.instance.currentUser;
 
@@ -395,6 +415,9 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Loads the saved profile. Checking for a changed email takes several trips
+  /// to the server, so the profile does not wait for it and keeps a newer
+  /// address that the check has already found.
   Future<void> _loadProfileDetails() async {
     final user = FirebaseAuth.instance.currentUser;
 
@@ -480,6 +503,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Releases the form, the timers and the listeners.
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -490,6 +514,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// Checks for a verified email when the traveller returns, often straight
+  /// from the mail app.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -498,6 +524,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Keeps the theme switch on this page in step with the app's theme.
   void _handleThemeModeChanged() {
     final mode = appThemeModeNotifier.value;
     if (!mounted || mode == _selectedThemeMode) return;
@@ -507,6 +534,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     });
   }
 
+  /// One or two letters for the avatar, taken from the name or else from
+  /// the email address.
   String get _profileInitials {
     final name = _fullName.trim();
     if (name.isNotEmpty) {
@@ -525,6 +554,9 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     return 'U';
   }
 
+  /// How complete the profile is, with a quarter each for name, email, phone
+  /// and date of birth. It counts what is stored, so it only changes once the
+  /// form is saved.
   int get _profileCompletionPercent =>
       25 *
       ((_fullName.trim().isNotEmpty ? 1 : 0) +
@@ -532,6 +564,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           (_hasSavedPhone ? 1 : 0) +
           (_hasSavedDateOfBirth ? 1 : 0));
 
+  /// Applies the chosen theme at once and remembers it for the next start.
   Future<void> _setThemeMode(ThemeMode mode) async {
     if (mode == _selectedThemeMode) return;
 
@@ -543,6 +576,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     await saveThemeModePreference(mode);
   }
 
+  /// Lets the traveller choose a date of birth, starting 18 years ago when
+  /// none is set.
   Future<void> _pickDateOfBirth() async {
     if (_isSavingProfile) return;
 
@@ -587,6 +622,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     });
   }
 
+  /// The date of birth in the phone's date style, or a prompt to choose one.
   String _formattedDateOfBirth(BuildContext context) {
     final dateOfBirth = _dateOfBirth;
 
@@ -597,6 +633,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     return MaterialLocalizations.of(context).formatMediumDate(dateOfBirth);
   }
 
+  /// Accepts an empty phone number, because it is optional, but not
+  /// an invalid one.
   String? _validatePhoneNumber(PhoneNumber? phoneNumber) {
     final number = phoneNumber ?? _phoneController.value;
 
@@ -605,8 +643,12 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     return number.isValid() ? null : 'Enter a valid phone number.';
   }
 
+  /// Returns to the chat page.
   void _goBack() => Navigator.pop(context);
 
+  /// Saves the phone number and date of birth. The data is merged, so this
+  /// also works for an account whose profile was never created, and other
+  /// fields are kept.
   Future<void> _saveProfileDetails() async {
     if (_isSavingProfile) return;
 
@@ -677,6 +719,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Asks for a new email address and the current password, then sends a
+  /// verification link to the new address.
   Future<void> _showChangeEmailDialog() async {
     if (_isSavingProfile) return;
 
@@ -706,6 +750,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) {
+            /// Confirms the password and sends the verification link. The email
+            /// only changes after the link is opened.
             Future<void> submitEmailChange() async {
               if (isSubmitting) return;
 
@@ -934,6 +980,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Turns a Firebase error during an email change into plain words.
   static String _changeEmailErrorMessage(FirebaseAuthException error) =>
       switch (error.code) {
         'invalid-email' => 'Enter a valid new email address.',
@@ -950,6 +997,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         _ => 'Unable to change your email.',
       };
 
+  /// Asks before sending a password reset link to the account's own address.
   Future<void> _showPasswordResetDialog() async {
     final email = FirebaseAuth.instance.currentUser?.email;
 
@@ -1041,6 +1089,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     await _sendPasswordResetEmail(email);
   }
 
+  /// Sends the reset link and says where to look for it.
   Future<void> _sendPasswordResetEmail(String email) async {
     if (_isSendingReset) return;
 
@@ -1070,6 +1119,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Turns a Firebase error during a password reset into plain words.
   static String _passwordResetErrorMessage(FirebaseAuthException error) =>
       switch (error.code) {
         'invalid-email' => 'The account email address is invalid.',
@@ -1082,6 +1132,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         _ => 'Unable to send the password reset email.',
       };
 
+  /// Asks for confirmation, then signs out and returns to the welcome screen.
   Future<void> _showLogoutDialog() async {
     final shouldLogout = await showDialog<bool>(
       context: context,
@@ -1140,6 +1191,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Lets the traveller change their name and shows the new one at once.
   Future<void> _showChangeNameDialog() async {
     final name = await showDialog<String>(
       context: context,
@@ -1151,6 +1203,9 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     _showMessage('Your name was updated.');
   }
 
+  /// Warns that deletion is permanent, asks for the password and signs out
+  /// afterwards. A sign-out error is ignored, because the account no longer
+  /// exists and has no session left to keep.
   Future<void> _showDeleteAccountDialog() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1206,6 +1261,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     if (mounted) AuthGate.resetNavigation(context);
   }
 
+  /// Shows a short success or error message.
   void _showMessage(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -1221,6 +1277,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       );
   }
 
+  /// Builds the page with the header, the personal details, the account actions
+  /// and the theme choice.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1664,6 +1722,8 @@ class _ProfileSafePadding extends StatelessWidget {
   final EdgeInsets padding;
   final Widget child;
 
+  /// Adds the height of the phone's navigation bar below the content, so
+  /// nothing is hidden behind it.
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -1680,6 +1740,7 @@ class _ProfileBackButton extends StatelessWidget {
 
   final VoidCallback onPressed;
 
+  /// Builds the round back button.
   @override
   Widget build(BuildContext context) {
     return TripCircleButton(
@@ -1698,6 +1759,7 @@ class _ProfileSectionLabel extends StatelessWidget {
   final String title;
   final String? subtitle;
 
+  /// Builds a section title that screen readers announce as a heading.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1729,6 +1791,7 @@ class _ProfileLogoutButton extends StatelessWidget {
   final bool busy;
   final VoidCallback? onPressed;
 
+  /// Builds the log out button, which shows progress while signing out.
   @override
   Widget build(BuildContext context) {
     return TripCircleButton(
@@ -1755,6 +1818,7 @@ class _ProfileLeadingIcon extends StatelessWidget {
 
   final IconData icon;
 
+  /// Builds the icon tile at the start of a settings row.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -1771,6 +1835,7 @@ class _ProfileLeadingIcon extends StatelessWidget {
 class _ProfileChevron extends StatelessWidget {
   const _ProfileChevron();
 
+  /// Builds the arrow that marks a row which opens something.
   @override
   Widget build(BuildContext context) {
     return Icon(
@@ -1787,6 +1852,7 @@ class _ProfileSettingSummary extends StatelessWidget {
   final String title;
   final String subtitle;
 
+  /// Builds the title and explanation of a setting.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1819,11 +1885,14 @@ class _ProfileSummary extends StatelessWidget {
   final int detailsAdded;
   final int detailsTotal;
 
+  /// Shows the name, email and profile progress, or placeholders
+  /// while they load.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
+    /// Draws one grey placeholder line.
     Widget bar(double width, double height) => Container(
       width: width,
       height: height,
@@ -1833,6 +1902,7 @@ class _ProfileSummary extends StatelessWidget {
       ),
     );
 
+    /// Builds one figure with its label, such as "75% Complete".
     Widget stat(String value, String label) => Text.rich(
       TextSpan(
         children: [
@@ -1908,6 +1978,7 @@ class _ProfileTravelCard extends StatelessWidget {
   final bool enabled;
   final VoidCallback onTap;
 
+  /// Builds the card that opens the travel preferences.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1970,6 +2041,7 @@ class _ProfileAccountCard extends StatelessWidget {
   final bool deleteEnabled;
   final VoidCallback onDeleteAccount;
 
+  /// Builds the card with the name, email, password and delete actions.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2034,6 +2106,8 @@ class _ProfileMiniRow extends StatelessWidget {
   final bool destructive;
   final VoidCallback onTap;
 
+  /// Builds one account action. It is a single button for screen readers and
+  /// shows progress while its request runs.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2101,6 +2175,7 @@ class _ProfileSectionCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
 
+  /// Builds a card that fills the width of the page.
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -2122,6 +2197,7 @@ class _ThemeModePillSelector extends StatelessWidget {
   final ThemeMode selectedMode;
   final ValueChanged<ThemeMode> onSelected;
 
+  /// Builds the choice between the device, light and dark theme.
   @override
   Widget build(BuildContext context) {
     return TripSegmentedControl<ThemeMode>(
@@ -2153,16 +2229,19 @@ class _ProfileDetailsSkeleton extends StatelessWidget {
 
   final ColorScheme colorScheme;
 
+  /// Shows placeholder rows while the personal details load.
   @override
   Widget build(BuildContext context) {
     final baseColor = colorScheme.surfaceContainerHigh;
 
+    /// Draws one grey placeholder line.
     Widget bar(double width, double height) => Container(
       height: height,
       width: width,
       decoration: BoxDecoration(color: baseColor, borderRadius: AppRadii.pillAll),
     );
 
+    /// Builds a placeholder for one detail with its icon and two lines.
     Widget row(double first, double second) => Row(
       children: [
         Container(

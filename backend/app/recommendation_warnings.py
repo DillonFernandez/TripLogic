@@ -1,10 +1,13 @@
 """Lists traveller requests that a place does not meet or cannot confirm."""
 
+# Tells whether the weather or a requirement speaks clearly against a place.
 def has_conflict(place):
     return ((place.get("weatherSuitability") or {}).get("status") == "unsuitable"
             or any(item["status"] == "conflict" for item in place.get("suitabilityWarnings", [])))
 
 
+# Lists what does not fit or could not be checked, with the most serious points first. Travel time
+# is a warning only when the traveller gave the time they have.
 def suitability_warnings(place, request=None, unverified_preferences=()):
     if request is None and "suitabilityWarnings" in place:
         return place["suitabilityWarnings"]
@@ -12,6 +15,7 @@ def suitability_warnings(place, request=None, unverified_preferences=()):
     timing = getattr(request, "conversation_timing", None)
     time_limited = bool(timing and timing[0] is not None)
 
+    # Adds one warning with its source.
     def add(status, text, source):
         warnings.append({"status": status, "message": text, "evidence": source})
 

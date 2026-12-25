@@ -16,6 +16,9 @@ bearer_security = HTTPBearer(
 )
 
 
+# Checks the sign-in token and returns its data. The revocation check calls Google, so it runs
+# in a thread and does not hold up other requests. Ten seconds of tolerance cover a clock
+# slightly behind Google's.
 async def get_current_user(
     credentials: Annotated[
         HTTPAuthorizationCredentials | None,

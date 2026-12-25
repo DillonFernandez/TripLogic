@@ -20,6 +20,9 @@ class ProfileHeaderArt extends StatelessWidget {
   final String initials;
   final bool loading;
 
+  /// Builds the landscape, the avatar and the travel stickers around it.
+  /// Positions are measured from the bottom, so the picture keeps its place
+  /// when the header grows.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -30,6 +33,8 @@ class ProfileHeaderArt extends StatelessWidget {
         final centre = constraints.maxWidth / 2;
         final base = constraints.maxHeight - 340;
 
+        /// Places one tilted icon, given its distance from the centre and the
+        /// top of the picture.
         Widget sticker(
           IconData icon, {
           required double x,
@@ -171,6 +176,8 @@ class ProfileHeaderArt extends StatelessWidget {
 class _LandscapePainter extends CustomPainter {
   const _LandscapePainter();
 
+  /// Draws the clouds, the dotted route and the hills, scaled to the width
+  /// of the screen.
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
@@ -217,6 +224,7 @@ class _LandscapePainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// The landscape never changes, so it is drawn only once.
   @override
   bool shouldRepaint(_LandscapePainter oldDelegate) => false;
 }
@@ -233,11 +241,14 @@ class ProfilePreferenceChips extends StatelessWidget {
   final List<String> avoided;
   final VoidCallback? onTap;
 
+  /// Builds the chips for places to prefer and to avoid, followed by a button
+  /// to add more.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
+    /// Builds one chip. All of them open the travel preferences.
     Widget chip(IconData icon, String label) => Material(
       color: AppTheme.card(colors),
       shape: StadiumBorder(
@@ -287,6 +298,8 @@ class ProfileRecentTrips extends StatelessWidget {
   final List<StoredConversationSummary> chats;
   final ValueChanged<String> onOpen;
 
+  /// Builds up to three recent chats as tilted cards, with the newest
+  /// in the middle.
   @override
   Widget build(BuildContext context) {
     final ordered = chats.length == 3 ? [chats[1], chats[0], chats[2]] : chats;
@@ -346,6 +359,7 @@ class _TripMemoryCard extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
 
+  /// Builds one card with the name of the chat and the day it was last used.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

@@ -9,6 +9,7 @@ import 'package:trip_logic/widgets/trip_ui.dart';
 class DeleteAccountDialog extends StatefulWidget {
   const DeleteAccountDialog({super.key});
 
+  /// Creates the state that holds the typed password.
   @override
   State<DeleteAccountDialog> createState() => _DeleteAccountDialogState();
 }
@@ -19,12 +20,16 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
   bool _busy = false;
   String? _error;
 
+  /// Releases the password field.
   @override
   void dispose() {
     _password.dispose();
     super.dispose();
   }
 
+  /// Checks the password again, then deletes the account on the server. A
+  /// failure to clear the saved avatar colour is ignored, because the account
+  /// is already gone.
   Future<void> _delete() async {
     if (_busy) return;
     if (_password.text.isEmpty) {
@@ -77,6 +82,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     if (mounted) Navigator.pop(context, true);
   }
 
+  /// Shows why the account was not deleted and lets the traveller try again.
   void _fail(String message) {
     if (!mounted) return;
     setState(() {
@@ -85,6 +91,8 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     });
   }
 
+  /// Builds the dialog, which cannot be closed while the account
+  /// is being deleted.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;

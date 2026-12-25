@@ -3,6 +3,8 @@
 from app.sri_lanka_boundary import is_supported_coordinate
 
 
+# Prepares the points for the map button. Returns None unless every chosen place is really in the
+# itinerary, so the map never shows an incomplete route.
 def navigation_plan(context, itinerary: dict, revision: int) -> dict | None:
     selected = {identity for group in context.request_groups for identity in group.selected_place_ids}
     if not selected or not context.is_confirmed or itinerary.get("travelMode") not in context.travel_modes:

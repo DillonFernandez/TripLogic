@@ -1,3 +1,6 @@
+# Keeps generated Android files and signing keys out of Git.
+
+# Files that Gradle and Flutter create again on every computer, and local paths.
 gradle-wrapper.jar
 /.gradle
 /captures/

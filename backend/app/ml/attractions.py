@@ -15,6 +15,8 @@ class AttractionRanker:
     categories: tuple[str, ...]
     weights: tuple[float, ...]
 
+    # Calculates how well a category fits from the fixed weights. Returns None for unknown
+    # categories and impossible values.
     def utility(self, category: str, signal: float, frequency: float, cosine: float) -> float | None:
         if type(category) is not str or category not in self.categories:
             return None
@@ -30,6 +32,8 @@ class AttractionRanker:
             + weights[3 + index] + weights[3 + len(self.categories) + index] * signal
         )
 
+    # Returns how much a like or avoid changes the score. If a later weights file would reverse or
+    # erase the traveller's choice, it returns None instead.
     def preference_delta(self, category: str, choice: str | None) -> float | None:
         if choice is not None and (type(choice) is not str or choice not in ("like", "avoid")):
             return None
@@ -44,6 +48,7 @@ class AttractionRanker:
         return delta if isfinite(delta) and direction * delta > 0 else None
 
 
+# Loads the weights only when they are enabled and the file matches its recorded checksum.
 def load_ranker(*, enabled: bool = False) -> AttractionRanker | None:
     if enabled is not True:
         return None

@@ -17,10 +17,13 @@ router = APIRouter(prefix="/traveller-preferences")
 Owner = Annotated[dict[str, Any], Depends(get_current_user)]
 
 
+# Points to the saved preferences of an account.
 def reference(db, uid):
     return db.collection("users").document(uid).collection("travelPreferences").document("current")
 
 
+# Prepares a saved profile. Choices learned from an earlier place provider are set aside, because
+# its categories differ from the current ones.
 def _current_profile(stored):
     data = dict(stored or {})
     if data.get("placeSchema") is None:
@@ -30,6 +33,7 @@ def _current_profile(stored):
     return data
 
 
+# Loads the preferences and gives up quickly, because the chat also works without them.
 def read_preferences(db, uid):
     return _current_profile(reference(db, uid).get(timeout=3, retry=None).to_dict())
 
@@ -43,6 +47,7 @@ class PreferenceChange(BaseModel):
     enabled: StrictBool | None = None
     confirmed: StrictBool | None = None
 
+    # Checks that each action has exactly the fields it needs. A reset must be confirmed.
     @model_validator(mode="after")
     def validate_arguments(self):
         present = self.model_fields_set - {"action", "revision"}
@@ -57,6 +62,8 @@ class PreferenceChange(BaseModel):
         return self
 
 
+# Returns the part of the profile that the app shows. Learned choices appear only once
+# they are active.
 def public_profile(data: dict) -> dict:
     return {
         "revision": data.get("revision", "0"),
@@ -67,6 +74,9 @@ def public_profile(data: dict) -> dict:
     }
 
 
+# Saves one change, but only if the preferences are unchanged since the app loaded them.
+# Switching learning or resetting starts a new generation, so replies still in progress cannot
+# bring old choices back.
 @firestore.transactional
 def _change(transaction, document, change):
     data = _current_profile(document.get(transaction=transaction).to_dict())
@@ -92,14 +102,18 @@ def _change(transaction, document, change):
 MAXIMUM_MEMORIES = 40
 
 
+# Returns the facts the traveller asked the app to remember.
 def remembered_facts(profile: dict | None) -> list[str]:
     return [item for item in (profile or {}).get("memories", []) if isinstance(item, str)]
 
 
+# Tells whether two facts say the same, apart from capital letters and full stops.
 def _same_fact(first: str, second: str) -> bool:
     return " ".join(first.casefold().strip(" .").split()) == " ".join(second.casefold().strip(" .").split())
 
 
+# Applies changes to the remembered facts and keeps the latest 40. Without automatic learning, only
+# facts the traveller asked for are saved.
 def merge_memories(facts: list[str], updates: list, *, automatic: bool) -> list[str]:
     result = list(facts)
     for update in updates:
@@ -119,6 +133,7 @@ def merge_memories(facts: list[str], updates: list, *, automatic: bool) -> list[
     return result[-MAXIMUM_MEMORIES:]
 
 
+# Saves the facts only when they have changed.
 @firestore.transactional
 def _save_memories(transaction, document, updates):
     data = _current_profile(document.get(transaction=transaction).to_dict())
@@ -129,10 +144,13 @@ def _save_memories(transaction, document, updates):
     return facts
 
 
+# Updates the remembered facts of an account and returns them.
 def update_memories(db, uid, updates) -> list[str]:
     return _save_memories(db.transaction(), reference(db, uid), updates)
 
 
+# Prepares learned choices, which are saved together with the reply. Returns nothing if learning was
+# switched off or reset in the meantime.
 def stage_learning(transaction, db, uid, baseline, events):
     document = reference(db, uid)
     data = _current_profile(document.get(transaction=transaction).to_dict())
@@ -145,6 +163,7 @@ def stage_learning(transaction, db, uid, baseline, events):
     return document, {**data, "learning": updated, "revision": uuid4().hex}
 
 
+# Returns the travel preferences for the app.
 @router.get("")
 def get_preferences(user: Owner):
     try:
@@ -153,6 +172,7 @@ def get_preferences(user: Owner):
         raise HTTPException(503, "Travel preferences could not be loaded.") from exc
 
 
+# Changes one travel preference and returns the new state.
 @router.post("")
 def update_preferences(change: PreferenceChange, user: Owner):
     try:

@@ -1,5 +1,6 @@
 # Keeps build output, local tools and secrets out of Git.
 
+# Flutter and Dart build output, caches and generated documentation.
 **/doc/api/
 .dart_tool/
 .flutter-plugins-dependencies
@@ -10,6 +11,7 @@
 app.*.symbols
 app.*.map.json
 
+# Android build output and the local Kotlin and Firebase folders.
 /android/build/
 /android/app/debug
 /android/app/profile
@@ -17,6 +19,7 @@ app.*.map.json
 .kotlin/
 .firebase/
 
+# Python caches, virtual environments and coverage data of the backend.
 __pycache__/
 *.pyc
 .venv/
@@ -26,6 +29,7 @@ venv/
 .mypy_cache/
 .coverage
 
+# Editor settings, which differ on every computer.
 *.iml
 *.ipr
 *.iws
@@ -33,15 +37,18 @@ venv/
 .vscode/
 .history
 
+# Log files and temporary copies.
 *.log
 *.swp
 *.bak
 *.tmp
 
+# Compiled Java files and leftovers from macOS and Flutter tools.
 *.class
 .DS_Store
 migrate_working_dir/
 
+# Secrets and Firebase files that must never be shared. Example files without real values stay tracked.
 .env
 .env.*
 !.env.example

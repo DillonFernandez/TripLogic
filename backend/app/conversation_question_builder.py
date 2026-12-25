@@ -46,6 +46,8 @@ QUESTION_BY_MISSING_FIELD: dict[str, str] = {
 }
 
 
+# Chooses the next question. The AI's own wording is used only when it asks for something that
+# is really missing.
 def build_next_question(
     context: TravelContext,
     proposed_next_question: str | None = None,
@@ -71,6 +73,9 @@ def build_next_question(
     return None
 
 
+# Tells whether the AI's question asks for exactly one missing detail and nothing the app does not
+# handle, such as bookings or budgets. Topics are found by English words, so a question in another
+# language is accepted without them. Unknown wording falls back to the standard question.
 def is_relevant_question(context: TravelContext, question: str | None) -> bool:
     if not question or question.count("?") != 1 or not question.rstrip().endswith("?") or asks_for_headcount(question):
         return False

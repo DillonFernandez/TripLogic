@@ -43,6 +43,7 @@ class LocationResolution:
     candidates: tuple[str, ...] = ()
     candidate_locations: tuple[TravelLocation, ...] = ()
 
+    # Tells whether exactly one usable location was found.
     @property
     def is_verified(self) -> bool:
         return (
@@ -52,6 +53,9 @@ class LocationResolution:
         )
 
 
+# Finds a place by name, first as a town, then as a landmark or station, which can also be a
+# starting point. The town lookup misses some beaches and knows only an inland namesake of others,
+# so beaches are checked separately.
 async def resolve_sri_lankan_location(
     query: str,
 ) -> LocationResolution:
@@ -72,6 +76,7 @@ async def resolve_sri_lankan_location(
     ) for beach in await mapped_beaches(query)
         if is_supported_coordinate(beach["latitude"], beach["longitude"])]
 
+    # Tells whether a town and a beach lie next to each other and mean the same area.
     def beside(town: TravelLocation, beach: TravelLocation) -> bool:
         return max(abs(town.latitude - beach.latitude), abs(town.longitude - beach.longitude)) < 0.05
 
@@ -91,6 +96,7 @@ async def resolve_sri_lankan_location(
                               candidates=tuple(choice.display_name for choice in choices), candidate_locations=choices)
 
 
+# Looks up a town. If nothing is found, it tries again without words such as "beach" or "city".
 async def _resolve_town(
     query: str,
 ) -> LocationResolution:
@@ -118,6 +124,7 @@ async def _resolve_town(
     return resolution
 
 
+# Finds a hotel, landmark or other venue, near the given town if there is one.
 async def resolve_sri_lankan_venue(
     query: str, *, hotel: bool = False, landmark: bool = False,
 ) -> LocationResolution:
@@ -144,6 +151,8 @@ _LANDMARK = re.compile(
     r"hospital|harbor|market|marketplace|shopping center|shopping mall|stadium)\b", re.I)
 
 
+# Returns the name as written and in a plain form without a second script, the country or a
+# different word for station or hotel.
 def _venue_spellings(value: str) -> tuple[str, str]:
     """The name as written, then without a second script, a country or a different
     word for station or hotel.
@@ -155,11 +164,15 @@ def _venue_spellings(value: str) -> tuple[str, str]:
     return exact, plain
 
 
+# Finds the best group of name matches and tells whether the traveller must choose. "Temple of the
+# Tooth" also finds the Temple of the Sacred Tooth Relic, because all its words are in that name.
 def _closest_venues(name: str, places: list[dict[str, Any]], *, hotel: bool) -> tuple[list[dict[str, Any]], bool]:
     """The best group of name matches, and whether the traveller must choose."""
     exact, plain = _venue_spellings(name)
     found = [(place, *_venue_spellings(place.get("name") or "")) for place in places]
 
+    # Tells whether the record is a place to stay or eat, which often borrows the name
+    # of a landmark.
     def lodging(place: dict[str, Any]) -> bool:
         return any(re.search(r"\b(?:hotel|resort|lodging|guest ?house|hostel|restaurant|caf[eé]|eatery)\b",
                              str(item.get("name", "")), re.I) for item in place.get("categories", []))
@@ -180,13 +193,18 @@ def _closest_venues(name: str, places: list[dict[str, Any]], *, hotel: bool) -> 
     return [place for place, _ in close[:5]], True
 
 
+# Takes the road from an address without its house number.
 def _road_name(address: object) -> str:
     text = _normalize_location_text(str(address or "")).split(",")
     road = next((part.strip() for part in text if re.search(r"[a-z]", part)), "")
     return re.sub(r"\brd\b", "road", re.sub(r"^[\d/ ]+[a-z]?\s+", "", road)).strip()
 
 
+# Reduces the matching records to different venues and verifies the only one, or asks which one is
+# meant. "Kandy (Colombo Street)" is still named Kandy. Of two pins for one street address, the
+# mapped OpenStreetMap one is kept.
 def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: bool = False) -> LocationResolution:
+    # Simplifies a name for comparison.
     def identity(value: str) -> str:
         return _normalize_location_text(value).removeprefix("the ")
 
@@ -197,6 +215,7 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
         place | {"name": re.sub(r"\s+\([^()]+\)$", "", place.get("name") or "")} for place in hotels_only], hotel=hotel)
     names = {place.get("id"): place.get("name") for place in places}
 
+    # Simplifies a hotel name and ignores the word hotel or resort at its end.
     def hotel_identity(value: str) -> str:
         return re.sub(r" (?:hotel|resort)$", "", identity(value))
 
@@ -244,6 +263,10 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
     return LocationResolution(LocationResolutionStatus.AMBIGUOUS, candidates=tuple(p.display_name for p in candidates), candidate_locations=candidates)
 
 
+# Chooses the town that fits best or offers the possible ones. "Sigiriya Airport" does not compete
+# with an exact match for "Sigiriya", nor does a suburb inside the named town. Rank alone does not
+# decide, because a village and a large town can share a name, so only duplicate records of one
+# place are merged.
 def resolve_location_results(
     *,
     query: str,
@@ -313,6 +336,7 @@ def resolve_location_results(
     )
 
 
+# Turns a town record into a verified location.
 def _build_travel_location(
     result: dict[str, Any],
 ) -> TravelLocation:
@@ -338,6 +362,7 @@ def _build_travel_location(
     )
 
 
+# Tells whether a result has a name and coordinates inside Sri Lanka.
 def _is_valid_result(
     result: dict[str, Any],
 ) -> bool:
@@ -360,6 +385,7 @@ def _is_valid_result(
     )
 
 
+# Tells whether a result belongs to Sri Lanka.
 def _is_sri_lankan_result(
     result: dict[str, Any],
 ) -> bool:
@@ -370,6 +396,8 @@ def _is_sri_lankan_result(
     return country_code.upper() == "LK"
 
 
+# Scores how well a town fits the name and the district given with it. Returns None when they
+# do not match.
 def _match_evidence(
     *,
     locality_query: str,
@@ -431,10 +459,13 @@ def _match_evidence(
     )
 
 
+# Removes words such as "district", so "Matale" and "Matale District" are equal.
 def _admin_identity(value: str) -> str:
     return re.sub(r"\s+(?:district|province|division)$", "", value).strip()
 
 
+# Tells whether two records describe the same town. A record without district details also counts as
+# the town of the same name beside it.
 def _same_locality(first: dict, second: dict) -> bool:
     name1 = _without_generic_locality_suffix(_normalize_location_text(str(first.get("name") or "")))
     name2 = _without_generic_locality_suffix(_normalize_location_text(str(second.get("name") or "")))
@@ -448,6 +479,8 @@ def _same_locality(first: dict, second: dict) -> bool:
     ) < reach ** 2
 
 
+# Reads which of the offered locations the traveller means, by number or by name. An unclear
+# reply chooses nothing.
 def choose_location_candidate(location: TravelLocation, text: str) -> TravelLocation | None:
     candidates = location.verification_candidates
     if not candidates:
@@ -470,6 +503,7 @@ def choose_location_candidate(location: TravelLocation, text: str) -> TravelLoca
     return matches[0] if len(matches) == 1 else None
 
 
+# Separates the town from the district or country after a comma.
 def _query_parts(
     normalized_query: str,
 ) -> tuple[str, tuple[str, ...]]:
@@ -485,6 +519,7 @@ def _query_parts(
     return parts[0], parts[1:]
 
 
+# Removes endings such as "city" or "town".
 def _without_generic_locality_suffix(
     value: str,
 ) -> str:
@@ -495,6 +530,7 @@ def _without_generic_locality_suffix(
     return value
 
 
+# Returns trimmed text, or None when it is empty.
 def _optional_text(
     value: Any,
 ) -> str | None:
@@ -503,6 +539,7 @@ def _optional_text(
     return normalized or None
 
 
+# Returns the population only when it is a plausible number.
 def _population_or_none(
     value: Any,
 ) -> int | None:
@@ -516,6 +553,7 @@ def _population_or_none(
     return value
 
 
+# Simplifies text for comparison but keeps commas, which separate the town from its district.
 def _normalize_location_text(
     value: str,
 ) -> str:

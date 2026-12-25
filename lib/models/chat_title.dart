@@ -29,6 +29,9 @@ final _kept = RegExp(
 );
 final _emojiMarks = RegExp('[\u{FE0E}\u{FE0F}\u{20E3}]');
 
+/// Cleans up a suggested or typed chat name. Emojis and stray symbols are
+/// dropped, but marks inside a word stay, such as "Sigiriya's", "2.5" and the
+/// joiner used in Sinhala.
 String tidyChatTitle(String text) {
   final words = text
       .replaceAll('&', ' and ')
@@ -51,6 +54,7 @@ String tidyChatTitle(String text) {
   ].join(' ');
 }
 
+/// Returns the tidied name, or null when it breaks the rule of 2 to 4 words.
 String? validChatTitle(String text) {
   final title = tidyChatTitle(text);
   final words = title.isEmpty ? 0 : title.split(' ').length;

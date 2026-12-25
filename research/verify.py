@@ -11,6 +11,8 @@ import sys
 from app.ml.attractions import load_ranker
 
 
+# Checks the published files against their checksums and repeats the test scores with the
+# backend's own code.
 def verify(root: Path) -> None:
     manifest = json.loads((root / "manifest.json").read_text())
     for name, digest in manifest["files"].items():

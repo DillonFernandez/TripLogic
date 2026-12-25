@@ -55,6 +55,8 @@ class Route:
     work_seconds: int = 0
 
 
+# Sets the hours, start, end and hotels of every day. A late arrival or early departure can leave no
+# visiting time on the first or last day.
 def _days(context: TravelContext, origin: Venue, end: Venue, nights: dict[date, Stay]) -> list[Day]:
     start_date, end_date = context.trip_start_date, context.trip_end_date
     count = (end_date - start_date).days + 1
@@ -82,14 +84,18 @@ def _days(context: TravelContext, origin: Venue, end: Venue, nights: dict[date, 
     return days
 
 
+# Returns the coordinates of a place in either of its two forms.
 def _point(venue: Venue | dict) -> Point:
     return (venue["latitude"], venue["longitude"]) if isinstance(venue, dict) else venue[1:]
 
 
+# Returns a place with named fields for the saved itinerary.
 def _location(venue: Venue) -> dict:
     return dict(zip(("name", "latitude", "longitude"), venue, strict=True))
 
 
+# Loads the travel times and distances between all places. A failed or incomplete answer keeps the
+# choices and asks what to do next.
 async def _matrices(points, mode):
     if len(points) > MAXIMUM_MATRIX_LOCATIONS:
         raise ItineraryNotFeasible(
@@ -120,6 +126,8 @@ class Schedule:
     indexes: dict[Point, int]
     forecasts: dict | None = None
 
+    # Adds check-in or checkout, with waiting time until the room is ready. A requested time that is
+    # already missed makes this route impossible.
     def _accommodation(self, route: Route, day: Day, stay: Stay | None, *, check_in: bool) -> Route | None:
         if stay is None:
             return route
@@ -135,6 +143,7 @@ class Schedule:
                             name=stay.venue[0], activity=label, stayId=stay.identity,
                             timingSource="traveller" if requested else "planningEstimate")
 
+    # Adds one step to the timeline. Free time as long as a rest also counts as a rest.
     def _append(self, route: Route, kind: str, seconds: int, **detail) -> Route:
         if not seconds and kind != "travel":
             return route
@@ -145,6 +154,8 @@ class Schedule:
         work = 0 if free else route.work_seconds + seconds
         return Route(finish, route.distance, (*route.events, event), route.visits, route.mask, work)
 
+    # Adds the journey to the next place with its buffer, and a rest first when the traveller has
+    # been active for too long.
     def _leg(self, route: Route, origin: Point, destination: Point, name: str) -> Route | None:
         if origin == destination:
             return route
@@ -160,6 +171,8 @@ class Schedule:
         route = self._append(route, "buffer", buffer)
         return Route(route.finish, route.distance + distance, route.events, route.visits, route.mask, route.work_seconds)
 
+    # Adds a visit with its journey. A restaurant must fit a mealtime that is still free. If it
+    # comes first, the traveller leaves later instead of waiting there.
     def visit(self, route: Route, origin: Point, index: int, day: Day, share: float) -> Route | None:
         candidate, before = self.candidates[index], route
         route = self._leg(route, origin, _point(candidate), candidate["name"])
@@ -201,6 +214,8 @@ class Schedule:
         return Route(route.finish, route.distance, route.events, (*route.visits, stop), route.mask | (1 << index),
                      route.work_seconds)
 
+    # Finds the best route of a day for each set of places. Only the most promising partial routes
+    # are kept, so many stops do not take too long.
     def options(self, day: Day, remaining: int, share: float) -> list[Route]:
         departure = self._accommodation(Route(day.start), day, day.check_out, check_in=False)
         if departure is None or departure.finish > day.deadline:
@@ -233,6 +248,8 @@ class Schedule:
             partial = sorted(successors.values(), key=lambda pair: self.score(pair[0]))[:_SEARCH_WIDTH]
         return list(best.values())
 
+    # Counts visits with a missing forecast, high risk or moderate risk, in that
+    # order of importance.
     def risk(self, routes: tuple[Route, ...]) -> tuple[int, int, int]:
         if self.forecasts is None:
             return (0, 0, 0)
@@ -241,16 +258,22 @@ class Schedule:
                 sum(period["status"] == "high" for period in periods),
                 sum(period["status"] == "moderate" for period in periods))
 
+    # Returns the expected weather during one visit.
     def conditions(self, stop: dict) -> dict:
         return visit_weather((self.forecasts or {}).get(_point(stop), {}),
                              datetime.fromisoformat(stop["visitStart"]), datetime.fromisoformat(stop["visitEnd"]))
 
+    # Ranks routes of a day by weather, access information, finish time and distance.
     def score(self, route: Route) -> tuple:
         return (self.risk((route,)), access_order_penalty(route.visits), route.finish, route.distance, route.mask)
 
+    # Spreads the places over the days. An even spread keeps every day in use, and filling the early
+    # days first is only for tight trips.
     def allocate(self, days: list[Day], share: float) -> tuple[Route, ...] | None:
         return self._allocate(days, share, even=True) or self._allocate(days, share, even=False)
 
+    # Builds the trip day by day and keeps the most promising combinations. Combinations that leave
+    # too many places for the remaining days are dropped.
     def _allocate(self, days: list[Day], share: float, *, even: bool) -> tuple[Route, ...] | None:
         all_stops = (1 << len(self.candidates)) - 1
         paths = {0: ()}
@@ -273,6 +296,8 @@ class Schedule:
                 return None
         return paths.get(all_stops)
 
+    # Ranks whole trips. A more even load per day wins when the difference in travel or
+    # waiting is small.
     def rank(self, days, routes):
         load_penalty = 600 * sum(max(0, route.mask.bit_count() - 1) ** 2 for route in routes)
         empty_days = sum(not route.mask for route in routes)
@@ -287,6 +312,7 @@ class Schedule:
         )
 
 
+# Returns one day with its times and totals in the form that is saved and shown on the map.
 def _day_data(day: Day, route: Route) -> dict:
     totals = {key: sum(event["seconds"] for event in route.events if event["type"] == category)
               for key, category in (("travelSeconds", "travel"), ("visitSeconds", "visit"), ("restSeconds", "rest"),
@@ -301,6 +327,8 @@ def _day_data(day: Day, route: Route) -> dict:
             "overnightBase": day.overnight.data() if day.overnight else None, **totals}
 
 
+# Writes the itinerary as text, with weather and access notes at the end. Neighbouring buffers
+# become one line.
 def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
     lines = ["Your multi-day itinerary (Sri Lanka local time)"]
     for day, route in zip(days, routes, strict=True):
@@ -379,6 +407,8 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
     return "\n".join(lines)
 
 
+# Builds an itinerary for several days. Visits are shortened step by step until everything fits. A
+# short morning may leave no lunch or dinner time, so breakfast is used instead.
 async def build_multi_day_itinerary(
     context: TravelContext, selected_results: dict | None,
 ) -> tuple[str, dict]:

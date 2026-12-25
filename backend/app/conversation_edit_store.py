@@ -28,18 +28,22 @@ class HistoricalEdit:
     claim_token: str | None = None
 
 
+# Points to a chat of this traveller.
 def _chat(uid: str, chat_id: str) -> Any:
     return store.firestore_db.collection("users").document(uid).collection("chats").document(chat_id)
 
 
+# Points to the message that is being edited.
 def _message(chat: Any, request: ConversationTurnRequest) -> Any:
     return chat.collection("messages").document(request.traveller_message_id)
 
 
+# Points to the document that marks an edit in progress.
 def _claim_reference(chat: Any) -> Any:
     return chat.collection("editClaims").document("active")
 
 
+# Claims the chat for one edit, so two edits cannot run at the same time.
 def reserve_edit(edit: HistoricalEdit) -> HistoricalEdit:
     token = uuid4().hex
     try:
@@ -49,6 +53,9 @@ def reserve_edit(edit: HistoricalEdit) -> HistoricalEdit:
     return replace(edit, claim_token=token)
 
 
+# Writes the claim if the chat is unchanged and free. It ends after five minutes, so the chat
+# recovers if the server stops before it saves a plan. It does not change the time limits of the AI
+# or other services.
 @firestore.transactional
 def _reserve_edit(transaction: Any, edit: HistoricalEdit, token: str) -> None:
     chat = edit.state.chat_reference
@@ -65,6 +72,7 @@ def _reserve_edit(transaction: Any, edit: HistoricalEdit, token: str) -> None:
     transaction.set(claim, {"token": token, "expiresAt": now + timedelta(minutes=5)})
 
 
+# Removes the claim, but only if it still belongs to this edit.
 @firestore.transactional
 def _release_edit(transaction: Any, edit: HistoricalEdit) -> None:
     claim = _claim_reference(edit.state.chat_reference)
@@ -73,6 +81,8 @@ def _release_edit(transaction: Any, edit: HistoricalEdit) -> None:
         transaction.delete(claim)
 
 
+# Gives the chat free after a failed edit. An error here is harmless, because the claim
+# ends by itself.
 def release_edit(edit: HistoricalEdit) -> None:
     try:
         _release_edit(store.firestore_db.transaction(), edit)
@@ -80,6 +90,7 @@ def release_edit(edit: HistoricalEdit) -> None:
         pass
 
 
+# Creates the error for an old message whose original trip details are unknown.
 def _unavailable_history() -> HTTPException:
     return HTTPException(
         status_code=409,
@@ -87,6 +98,9 @@ def _unavailable_history() -> HTTPException:
     )
 
 
+# Works out the trip details before an old message that has no checkpoint, from the receipt of the
+# message before it. Older receipts do not hold the page position or selected results, so those are
+# never guessed and the edit is refused instead.
 def _legacy_checkpoint(
     state: store.ConversationState, request: ConversationTurnRequest, message: dict[str, Any],
 ) -> dict[str, Any]:
@@ -138,6 +152,7 @@ def _legacy_checkpoint(
     return store.turn_checkpoint(replace(state, context=previous.context), request, None)
 
 
+# Finds the trip details that applied when a message failed, so it can be edited like any other.
 def _undelivered_checkpoint(
     state: store.ConversationState, request: ConversationTurnRequest,
 ) -> dict[str, Any] | None:
@@ -158,6 +173,9 @@ def _undelivered_checkpoint(
             "travellerMessageSequence": request.traveller_message_sequence}
 
 
+# Checks that the message may be edited and loads the trip as it was before it. The reads run
+# together because none depends on another. The ordering fields are checked first, because Firestore
+# leaves documents without them out of range queries and the cleanup would silently skip them.
 def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> HistoricalEdit:
     try:
         state = store.load_conversation_state(uid=uid, request=request)
@@ -222,6 +240,8 @@ def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> Hi
         raise HTTPException(status_code=503, detail="Unable to read the conversation at this time.") from error
 
 
+# Saves the edited reply and finishes the cleanup. Sending the same edit twice returns
+# the first result.
 def persist_historical_edit(
     edit: HistoricalEdit,
     request: ConversationTurnRequest,
@@ -245,6 +265,8 @@ def persist_historical_edit(
         raise HTTPException(status_code=503, detail="Unable to finish saving the edit. Reopen the chat to retry.") from error
 
 
+# Saves the whole plan and locks the chat before anything is deleted, so the server can resume
+# after an interruption.
 @firestore.transactional
 def _begin_edit(transaction: Any, edit: HistoricalEdit, request: ConversationTurnRequest,
                 response: ConversationTurnResponse, pages: tuple[dict | None, dict] | None,
@@ -285,6 +307,7 @@ def _begin_edit(transaction: Any, edit: HistoricalEdit, request: ConversationTur
     return None
 
 
+# Refuses to continue when the unfinished edit is a different one.
 def _require_same_edit(journal: dict[str, Any], request: ConversationTurnRequest) -> None:
     saved = ConversationTurnRequest.model_validate(journal.get("request"))
     if (saved.request_id, saved.turn_id, saved.text, saved.traveller_message_id,
@@ -295,6 +318,8 @@ def _require_same_edit(journal: dict[str, Any], request: ConversationTurnRequest
         raise HTTPException(status_code=409, detail="The conversation changed. Reopen it before editing.")
 
 
+# Finishes an interrupted edit in small steps. If a step is too large for Firestore, it is halved
+# and tried again.
 def resume_pending_edit(
     *, uid: str, chat_id: str, matching_request: ConversationTurnRequest | None = None,
 ) -> None:
@@ -328,6 +353,8 @@ def resume_pending_edit(
         raise HTTPException(status_code=503, detail="Unable to finish saving the edit. Reopen the chat to retry.") from error
 
 
+# Deletes one part of the replaced messages. When none are left, it saves the new text and reply and
+# unlocks the chat.
 @firestore.transactional
 def _finish_edit_chunk(transaction: Any, chat: Any, journal: Any, uid: str, chunk: int) -> bool:
     chat_snapshot, plan_snapshot = store._read_together(transaction, chat, journal)
@@ -339,6 +366,7 @@ def _finish_edit_chunk(transaction: Any, chat: Any, journal: Any, uid: str, chun
     request = ConversationTurnRequest.model_validate(plan.get("request"))
     cut = request.traveller_message_sequence
 
+    # Finds the next documents after the edited message that must be removed.
     def replaced(collection: tuple[str, str, str]) -> list[Any]:
         name, field, comparison = collection
         query = chat.collection(name).where(filter=FieldFilter(field, comparison, cut)).limit(chunk)

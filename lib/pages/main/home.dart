@@ -28,6 +28,8 @@ import 'package:trip_logic/widgets/edit_conversation_message_dialog.dart';
 import 'package:trip_logic/widgets/itinerary_text_view.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
+/// Whether the message text should appear. Place cards already say the same, so
+/// their text is hidden unless it holds an extra notice.
 bool shouldRenderConversationMessageText(ConversationMessage message) {
   return message.type == ConversationMessageType.itinerary ||
       message.data['showRecommendationNotice'] == true ||
@@ -59,13 +61,18 @@ class _ChatEntry {
   bool emptyDraft = false;
   final List<ConversationMessage> messages;
 
+  /// The name for the chat list. A chat that only waits for the phone's
+  /// location says so until it is renamed.
   String get displayTitle => emptyDraft && !titleManuallyRenamed
       ? 'Waiting for your location'
       : title;
 
+  /// Whether this chat already has a place to search around.
   bool get hasSearchArea => _hasSearchArea(travelContext);
 }
 
+/// Whether the trip has a starting point or a searched area, so "nearby" can
+/// refer to it.
 bool _hasSearchArea(TravelContext context) =>
     context.hasStartingLocation ||
     context.requestGroups.any((group) => group.hasSearchLocation);
@@ -73,6 +80,7 @@ bool _hasSearchArea(TravelContext context) =>
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
+  /// Creates the state that holds the chats and the message being typed.
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -106,6 +114,8 @@ class _HomePageState extends State<HomePage> {
   AppStatus? _drawerFeedbackStatus;
   IconData? _drawerFeedbackIcon;
 
+  /// Starts the services and the chat list. When the app returns to the front,
+  /// it also continues an unfinished edit or location request.
   @override
   void initState() {
     super.initState();
@@ -130,6 +140,7 @@ class _HomePageState extends State<HomePage> {
     _startWatchingChats();
   }
 
+  /// Stops all listeners and timers when the traveller leaves the chat page.
   @override
   void dispose() {
     _appLifecycle.dispose();
@@ -143,6 +154,8 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  /// Keeps the chat list up to date with Firestore. Updates for an account that
+  /// has since signed out are ignored.
   void _startWatchingChats() {
     final user = FirebaseAuth.instance.currentUser;
 
@@ -164,6 +177,9 @@ class _HomePageState extends State<HomePage> {
         );
   }
 
+  /// Updates the chat list from Firestore without losing the open chat or
+  /// unsaved chats. Unanswered location requests leave empty chats, so only the
+  /// latest one from the past day is listed.
   void _applyStoredChats(List<StoredConversationSummary> storedChats) {
     if (!mounted) {
       return;
@@ -242,6 +258,9 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Scrolls to the newest message. The list only estimates the height of
+  /// messages it has not laid out, so this repeats until the real end is
+  /// reached or the traveller scrolls.
   void _scrollToLatestMessage() {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!_scrollController.hasClients) {
@@ -265,6 +284,7 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  /// Opens the profile, then the recent chat that was tapped there, if any.
   Future<void> _openProfile() async {
     final id = await Navigator.of(context).push<String>(
       PageRouteBuilder<String>(
@@ -284,6 +304,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Opens the chat search with all saved chats, then the chat that was chosen.
   Future<void> _openSearch() async {
     final id = await Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -310,10 +331,13 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Opens the side menu.
   void _openMenu() {
     _scaffoldKey.currentState?.openDrawer();
   }
 
+  /// Whether the chat has a real name rather than a placeholder such
+  /// as "New Chat".
   bool _hasMeaningfulChatTitle(_ChatEntry entry) {
     if (entry.titleManuallyRenamed || entry.titleAutomaticallyAssigned) {
       return true;
@@ -327,14 +351,18 @@ class _HomePageState extends State<HomePage> {
         !title.startsWith('new trip ');
   }
 
+  /// The chat that is open now.
   _ChatEntry get _selectedChat {
     return _chatHistory[_selectedChatIndex];
   }
 
+  /// The messages of the open chat.
   List<ConversationMessage> get _selectedMessages {
     return _selectedChat.messages;
   }
 
+  /// Whether the send button works. It waits while another message, an edit or
+  /// a location request is still running.
   bool get _canSendMessage {
     return !_isSendingMessage &&
         !_selectedChat.pendingEdit &&
@@ -342,6 +370,8 @@ class _HomePageState extends State<HomePage> {
         _messageController.text.trim().isNotEmpty;
   }
 
+  /// Sends the typed message, or asks for the phone's location first when the
+  /// message needs it.
   Future<void> _handleSendPressed() async {
     if (!_canSendMessage) {
       return;
@@ -371,6 +401,9 @@ class _HomePageState extends State<HomePage> {
     await _sendConversationMessage(selectedChat, user.uid, messageText);
   }
 
+  /// Saves a request that needs the phone's location before asking for it, so
+  /// it survives if Android closes the app. A new chat gets its ID early, so
+  /// the chat list keeps it.
   Future<void> _requestGps(_ChatEntry entry, String uid, String text) async {
     setState(() => _gpsInProgress = true);
     try {
@@ -418,6 +451,9 @@ class _HomePageState extends State<HomePage> {
     await _completeGps(entry, uid, requestPermission: true);
   }
 
+  /// Brings back a location request that was still waiting when the chat
+  /// was left. After a timeout or a failed fix, the traveller decides when
+  /// to try again.
   Future<void> _restoreGps(_ChatEntry entry, String uid) async {
     final chatId = entry.id;
     if (chatId == null ||
@@ -447,6 +483,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Gets the location and sends the waiting request with it. The result is
+  /// dropped if the traveller has changed chat, account or app meanwhile.
   Future<void> _completeGps(
     _ChatEntry entry,
     String uid, {
@@ -521,6 +559,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Opens the phone's location or app settings. The waiting request is kept
+  /// even if Android cannot open them.
   Future<void> _openGpsSettings(
     _ChatEntry entry, {
     required bool appSettings,
@@ -539,6 +579,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Whether to show the Google Maps button. Only the newest itinerary for the
+  /// current trip details may offer it.
   bool _canOfferNavigation(ConversationMessage message) {
     final entry = _selectedChat;
     return entry.hasServerTranscript &&
@@ -553,6 +595,8 @@ class _HomePageState extends State<HomePage> {
         !entry.messages.any((item) => item.sequence > message.sequence);
   }
 
+  /// Lets the traveller choose a part of the route and opens it in Google Maps,
+  /// after checking that the plan is still current.
   Future<void> _openItineraryNavigation(
     ConversationMessage message,
     Map plan,
@@ -675,6 +719,9 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Saves a message, sends it to the backend and shows the reply. If the
+  /// location cannot be refreshed, the first one is used, and a named place
+  /// ends any wait for GPS.
   Future<void> _sendConversationMessage(
     _ChatEntry selectedChat,
     String uid,
@@ -765,9 +812,9 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  /// Whether a reply for this turn is still on its way, so it must not be
-  /// shown as unconfirmed. This includes the moment while a new message is
-  /// being saved, before its turn ID is known.
+  /// Whether a reply for this turn is still on its way, so it must not be shown
+  /// as unconfirmed. This includes the moment while a new message is being
+  /// saved, before its turn ID is known.
   bool _isTurnInFlight(String turnId) =>
       turnId == _activeTurnId ||
       _answeredTurnIds.contains(turnId) ||
@@ -775,6 +822,8 @@ class _HomePageState extends State<HomePage> {
           identical(_sendingChat, _selectedChat) &&
           !_earlierTurnIds.contains(turnId));
 
+  /// Finds a saved message that never got its reply, for example because the
+  /// app was closed, so the traveller can continue it.
   ConversationMessage? _pendingTurn(_ChatEntry entry) {
     if (entry.messages.length < 2 || entry.pendingEdit) return null;
     final loading = entry.messages.last;
@@ -791,6 +840,8 @@ class _HomePageState extends State<HomePage> {
     return traveller;
   }
 
+  /// Sends an unanswered message again with its original IDs, so the backend
+  /// does not process it twice.
   Future<void> _continuePendingTurn(ConversationMessage traveller) async {
     final entry = _selectedChat;
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -854,6 +905,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Explains why a location request is waiting and offers the matching way
+  /// forward, such as opening the settings.
   Widget _pendingGpsNotice(_ChatEntry entry) {
     final pending = entry.pendingGps!;
     final failure = pending.failure;
@@ -940,6 +993,9 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Copies the saved details into the chat entry unless they are older than
+  /// what is shown. Messages of a chat with an unfinished edit are hidden,
+  /// because they may be out of date.
   void _applySummary(_ChatEntry entry, StoredConversationSummary summary) {
     if (summary.contextRevision < entry.travelContext.revision) return;
     entry
@@ -961,6 +1017,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Opens a saved chat and continues any edit or location request that was
+  /// left unfinished in it.
   Future<void> _openStoredChat(
     _ChatEntry entry, {
     bool closeDrawer = false,
@@ -980,6 +1038,9 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Follows the messages of the open chat. A chat that was just opened starts
+  /// at its newest message, because the list would keep the scroll position of
+  /// the previous one.
   void _watchSelectedTranscript() {
     final entry = _selectedChat;
     if (!identical(entry, _shownChat)) {
@@ -992,6 +1053,8 @@ class _HomePageState extends State<HomePage> {
       _transcript.stop();
       return;
     }
+    /// Whether this chat and account are still the ones on screen, so a late
+    /// update cannot reach another chat.
     bool isCurrent() =>
         mounted &&
         identical(_selectedChat, entry) &&
@@ -1041,6 +1104,9 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Lets the traveller change a sent message and asks the backend to plan
+  /// again from there. Nothing is sent if the chat changed while the
+  /// dialog was open.
   Future<void> _editMessage(ConversationMessage message) async {
     final entry = _selectedChat;
     final chatId = entry.id;
@@ -1109,6 +1175,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Asks the backend to finish an edit that was interrupted. Each chat has
+  /// only one such request at a time.
   Future<void> _resumePendingEdit(_ChatEntry entry, String uid) async {
     final chatId = entry.id;
     if (!entry.pendingEdit ||
@@ -1130,6 +1198,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Forgets a waiting location request. A failure of the phone's storage is
+  /// ignored, because it cannot undo what was already saved.
   Future<void> _clearGpsIntent(
     _ChatEntry entry,
     String uid,
@@ -1142,6 +1212,7 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() => entry.pendingGps = null);
   }
 
+  /// Shows an empty chat, reusing an unused one instead of adding another.
   void _startNewChat() {
     final existingBlankIndex = _chatHistory.indexWhere(
       (entry) =>
@@ -1163,6 +1234,9 @@ class _HomePageState extends State<HomePage> {
     Navigator.of(context).pop();
   }
 
+  /// Deletes a chat on the server and then from the list. Its live connection
+  /// stops first, because a deleted chat can no longer be read, which would
+  /// look like lost internet.
   Future<void> _deleteChat(int index, {bool fromDrawer = false}) async {
     if (index < 0 || index >= _chatHistory.length) {
       return;
@@ -1256,6 +1330,7 @@ class _HomePageState extends State<HomePage> {
     _showSuccessMessage('Conversation deleted.', inDrawer: fromDrawer);
   }
 
+  /// Asks for confirmation before a chat is deleted.
   Future<bool> _confirmDeleteChat(int index) async {
     if (index < 0 || index >= _chatHistory.length) return false;
     final confirmed = await showDialog<bool>(
@@ -1295,6 +1370,7 @@ class _HomePageState extends State<HomePage> {
     return confirmed ?? false;
   }
 
+  /// Offers to rename, pin or delete a chat and carries out the choice.
   Future<void> _showChatActionsPopup(
     int index, {
     bool fromDrawer = false,
@@ -1379,6 +1455,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Pins or unpins a chat at once and puts it back if saving fails.
   Future<void> _pinChat(int index, {bool fromDrawer = false}) async {
     if (index < 0 || index >= _chatHistory.length) {
       return;
@@ -1390,6 +1467,7 @@ class _HomePageState extends State<HomePage> {
     final selectedChatId = _selectedChat.id;
     final selectedChatEntry = _selectedChat;
 
+    /// Moves pinned chats to the top while keeping the same chat open.
     void updateLocalPinnedValue(bool pinned) {
       if (!mounted) {
         return;
@@ -1468,6 +1546,8 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Asks for a new chat name and saves it. The old name returns
+  /// if saving fails.
   Future<void> _renameChat(int index, {bool fromDrawer = false}) async {
     if (index < 0 || index >= _chatHistory.length) {
       return;
@@ -1484,6 +1564,7 @@ class _HomePageState extends State<HomePage> {
         String? problem;
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            /// Closes the dialog with a valid name, or shows the naming rule.
             void save() {
               final title = validChatTitle(controller.text);
               if (title == null) {
@@ -1618,6 +1699,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Shows a short message at the bottom of the page. An open side menu would
+  /// cover it, so the menu shows its own copy instead.
   void _showSnackBar(
     String message,
     AppStatus status,
@@ -1663,6 +1746,7 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  /// Shows an error message.
   void _showMessage(String message, {bool inDrawer = false}) {
     _showSnackBar(
       message,
@@ -1672,6 +1756,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Shows a message that something worked.
   void _showSuccessMessage(String message, {bool inDrawer = false}) {
     _showSnackBar(
       message,
@@ -1682,6 +1767,8 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// One or two letters for the avatar, taken from the name or else from
+  /// the email address.
   String get _profileInitials {
     final user = FirebaseAuth.instance.currentUser;
     final name = user?.displayName?.trim();
@@ -1701,12 +1788,14 @@ class _HomePageState extends State<HomePage> {
     return 'U';
   }
 
+  /// The traveller's first name for the greeting, if the account has a name.
   String? get _firstName {
     final name = FirebaseAuth.instance.currentUser?.displayName?.trim();
     if (name == null || name.isEmpty) return null;
     return name.split(RegExp(r'\s+')).first;
   }
 
+  /// Draws the round avatar with the traveller's initials and chosen colour.
   Widget _buildAvatar(ThemeData theme, double size) {
     return SizedBox.square(
       dimension: size,
@@ -1725,8 +1814,9 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// What a screen reader says after a message is sent: that the reply is
-  /// being prepared, then the reply itself.
+  /// What a screen reader says after a message is sent: that the reply is being
+  /// prepared, then the reply itself. An itinerary is only named, because it is
+  /// too long to read out in full.
   String get _replyAnnouncement {
     final message = _selectedMessages.lastOrNull;
     if (message == null ||
@@ -1741,6 +1831,9 @@ class _HomePageState extends State<HomePage> {
     };
   }
 
+  /// Builds one message with its bubble, badge, place cards and actions.
+  /// The text is its own element for screen readers, so they read it as
+  /// well as the badge.
   Widget _buildMessage(
     ConversationMessage message,
     ThemeData theme,
@@ -1957,6 +2050,9 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Builds the chat page with the side menu, messages and text box. The menu
+  /// is built only when it opens, Android is told about it so Back closes it
+  /// first, and typing redraws only the send button.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1969,6 +2065,7 @@ class _HomePageState extends State<HomePage> {
     final showWelcome =
         _selectedMessages.isEmpty && _selectedChat.id == null;
 
+    /// Builds a small heading for a part of the side menu.
     Widget drawerSectionLabel(String label) => Padding(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
       child: Text(
@@ -1980,6 +2077,8 @@ class _HomePageState extends State<HomePage> {
       ),
     );
 
+    /// Builds a chat in the side menu. A tap opens it and a long press
+    /// shows its actions.
     Widget buildDrawerChatTile(_ChatEntry chatEntry) {
       final actualIndex = _chatHistory.indexOf(chatEntry);
       final selected = actualIndex == _selectedChatIndex;
@@ -2437,6 +2536,7 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+/// Chooses the label and icon for special messages. Plain text has none.
 (String, IconData, TripTagTone)? _messageTypeBadge(
   ConversationMessageType type,
 ) => switch (type) {
@@ -2466,6 +2566,8 @@ class _HomePageState extends State<HomePage> {
 class _AssistantAvatar extends StatelessWidget {
   const _AssistantAvatar();
 
+  /// Draws the assistant's icon next to its messages. Screen readers skip it,
+  /// because it adds no information.
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -2494,6 +2596,7 @@ class _TypingDots extends StatefulWidget {
 
   final Color color;
 
+  /// Creates the state that runs the dot animation.
   @override
   State<_TypingDots> createState() => _TypingDotsState();
 }
@@ -2505,6 +2608,7 @@ class _TypingDotsState extends State<_TypingDots>
     duration: const Duration(milliseconds: 1100),
   );
 
+  /// Runs the animation unless the phone is set to reduce motion.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -2515,12 +2619,14 @@ class _TypingDotsState extends State<_TypingDots>
     }
   }
 
+  /// Stops the animation when the reply has arrived.
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
+  /// Draws three dots that fade one after another while a reply is prepared.
   @override
   Widget build(BuildContext context) {
     return ExcludeSemantics(
@@ -2550,6 +2656,8 @@ class _TypingDotsState extends State<_TypingDots>
     );
   }
 
+  /// Works out how visible a dot is now. Each dot follows the one before it
+  /// with a small delay.
   double _dotOpacity(int index) {
     final phase = (_controller.value - index * .18) % 1.0;
     final wave = (math.sin(phase * 2 * math.pi) + 1) / 2;
@@ -2560,10 +2668,13 @@ class _TypingDotsState extends State<_TypingDots>
 class _ConversationScrollPhysics extends ScrollPhysics {
   const _ConversationScrollPhysics({super.parent});
 
+  /// Combines these rules with the scrolling style of the platform.
   @override
   _ConversationScrollPhysics applyTo(ScrollPhysics? ancestor) =>
       _ConversationScrollPhysics(parent: buildParent(ancestor));
 
+  /// Stops at the end of the conversation when it is nearer than the list had
+  /// estimated, instead of showing empty space below the last message.
   @override
   double adjustPositionForNewDimensions({
     required ScrollMetrics oldPosition,
@@ -2586,6 +2697,7 @@ class _Announcement extends StatefulWidget {
 
   final String text;
 
+  /// Creates the state that holds the text being announced.
   @override
   State<_Announcement> createState() => _AnnouncementState();
 }
@@ -2594,6 +2706,8 @@ class _AnnouncementState extends State<_Announcement> {
   String _text = '';
   Timer? _timer;
 
+  /// Announces new text once, then clears it after two seconds. Text that stays
+  /// would be read again after every dialog.
   @override
   void didUpdateWidget(_Announcement oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -2606,12 +2720,16 @@ class _AnnouncementState extends State<_Announcement> {
     );
   }
 
+  /// Cancels the timer when the chat page closes.
   @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
   }
 
+  /// Builds an invisible live region that is always on screen, because a new
+  /// message in a long chat can start outside the visible part and is not
+  /// read out there.
   @override
   Widget build(BuildContext context) => Semantics(
     container: true,
@@ -2632,6 +2750,8 @@ class _ChatStatusCard extends StatelessWidget {
   final Widget child;
   final Widget? trailing;
 
+  /// Builds the card for a chat status, such as waiting for the location, with
+  /// an optional action.
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -2657,6 +2777,7 @@ class _NextStepHint extends StatelessWidget {
 
   final String hint;
 
+  /// Builds the hint that tells the traveller what to do next.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2705,6 +2826,7 @@ class _EmptyChatWelcome extends StatelessWidget {
   final double topPadding;
   final String? firstName;
 
+  /// Greets the traveller in an empty chat, by first name when it is known.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2785,6 +2907,7 @@ class _DialogActionTile extends StatelessWidget {
   final VoidCallback onTap;
   final bool destructive;
 
+  /// Builds one action in the chat menu. Deleting is shown in the error colour.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2822,6 +2945,8 @@ class _TripForecastDetails extends StatelessWidget {
 
   final List places;
 
+  /// Builds an expandable list with the forecast for each place and day
+  /// of the trip.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2877,6 +3002,8 @@ class _TripForecastDetails extends StatelessWidget {
   }
 }
 
+/// Chooses the hint for the next step. There is none while an edit or a
+/// location request is unfinished.
 String? _conversationStep(_ChatEntry entry) {
   if (entry.pendingEdit || entry.pendingGps != null) return null;
   if (entry.requestProgress == 'failed') {
@@ -2920,6 +3047,7 @@ class ChatSearchPage extends StatefulWidget {
   final List<SavedChatSearchEntry> chatHistory;
   final String? selectedChatId;
 
+  /// Creates the state that holds the search text.
   @override
   State<ChatSearchPage> createState() => _ChatSearchPageState();
 }
@@ -2928,18 +3056,22 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
   late final TextEditingController _searchController;
   String _query = '';
 
+  /// Prepares the search box.
   @override
   void initState() {
     super.initState();
     _searchController = TextEditingController();
   }
 
+  /// Releases the search box when the page closes.
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
   }
 
+  /// The chats whose name contains the search text, or all chats before
+  /// anything is typed.
   List<SavedChatSearchEntry> get _filteredChats {
     if (_query.isEmpty) {
       return widget.chatHistory;
@@ -2953,12 +3085,14 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
         .toList();
   }
 
+  /// Filters the list again as the traveller types.
   void _updateQuery(String query) {
     setState(() {
       _query = query;
     });
   }
 
+  /// Builds the search page. Tapping a chat closes the page and returns its ID.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -3119,6 +3253,7 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
   }
 }
 
+/// Matches the phone's status and navigation bars to the light or dark theme.
 SystemUiOverlayStyle _chatOverlayStyle(ColorScheme colors) {
   final dark = colors.brightness == Brightness.dark;
   return SystemUiOverlayStyle(

@@ -9,6 +9,8 @@ from app.conversation_models import (
 from app.conversation_trip_window import window_problem
 
 
+# Marks the trip as confirmed. Dates are checked again, because time may have passed since the
+# summary was shown.
 def confirm_travel_context(
     context: TravelContext,
 ) -> TravelContext:

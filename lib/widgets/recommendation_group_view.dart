@@ -17,6 +17,7 @@ class RecommendationGroupView extends StatelessWidget {
   final RecommendationGroup group;
   final Set<String> selectedPlaceIds;
 
+  /// Builds the title with the number of places, then one card for each place.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -120,11 +121,14 @@ class RecommendationGroupView extends StatelessWidget {
   }
 }
 
+/// The background of a place card, which differs from the message
+/// bubble around it.
 Color _placeCardColor(ColorScheme colors) =>
     colors.brightness == Brightness.dark
     ? colors.surfaceContainerHigh
     : colors.surface;
 
+/// The background of the details inside a place card.
 Color _placeDetailColor(ColorScheme colors) =>
     colors.brightness == Brightness.dark
     ? colors.surfaceContainerLow
@@ -143,6 +147,8 @@ class _PlaceRecommendationCard extends StatelessWidget {
   final TravelRequestKind kind;
   final bool selected;
 
+  /// Builds the card of one place with its address, distance, weather and
+  /// warnings. Rows without data are left out.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -414,6 +420,8 @@ class _PlaceRecommendationCard extends StatelessWidget {
   }
 }
 
+/// Sums up what matters most about a place in fewer than 50 words, starting
+/// with access and dietary needs.
 String? _cardDescription(PlaceRecommendation place, TravelRequestKind kind) {
   final notes = <String>[];
   final route = place.route;
@@ -495,6 +503,8 @@ class _InformationRow extends StatelessWidget {
   final String text;
   final AppStatus? status;
 
+  /// Builds one line with an icon, coloured when it is a warning or
+  /// a good sign.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -534,6 +544,7 @@ class _InformationRow extends StatelessWidget {
   }
 }
 
+/// The heading for each kind of place.
 String _groupTitle(TravelRequestKind kind) {
   switch (kind) {
     case TravelRequestKind.attraction:
@@ -547,6 +558,7 @@ String _groupTitle(TravelRequestKind kind) {
   }
 }
 
+/// The icon for each kind of place.
 IconData _groupIcon(TravelRequestKind kind) {
   switch (kind) {
     case TravelRequestKind.attraction:
@@ -560,6 +572,7 @@ IconData _groupIcon(TravelRequestKind kind) {
   }
 }
 
+/// Describes the travel time and mode, such as "12 minutes · by driving".
 String _routeDescription(RecommendationRoute route) {
   final parts = <String>[];
 
@@ -583,6 +596,8 @@ String _routeDescription(RecommendationRoute route) {
   return parts.join(' · ');
 }
 
+/// Prefers the real route distance. Without one, it gives the straight distance
+/// and says where it was measured from.
 String _distanceDescription(
   PlaceRecommendation recommendation,
   String? searchedPlace,
@@ -608,6 +623,7 @@ String _distanceDescription(
   return '$distance from ${searchedPlace ?? 'the search area'}';
 }
 
+/// The icon for how well the weather suits the place.
 IconData _weatherIcon(String? status) {
   switch (status) {
     case 'suitable':
@@ -621,6 +637,8 @@ IconData _weatherIcon(String? status) {
   }
 }
 
+/// The colour for how well the weather suits the place, or none when
+/// it is unknown.
 AppStatus? _weatherStatus(String? status) => switch (status) {
   'suitable' => AppStatus.success,
   'warning' => AppStatus.warning,

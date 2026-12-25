@@ -10,6 +10,9 @@ class TravellerMessageActions extends StatelessWidget {
   final Widget child;
   final VoidCallback? onEdit;
 
+  /// Opens the edit option after a long press on the message. Bubble and
+  /// action form one element for screen readers, because TalkBack presses the
+  /// centre of it.
   @override
   Widget build(BuildContext context) {
     if (onEdit == null) return child;
@@ -42,6 +45,7 @@ class TravellerMessageActions extends StatelessWidget {
   }
 }
 
+/// Asks for the new text and returns null when the traveller cancels.
 Future<String?> showEditConversationMessageDialog(
   BuildContext context,
   ConversationMessage message,
@@ -55,6 +59,7 @@ class _EditConversationMessageDialog extends StatefulWidget {
 
   final String original;
 
+  /// Creates the state that holds the changed text.
   @override
   State<_EditConversationMessageDialog> createState() =>
       _EditConversationMessageDialogState();
@@ -65,17 +70,20 @@ class _EditConversationMessageDialogState
   final _form = GlobalKey<FormState>();
   late final _controller = TextEditingController(text: widget.original);
 
+  /// Releases the text field.
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
+  /// Returns the new text once it is valid.
   void _save() {
     if (!_form.currentState!.validate()) return;
     Navigator.of(context).pop(_controller.text.trim());
   }
 
+  /// Builds the dialog and warns that all later messages will be removed.
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const TripDialogHeader(

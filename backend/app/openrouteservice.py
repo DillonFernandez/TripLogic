@@ -36,6 +36,7 @@ TRAVEL_MODE_PROFILES = {
 }
 
 
+# Returns the route profile for a travel mode and refuses unsupported modes.
 def _normalize_profile(
     travel_mode: str,
 ) -> str:
@@ -58,6 +59,7 @@ class RouteSearchTooLargeError(HTTPException):
     """The provider could not search this many journeys at once, but fewer may work."""
 
 
+# Reads the error text of the route service, which can come in different forms.
 def _extract_error_message(
     response: httpx.Response,
 ) -> str | None:
@@ -97,6 +99,7 @@ def _extract_error_message(
     return None
 
 
+# Checks the size of a route table and marks missing connections with None.
 def _normalize_matrix(
     raw_matrix: Any,
     *,
@@ -130,11 +133,15 @@ def _normalize_matrix(
     return matrix
 
 
+# Adds usual traffic to a driving time, because the route service assumes empty roads. The first 20
+# minutes get more, since short drives are mostly in towns.
 def with_traffic_allowance(seconds: float) -> float:
     in_town = min(seconds, TOWN_DRIVING_SECONDS)
     return in_town * TOWN_TRAFFIC_FACTOR + (seconds - in_town) * OPEN_ROAD_TRAFFIC_FACTOR
 
 
+# Gets travel times and distances between the given places. OpenRouteService expects
+# the longitude first.
 async def get_route_matrix(
     *,
     locations: list[tuple[float, float]],

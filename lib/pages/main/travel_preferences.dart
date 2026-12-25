@@ -15,6 +15,7 @@ class TravelPreferencesPage extends StatefulWidget {
   final Future<Map<String, dynamic>> Function() load;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) change;
 
+  /// Creates the state that holds the loaded preferences.
   @override
   State<TravelPreferencesPage> createState() => _TravelPreferencesPageState();
 }
@@ -24,20 +25,26 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
   bool _busy = true;
   String? _error;
 
+  /// Loads the preferences as soon as the page opens.
   @override
   void initState() {
     super.initState();
     _load();
   }
 
+  /// Loads the preferences again from the server.
   Future<void> _load() => _run(widget.load);
 
+  /// Saves one change together with the version it is based on, so the server
+  /// can refuse it if another device changed the preferences first.
   Future<void> _save(Map<String, dynamic> change) async {
     if (_busy || _profile == null) return;
     final version = _profile!['revision'];
     await _run(() => widget.change({...change, 'revision': version}));
   }
 
+  /// Runs one request at a time while showing progress, and keeps the current
+  /// preferences on screen if it fails.
   Future<void> _run(Future<Map<String, dynamic>> Function() action) async {
     setState(() {
       _busy = true;
@@ -59,6 +66,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
     }
   }
 
+  /// Asks for confirmation, then clears the manual and learned preferences.
   Future<void> _confirmReset() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -95,6 +103,8 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
     }
   }
 
+  /// Lets the traveller add a preference or change one. When adding, it only
+  /// offers types that have no manual choice yet.
   Future<void> _edit(
     List<Map<String, dynamic>> choices,
     Map<String, dynamic> manual, {
@@ -168,6 +178,8 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
     if (mounted && change != null) await _save(change);
   }
 
+  /// Builds the page with the manual choices, the learned ones and
+  /// the learning switch.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -180,7 +192,10 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
     final labels = {
       for (final choice in choices) choice['id']: choice['label'],
     };
+    /// The word for a choice in the list.
     String actionLabel(dynamic value) => value == 'avoid' ? 'Avoid' : 'Prefer';
+    /// Builds a heart for something to prefer and a stop sign for
+    /// something to avoid.
     Widget preferenceIcon(dynamic value) => TripIconTile(
       icon: value == 'avoid'
           ? Icons.do_not_disturb_on_outlined
@@ -191,6 +206,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
           ? colors.error.withValues(alpha: .12)
           : AppTheme.accentSoft(colors),
     );
+    /// Builds the text for a list that has no entries yet.
     Widget emptyLine(String text) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
       child: Text(text, style: theme.textTheme.bodySmall),

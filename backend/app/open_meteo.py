@@ -12,6 +12,7 @@ from app.sri_lanka_boundary import is_supported_coordinate
 OPEN_METEO_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
 
+# Finds towns by name and returns only usable results in Sri Lanka.
 async def search_sri_lankan_locations(
     query: str,
     limit: int = 8,

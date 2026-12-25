@@ -13,6 +13,8 @@ class ConversationStoreException implements Exception {
 
   final String message;
 
+  /// Returns only the message, because it can be shown to the traveller
+  /// as it is.
   @override
   String toString() => message;
 }
@@ -38,6 +40,8 @@ class PreparedConversationTurn {
   final String text;
   final DateTime clientCreatedAt;
 
+  /// Turns the saved message into a request for the server, using the same IDs
+  /// in both places.
   ConversationTurnRequest toRequest({
     ConversationDeviceLocation? deviceLocation,
     String? waitingLocationText,
@@ -88,6 +92,8 @@ class StoredConversationSummary {
   final bool pendingEdit;
   final String? requestProgress;
 
+  /// Reads the details of a saved chat for the chat list. Missing optional
+  /// fields get defaults, so older chats still open.
   factory StoredConversationSummary.fromDocument(
     DocumentSnapshot<Map<String, dynamic>> document,
   ) {
@@ -143,8 +149,11 @@ class ConversationStoreService {
 
   final FirebaseFirestore _firestore;
 
+  /// Reserves an ID for a new chat without writing anything yet.
   String allocateChatId(String uid) => _chatReferences(uid).doc().id;
 
+  /// Reads the chat straight from the server, not from the phone's copy.
+  /// Returns null for a chat that no longer exists.
   Future<StoredConversationSummary?> readCurrentSummary(
     String uid,
     String chatId,
@@ -156,9 +165,12 @@ class ConversationStoreService {
     return StoredConversationSummary.fromDocument(doc);
   }
 
+  /// Reserves an ID for an edit, so the same edit is never applied twice.
   String allocateEditId(String uid, String chatId) =>
       _chatReferences(uid).doc(chatId).collection('requests').doc().id;
 
+  /// Saves an empty chat while its first message waits for the phone's
+  /// location. A sequence of -1 marks it as having no messages.
   Future<void> createGpsDraftChat(
     String uid,
     String chatId,
@@ -181,9 +193,12 @@ class ConversationStoreService {
     });
   }
 
+  /// Points to the chats that belong to this account.
   CollectionReference<Map<String, dynamic>> _chatReferences(String uid) =>
       _firestore.collection('users').doc(uid).collection('chats');
 
+  /// Follows the chat list, with pinned chats first and then the
+  /// most recent ones.
   Stream<List<StoredConversationSummary>> watchChats({required String uid}) {
     final normalizedUid = uid.trim();
 
@@ -217,6 +232,9 @@ class ConversationStoreService {
         });
   }
 
+  /// Follows the messages of one chat. This is not an async* function, which
+  /// would keep the database connection open after leaving the chat until
+  /// the next change.
   Stream<ConversationTranscriptSnapshot> watchMessages({
     required String uid,
     required String chatId,
@@ -268,6 +286,8 @@ class ConversationStoreService {
         );
   }
 
+  /// Saves a name chosen by the traveller and marks it, so automatic names
+  /// never replace it.
   Future<void> updateChatTitle({
     required String uid,
     required String chatId,
@@ -305,6 +325,7 @@ class ConversationStoreService {
     }
   }
 
+  /// Saves whether a chat is pinned.
   Future<void> setChatPinned({
     required String uid,
     required String chatId,
@@ -336,6 +357,9 @@ class ConversationStoreService {
     }
   }
 
+  /// Saves the message and a "Thinking..." placeholder in one step, creating
+  /// the chat if needed. The app only writes this placeholder, and the backend
+  /// alone writes the result and final status.
   Future<PreparedConversationTurn> prepareTravellerMessage({
     required String uid,
     required String text,
@@ -522,10 +546,13 @@ class ConversationTranscriptSnapshot {
   final List<ConversationMessage> messages;
   final bool isFromCache;
 
+  /// The messages in order, without "Thinking..." for turns that already
+  /// have a reply.
   List<ConversationMessage> get orderedMessages =>
       mergeConversationMessages(const [], messages);
 }
 
+/// Reads a whole number that cannot be below zero.
 int _readNonNegativeInteger(
   dynamic value, {
   required String fieldName,
@@ -539,6 +566,8 @@ int _readNonNegativeInteger(
   );
 }
 
+/// Reads a whole number, using the fallback when it is missing and failing when
+/// it is too small or not whole.
 int _readInteger(
   dynamic value, {
   required String fieldName,
@@ -564,6 +593,8 @@ int _readInteger(
   return result;
 }
 
+/// Reads a date in UTC. A missing one becomes 1970, which places the chat at
+/// the end of the list.
 DateTime _readFirestoreDateTime(dynamic value) {
   if (value is Timestamp) {
     return value.toDate().toUtc();

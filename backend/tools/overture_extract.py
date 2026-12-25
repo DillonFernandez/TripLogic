@@ -15,18 +15,25 @@ root=Path(sys.argv[1])
 base='https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/'
 prefix='release/2026-12-16.0/theme=places/type=place/'
 class RangeFile(io.RawIOBase):
+    # Prepares reading a remote file in parts and repeats failed requests.
     def __init__(self,key,size):
         self.url=base+key
         self.pos=0
         self.size=size
         self.client=requests.Session()
         self.client.mount('https://',HTTPAdapter(max_retries=Retry(total=4,backoff_factor=1,status_forcelist=[429,500,502,503,504])))
+    # Returns the current position in the file.
     def tell(self):return self.pos
+    # Moves to another position in the file.
     def seek(self,n,whence=0):
         self.pos=[0,self.pos,self.size][whence]+n
         return self.pos
+    # Tells the Parquet reader that the file can be read.
     def readable(self):return True
+    # Tells the Parquet reader that it can jump to other positions.
     def seekable(self):return True
+    # Downloads only the requested bytes. An answer with the wrong size is refused, because it would
+    # damage the data unnoticed.
     def read(self,n=-1):
         end=self.size if n<0 else min(self.pos+n,self.size)
         if self.pos>=end:return b''
@@ -36,6 +43,8 @@ class RangeFile(io.RawIOBase):
         self.pos=end
         return r.content
 
+# Saves the Sri Lankan records of one file. The recorded bounds show which parts can be skipped
+# without downloading them.
 def extract(entry):
     key=entry.findtext('{*}Key')
     if not key.endswith('.parquet'):return

@@ -130,6 +130,7 @@ TRAVEL_PARTNER_KEYWORDS = {
 }
 
 
+# Returns a number, or None for anything else.
 def _number_or_none(
     value: Any,
 ) -> float | None:
@@ -139,12 +140,14 @@ def _number_or_none(
     return float(value)
 
 
+# Joins several texts in lower case for a keyword search.
 def _normalized_text(
     values: list[str],
 ) -> str:
     return " ".join(value.strip().lower() for value in values if value.strip())
 
 
+# Collects the recorded and matched types of a place as one text.
 def _candidate_category_text(
     candidate: dict[str, Any],
 ) -> str:
@@ -180,6 +183,7 @@ def _candidate_category_text(
     return _normalized_text(category_names)
 
 
+# Decides from its types whether a place is indoors, outdoors, both or unknown.
 def _classify_place_environment(
     candidate: dict[str, Any],
 ) -> str:
@@ -201,6 +205,8 @@ def _classify_place_environment(
     return "neutral"
 
 
+# Returns the time that the forecast is needed for. Without a start time it uses the morning, or the
+# current hour if the visit is today.
 def _selected_visit_datetime(
     request: RecommendationRequest,
 ) -> datetime:
@@ -231,6 +237,8 @@ def _selected_visit_datetime(
     )
 
 
+# Returns how many minutes of weather matter. A visit without a set time covers the rest of the day
+# until the evening.
 def _visit_window_minutes(
     request: RecommendationRequest,
 ) -> int:
@@ -252,6 +260,7 @@ def _visit_window_minutes(
     return 60
 
 
+# Reads the time of a forecast entry, or returns None when it is damaged.
 def _parse_hourly_time(
     value: Any,
 ) -> datetime | None:
@@ -264,6 +273,7 @@ def _parse_hourly_time(
         return None
 
 
+# Finds the forecast entry closest to a time.
 def _closest_weather_hour(
     hourly_data: list[dict[str, Any]],
     target_datetime: datetime,
@@ -286,6 +296,8 @@ def _closest_weather_hour(
     return closest_entry
 
 
+# Returns the forecast for the visit. Short visits can lie between two entries, so the entry of the
+# same hour is used then, but never one of another hour.
 def _weather_entries_for_window(
     hourly_data: list[dict[str, Any]],
     *,
@@ -324,6 +336,7 @@ def _weather_entries_for_window(
     ]
 
 
+# Returns the highest value of a field and ignores missing ones.
 def _maximum_value(
     entries: list[dict[str, Any]],
     field_name: str,
@@ -338,6 +351,7 @@ def _maximum_value(
     return max(values)
 
 
+# Returns the lowest value of a field and ignores missing ones.
 def _minimum_value(
     entries: list[dict[str, Any]],
     field_name: str,
@@ -352,6 +366,7 @@ def _minimum_value(
     return min(values)
 
 
+# Returns the average of a field and ignores missing values.
 def _average_value(
     entries: list[dict[str, Any]],
     field_name: str,
@@ -366,6 +381,7 @@ def _average_value(
     return sum(values) / len(values)
 
 
+# Adds up a field and ignores missing values.
 def _sum_values(
     entries: list[dict[str, Any]],
     field_name: str,
@@ -380,6 +396,7 @@ def _sum_values(
     return sum(values)
 
 
+# Sums up the forecast for the visit. Returns None when there is no usable data.
 def _build_weather_summary(
     forecast: dict[str, Any] | None,
     request: RecommendationRequest,
@@ -477,6 +494,8 @@ def _build_weather_summary(
     }
 
 
+# Rates the weather as low, moderate or high risk by rain, wind, visibility and thunderstorms.
+# Without data the risk is unknown, not low.
 def _weather_risk_level(
     weather_summary: dict[str, Any] | None,
 ) -> str:
@@ -561,6 +580,8 @@ def _weather_risk_level(
     return "low"
 
 
+# Rates how well the weather suits the place. Rain counts most outdoors, and an unknown forecast is
+# never shown as good.
 def _assess_weather_suitability(
     candidate: dict[str, Any],
     weather_summary: dict[str, Any] | None,
@@ -660,6 +681,7 @@ def _assess_weather_suitability(
     }
 
 
+# Gives a small bonus to places that often suit this type of traveller.
 def _partner_score(
     candidate: dict[str, Any],
     travel_partner: str | None,
@@ -682,6 +704,8 @@ def _partner_score(
     return 6.0, False
 
 
+# Uses the traveller's group only where the data says something about it. A planned meeting can make
+# a meeting venue relevant, but a relationship or an age alone says nothing about needs.
 def _conversation_party_evidence(
     candidate: dict[str, Any], request: RecommendationRequest,
 ) -> tuple[float, str]:
@@ -707,6 +731,8 @@ def _conversation_party_evidence(
     return (4.0 if meeting_category else 0.0), " ".join(reasons)
 
 
+# Scores a place by its journey, with more points for shorter ones. A wheelchair journey without a
+# route or a visit that does not fit gets none.
 def _route_score(
     *,
     route: dict[str, Any],
@@ -754,6 +780,7 @@ def _route_score(
     return 5.0
 
 
+# Scores how many of the wanted types a place matches.
 def _category_score(
     candidate: dict[str, Any],
 ) -> float:
@@ -773,6 +800,7 @@ def _category_score(
     )
 
 
+# Gives a few points to places near the top of the search results.
 def _search_rank_score(
     candidate: dict[str, Any],
 ) -> float:
@@ -803,6 +831,7 @@ def _search_rank_score(
     )
 
 
+# Tells whether a forecast contains any real measurement.
 def _forecast_evidence(weather: object) -> bool:
     if not isinstance(weather, dict):
         return False
@@ -816,14 +845,17 @@ def _forecast_evidence(weather: object) -> bool:
     )
 
 
+# Tells whether a value is a real number of zero or more.
 def _nonnegative_finite(value: Any) -> bool:
     return is_number(value) and math.isfinite(value) and value >= 0
 
 
+# Tells whether the date of the visit or stay is known.
 def _has_visit_date(request: RecommendationRequest) -> bool:
     return (request.check_in_date if request.recommendation_type == "hotel" else request.visit_date) is not None
 
 
+# Writes one sentence about the weather and says when there is no date or forecast yet.
 def _weather_evidence_message(
     weather: object, assessment: dict[str, Any], request: RecommendationRequest | None = None,
 ) -> str:
@@ -836,11 +868,13 @@ def _weather_evidence_message(
     return "The forecast looks fine for this visit."
 
 
+# Writes minutes for a sentence and never shows zero.
 def _minutes_text(minutes: float) -> str:
     rounded = max(1, round(minutes))
     return f"about {rounded} minute{'' if rounded == 1 else 's'}"
 
 
+# Returns the wording for a travel mode.
 def _travel_mode_label(
     travel_mode: str,
 ) -> str:
@@ -856,6 +890,7 @@ def _travel_mode_label(
     )
 
 
+# Explains why a place is recommended and names everything that could not be checked.
 def _build_explanation(
     *,
     candidate: dict[str, Any],
@@ -947,6 +982,7 @@ def _build_explanation(
     return " ".join(explanation_parts)
 
 
+# Returns the searches of a request, using the types chosen by the backend if there are any.
 def _provider_searches(
     request: RecommendationRequest,
 ) -> tuple[tuple[PlaceFilter, RecommendationCategory], ...]:
@@ -980,6 +1016,7 @@ def _provider_searches(
     )
 
 
+# Records which search found a place.
 def _provider_match(
     provider_filter: PlaceFilter,
     category: RecommendationCategory,
@@ -995,6 +1032,7 @@ def _provider_match(
     return match
 
 
+# Shares the number of results between the searches, so none of them uses up all the places.
 def _provider_search_result_limit(provider_search_count: int) -> int:
     if provider_search_count < 1:
         return 1
@@ -1009,6 +1047,7 @@ def _provider_search_result_limit(provider_search_count: int) -> int:
     )
 
 
+# Tells whether the traveller named no particular kind of attraction.
 def _uses_generic_attraction_discovery(
     provider_searches: tuple[
         tuple[PlaceFilter, RecommendationCategory],
@@ -1022,6 +1061,7 @@ def _uses_generic_attraction_discovery(
     )
 
 
+# Identifies a search, so an equal one is sent only once.
 def _provider_search_identity(
     provider_filter: PlaceFilter,
     *,
@@ -1043,6 +1083,7 @@ def _provider_search_identity(
     )
 
 
+# Takes places from each search in turn, so every interest is represented.
 def _fair_candidate_ids(
     search_place_ids: list[list[str]],
 ) -> list[str]:
@@ -1069,6 +1110,8 @@ def _fair_candidate_ids(
     return candidate_ids
 
 
+# Collects suitable places from all searches and removes wrong records and repeats. Some searches
+# may fail as long as another one finds places.
 async def _collect_candidates(
     request: RecommendationRequest, *, any_town: bool = False,
 ) -> list[dict[str, Any]]:
@@ -1262,6 +1305,8 @@ async def _collect_candidates(
     return []
 
 
+# Adds the journey to every place. Only the journeys that are needed are requested, because a full
+# wheelchair table can exceed the provider's limits.
 async def _load_route_information(
     request: RecommendationRequest,
     candidates: list[dict[str, Any]],
@@ -1500,6 +1545,8 @@ async def _load_route_information(
         await _load_route_information(request, [overflow])
 
 
+# Loads wheelchair journeys in groups of four, because the provider allows only small searches. A
+# failed group leaves its places without a route.
 async def _wheelchair_constraint_legs(locations, candidates, endpoint: int) -> dict:
     results = {metric: [[None] * len(locations) for _ in locations]
                for metric in ("durationsSeconds", "distancesMeters")}
@@ -1524,6 +1571,8 @@ async def _wheelchair_constraint_legs(locations, candidates, endpoint: int) -> d
     return results
 
 
+# Works out whether the visit fits the traveller's time with both journeys and extra
+# time for delays.
 def _assess_conversation_time(candidate, request, allowance, preferences, outbound, final):
     route = candidate["route"]
     route["availableTimeMinutes"] = allowance / 60
@@ -1547,6 +1596,7 @@ def _assess_conversation_time(candidate, request, allowance, preferences, outbou
     )
 
 
+# Loads the forecast for one point. Without a date or an answer, the place simply has none.
 async def _load_weather_summary_for_coordinates(
     request: RecommendationRequest,
     *,
@@ -1582,6 +1632,7 @@ async def _load_weather_summary_for_coordinates(
     )
 
 
+# Loads the forecast for the search area.
 async def _load_location_weather_summary(
     request: RecommendationRequest,
 ) -> dict[str, Any] | None:
@@ -1592,6 +1643,7 @@ async def _load_location_weather_summary(
     )
 
 
+# Loads the forecast of all places at the same time.
 async def _load_candidate_weather_information(
     request: RecommendationRequest,
     candidates: list[dict[str, Any]],
@@ -1632,6 +1684,8 @@ async def _load_candidate_weather_information(
         candidate["weather"] = result if isinstance(result, dict) else None
 
 
+# Scores all places and puts them in order. Access information, the wanted food and the traveller's
+# usual preferences come before the score.
 def _score_candidates(
     request: RecommendationRequest,
     candidates: list[dict[str, Any]],
@@ -1746,6 +1800,7 @@ def _score_candidates(
                 }
                 candidate["explanation"] += " Saved preferences were compared with the venue's listed categories."
 
+    # Returns the travel time for sorting and puts places without a route last.
     def sort_duration(candidate: dict[str, Any]) -> float:
         route = candidate.get("route")
 
@@ -1756,6 +1811,7 @@ def _score_candidates(
 
         return duration if duration is not None else float("inf")
 
+    # Returns the facts that must decide before the score does.
     def eligibility_tier(candidate):
         return (
             ACCESS_ORDER.get(candidate.get("venueAccessibility", {}).get("status"), 0),
@@ -1779,6 +1835,9 @@ def _score_candidates(
         candidate["rank"] = index
 
 
+# Finds, checks and ranks places for one request. If a town has no place listed for the wanted food,
+# one just outside it is better than a guess. A place the traveller named stays on the first page,
+# and wishes that could not be confirmed are stated openly.
 async def generate_recommendations(
     request: RecommendationRequest,
     *,

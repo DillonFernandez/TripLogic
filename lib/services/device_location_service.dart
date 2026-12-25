@@ -21,6 +21,8 @@ class LocationServiceException implements Exception {
   final String message;
   final LocationFailureReason reason;
 
+  /// Returns only the message, because it can be shown to the traveller
+  /// as it is.
   @override
   String toString() => message;
 }
@@ -40,6 +42,7 @@ class DeviceLocationResult {
   final DateTime timestamp;
   final bool approximate;
 
+  /// Whether the coordinates and the accuracy are within possible limits.
   bool get isValid {
     return latitude.isFinite &&
         latitude >= -90 &&
@@ -58,6 +61,8 @@ class DeviceLocationService {
   static const Duration _locationTimeout = Duration(seconds: 20);
   static const _androidLocation = MethodChannel('trip_logic/device_location');
 
+  /// Checks Android's main location switch, because Google's location service
+  /// can look unavailable while location is on.
   Future<bool> _locationEnabled() async {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return await _androidLocation.invokeMethod<bool>('isLocationEnabled') ??
@@ -66,6 +71,9 @@ class DeviceLocationService {
     return Geolocator.isLocationServiceEnabled();
   }
 
+  /// Gets a position measured after this request, with a clear reason when that
+  /// fails. With approximate access Android can return an old, rough position
+  /// first, so this waits for a fresh one within the same time limit.
   Future<DeviceLocationResult> getCurrentLocation({
     bool requestPermission = true,
   }) async {
@@ -197,10 +205,12 @@ class DeviceLocationService {
     }
   }
 
+  /// Opens the app's settings, where a refused permission can be allowed.
   Future<bool> openAppSettings() {
     return Geolocator.openAppSettings();
   }
 
+  /// Opens the phone's location settings.
   Future<bool> openLocationSettings() {
     return Geolocator.openLocationSettings();
   }

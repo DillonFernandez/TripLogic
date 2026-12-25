@@ -90,6 +90,8 @@ class ConversationRecommendationTask:
     traveller_query: str | None = None
 
 
+# Turns the confirmed trip into one search per group. Simple searches need no travel mode, because
+# no route is planned yet.
 def build_recommendation_tasks(
     context: TravelContext,
 ) -> list[ConversationRecommendationTask]:
@@ -191,6 +193,8 @@ def build_recommendation_tasks(
     return tasks
 
 
+# Builds the search for one group. A one-day trip has no overnight stay, but its date still
+# gives the forecast.
 def _build_group_request(
     *,
     context: TravelContext,
@@ -288,6 +292,7 @@ def _build_group_request(
     return request
 
 
+# Finds the place that travel times are measured from.
 def _resolve_route_origin(
     context: TravelContext,
 ) -> TravelLocation | None:
@@ -311,6 +316,7 @@ def _resolve_route_origin(
     return None
 
 
+# Uses the group's own area, or the start of the trip when it has none.
 def _resolve_search_location(
     *,
     group: TravelRequestGroup,
@@ -332,6 +338,7 @@ def _resolve_search_location(
     )
 
 
+# Turns a verified location into the form the recommendation service uses.
 def _build_location(
     location: TravelLocation,
 ) -> RecommendationLocation:
@@ -362,6 +369,7 @@ def _build_location(
     )
 
 
+# Returns the travel mode after checking that the app supports it.
 def _resolve_travel_mode(
     context: TravelContext,
     *,
@@ -383,6 +391,7 @@ def _resolve_travel_mode(
     return travel_mode  # type: ignore[return-value]
 
 
+# Reads a saved time and reports a clear error when it is damaged.
 def _parse_local_time(
     value: str | None,
 ) -> time | None:
@@ -397,6 +406,8 @@ def _parse_local_time(
         ) from error
 
 
+# Limits the length of the search text and cuts it at a word. Every interest still selects its own
+# place types, so a long list loses nothing.
 def _normalize_category_name(
     query: str,
 ) -> str:
@@ -413,6 +424,8 @@ def _normalize_category_name(
     return normalized_query
 
 
+# Builds the search text for a group. General words such as "attractions" are left out, because the
+# place types already cover them.
 def _provider_search_query(
     group: TravelRequestGroup,
 ) -> str | None:
@@ -465,11 +478,14 @@ def _provider_search_query(
     return _normalize_category_name(search_query)
 
 
+# Builds the text for a restaurant search. A diet is searched only when no cuisine, meal or other
+# wish is given.
 def _restaurant_provider_search_query(
     group: TravelRequestGroup,
 ) -> str | None:
     avoidances = {food_exclusion_key(value) for value in group.food_avoidances}
 
+    # Tells whether the traveller wants to avoid this food.
     def is_avoided(value: str) -> bool:
         normalized_value = food_cuisine_key(value)
         return any(
@@ -534,6 +550,8 @@ def _restaurant_provider_search_query(
     return _normalize_category_name(search_query) if search_query else None
 
 
+# Chooses the place types for a group and lists each only once, even when several
+# interests share it.
 def _provider_category_groups(
     group: TravelRequestGroup,
 ) -> tuple[tuple[str | None, tuple[str, ...]], ...]:

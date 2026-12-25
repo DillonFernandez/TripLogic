@@ -18,37 +18,46 @@ IN_TOWN_METERS = 4000
 NEAR_TOWN_METERS = 5000
 
 
+# Returns the distance in metres. The simple formula is exact enough for the short distances here.
 def _distance(a, b, c, d):
     y = math.radians(c-a)
     x = math.radians(d-b)*math.cos(math.radians((a+c)/2))
     return 6371000*math.hypot(x, y)
 
 
+# Opens a place file for reading only.
 def _connect(path):
     return closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1))
 
 
+# Reduces a town name to its letters for comparison.
 def _town_key(text):
     return re.sub(r"[\W\d_]+", " ", text.casefold()).strip()
 
 
+# Tells whether the found area and the recorded town have the same name.
 def _same_name(where, locality):
     known, recorded = spelling_key(where.removeprefix("Near ")), spelling_key(locality)
     return bool(known and recorded) and (known in recorded or recorded in known)
 
 
+# Recognises Sinhala or Tamil text that was damaged by a wrong encoding.
 def _is_garbled(text):
     return any(mark in text for mark in ("\u00e0\u00b6", "\u00e0\u00b7", "\u00e0\u00ae", "\u00e0\u00af", "\ufffd"))
 
 
+# Splits an address at commas and line breaks.
 def _parts(address):
     return [part.strip() for part in re.split(r"[,\n]", address or "") if part.strip()]
 
 
+# Tells whether a pin is rounded to whole minutes, which means its position is only rough.
 def _is_rounded(lat, lon):
     return all(abs(value*60-round(value*60)) < .006 for value in (lat, lon))
 
 
+# Finds the towns with enough records and calculates their middle. A name shared by towns in
+# different areas has no single middle and is left out.
 @lru_cache(maxsize=1)
 def town_names(*indexes):
     localities, written, spellings, points = Counter(), Counter(), defaultdict(Counter), defaultdict(list)
@@ -71,10 +80,12 @@ def town_names(*indexes):
     return towns
 
 
+# Finds known towns in an address.
 def _named_towns(address, locality, towns):
     return {key for key in map(_town_key, (locality or "", *_parts(address))) if key in towns}
 
 
+# Finds the nearest records that name a town and searches further out until there are enough.
 def _neighbours(lat, lon, indexes, towns, ignore):
     found = []
     for reach in (300, 1000, 3000):
@@ -94,6 +105,8 @@ def _neighbours(lat, lon, indexes, towns, ignore):
     return sorted(found)[:NEIGHBOURS]
 
 
+# Describes the area from the towns its neighbours name, or by the distance to the nearest town when
+# they do not agree.
 @lru_cache(maxsize=20_000)
 def area(lat, lon, indexes, ignore=None):
     towns = town_names(*indexes)
@@ -113,6 +126,8 @@ def area(lat, lon, indexes, ignore=None):
     return f"Near {name}" if away <= NEAR_TOWN_METERS else f"{away/1000:.0f} km from {name}"
 
 
+# Builds the address on the card from recorded data only and adds the area when no known
+# town is named.
 def display_address(address, locality, lat, lon, indexes, uid=None):
     address = "" if _is_garbled(address or "") else address or ""
     locality = "" if _is_garbled(locality or "") else (locality or "").strip(" .,-")

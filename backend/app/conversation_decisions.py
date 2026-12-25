@@ -35,6 +35,8 @@ UNSUPPORTED_MODE_WORDS = re.compile(
 )
 
 
+# Tells whether the traveller asks which way to travel instead of choosing one. "Can you change it
+# to walking?" is a polite request, not a question about what is possible.
 def is_mode_advice(text: str) -> bool:
     if re.search(r"\b(?:can|could|would|will) you (?:please )?(?:change|switch|set|make|use|plan|build|give|show)\b", text, re.I):
         return False
@@ -42,6 +44,8 @@ def is_mode_advice(text: str) -> bool:
                 and not re.search(r"\b(?:i want|i will|i'll|we will|we'll)\b", text, re.I))
 
 
+# Tells whether the traveller wants to travel by wheelchair, which is more than asking for
+# an accessible venue.
 def requests_wheelchair_mode(text: str) -> bool:
     return any(
         not re.search(r"\b(?:not|no|don't|do not|instead of|rather than|without)\s+(?:(?:want|need|use) )?(?:an? |the )?$", text[:match.start()], re.I)
@@ -49,6 +53,9 @@ def requests_wheelchair_mode(text: str) -> bool:
     )
 
 
+# Returns the wording that leaves the travel mode unclear or names an unsupported one. "Car" is a
+# clear choice, "not driving" names no other vehicle, and questions about what is possible do not
+# change a mode already given.
 def unresolved_mode_request(text: str, interpretation: ConversationInterpretation) -> str | None:
     normalized = text.casefold()
     if is_mode_advice(text):
@@ -75,6 +82,8 @@ def unresolved_mode_request(text: str, interpretation: ConversationInterpretatio
     return interpretation.unresolved_travel_mode
 
 
+# Tells whether the traveller wants a new trip or a change to this one. A short correction such as
+# "make the start 9am" is enough for a change, but the AI may not reset the trip on its own.
 def trip_decision(text: str, interpretation: ConversationInterpretation) -> str | None:
     normalized = " ".join(re.sub(r"[^a-z0-9 ]", " ", text.casefold()).split())
     new = bool(re.search(r"\b(?:new|another|different|fresh|separate) (?:one|trip|journey|itinerary|plan)\b|\bstart (?:over|afresh)\b", normalized))
@@ -98,6 +107,8 @@ class ActionValidation:
     explanation: str | None = None
 
 
+# Stops a requested action that cannot be done safely and explains why, before any
+# trip detail changes.
 def validate_requested_action(
     interpretation: ConversationInterpretation, context: TravelContext,
     device_location: ConversationDeviceLocation | None,

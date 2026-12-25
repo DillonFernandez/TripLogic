@@ -1,4 +1,4 @@
-<!-- Declares the app's Android permissions and main screen. -->
+<!-- Declares the main screen and the permissions for internet access and for trips that start where the traveller is. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />

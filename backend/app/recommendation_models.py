@@ -127,6 +127,7 @@ class RecommendationCategory(BaseModel):
         str_strip_whitespace=True,
     )
 
+    # Allows only letters and numbers in a category ID.
     @field_validator("id")
     @classmethod
     def validate_category_id(
@@ -179,6 +180,7 @@ class PlaceFilter(BaseModel):
         str_strip_whitespace=True,
     )
 
+    # Removes extra spaces from the search text.
     @field_validator("query", mode="before")
     @classmethod
     def normalize_query(
@@ -192,6 +194,7 @@ class PlaceFilter(BaseModel):
 
         return normalized_value or None
 
+    # Checks the category IDs and keeps each only once.
     @field_validator("category_ids")
     @classmethod
     def validate_category_ids(
@@ -217,6 +220,8 @@ class PlaceFilter(BaseModel):
 
         return tuple(normalized_category_ids)
 
+    # Requires a search text or at least one category, because an empty filter would
+    # match every place.
     @model_validator(mode="after")
     def validate_provider_constraint(
         self,
@@ -317,6 +322,7 @@ class RecommendationRequest(BaseModel):
         str_strip_whitespace=True,
     )
 
+    # Removes repeated categories and checks how many are left.
     @field_validator("categories")
     @classmethod
     def validate_categories(
@@ -348,6 +354,7 @@ class RecommendationRequest(BaseModel):
 
         return unique_categories
 
+    # Refuses times with a time zone, because all times mean Sri Lankan time.
     @field_validator("start_time")
     @classmethod
     def validate_start_time(
@@ -361,6 +368,7 @@ class RecommendationRequest(BaseModel):
 
         return value
 
+    # Refuses dates in the past or beyond the planning period.
     @staticmethod
     def _validate_supported_date(
         selected_date: date,
@@ -384,6 +392,7 @@ class RecommendationRequest(BaseModel):
                 f"next {MAXIMUM_RECOMMENDATION_DAYS} days."
             )
 
+    # Refuses a start time that has already passed today.
     @staticmethod
     def _validate_future_visit_time(
         visit_date: date,
@@ -407,6 +416,8 @@ class RecommendationRequest(BaseModel):
                 "startTime must be in the future " "when visitDate is today."
             )
 
+    # Checks that only the fields for this kind of place are used and that the dates and
+    # times are possible.
     @model_validator(mode="after")
     def validate_request_type(
         self,
@@ -486,12 +497,15 @@ class RecommendationRequest(BaseModel):
 
         return self
 
+    # Returns the place types chosen by the backend.
     @property
     def provider_filters(
         self,
     ) -> tuple[PlaceFilter, ...]:
         return self._provider_filters
 
+    # Adds the place types chosen by the backend. They are not part of the public request, so the
+    # app cannot set them.
     def attach_provider_filters(
         self,
         provider_filters: list[PlaceFilter]
@@ -499,6 +513,8 @@ class RecommendationRequest(BaseModel):
     ) -> None:
         self._provider_filters = tuple(provider_filters)
 
+    # Returns where travel times start. Direct requests use the search location, while the chat
+    # always supplies a starting point or None.
     @property
     def route_origin(
         self,
@@ -508,6 +524,7 @@ class RecommendationRequest(BaseModel):
 
         return self.location
 
+    # Sets where travel times start. None means that the starting point is not known.
     def attach_route_origin(
         self,
         route_origin: RecommendationLocation | None,
@@ -515,15 +532,18 @@ class RecommendationRequest(BaseModel):
         self._route_origin = route_origin
         self._route_origin_attached = True
 
+    # Returns the time limit, end point and visit wishes from the chat.
     @property
     def conversation_timing(self) -> tuple[int | None, RecommendationLocation | None, tuple[str, ...]] | None:
         return self._conversation_timing
 
+    # Adds the time limit, end point and visit wishes from the chat.
     def attach_conversation_timing(
         self, allowance: int | None, endpoint: RecommendationLocation | None, preferences: tuple[str, ...],
     ) -> None:
         self._conversation_timing = (allowance, endpoint, preferences)
 
+    # Adds the food wishes from the chat.
     def attach_restaurant_preferences(
         self,
         *,
@@ -537,58 +557,73 @@ class RecommendationRequest(BaseModel):
         self._restaurant_food_avoidances = tuple(food_avoidances)
         self._restaurant_meal_intents = tuple(meal_intents)
 
+    # Returns the wanted cuisines.
     @property
     def restaurant_cuisine_preferences(self) -> tuple[str, ...]:
         return self._restaurant_cuisine_preferences
 
+    # Returns the dietary needs.
     @property
     def restaurant_dietary_requirements(self) -> tuple[str, ...]:
         return self._restaurant_dietary_requirements
 
+    # Returns the food to avoid.
     @property
     def restaurant_food_avoidances(self) -> tuple[str, ...]:
         return self._restaurant_food_avoidances
 
+    # Returns the wanted meals.
     @property
     def restaurant_meal_intents(self) -> tuple[str, ...]:
         return self._restaurant_meal_intents
 
+    # Adds the access needs from the chat.
     def attach_accessibility_needs(self, needs: list[str]) -> None:
         self._accessibility_needs = tuple(needs)
 
+    # Adds the special requirements from the chat.
     def attach_custom_constraints(self, items: tuple[TripConstraint, ...]) -> None:
         self._custom_constraints = items
 
+    # Adds the usual preferences and whether this account may see the demonstration.
     def attach_usual_preferences(self, values: dict[str, str], *, fyp_demo: bool = False) -> None:
         self._usual_preferences = values
         self._fyp_demo = fyp_demo
 
+    # Tells whether this account may see the demonstration.
     @property
     def fyp_demo(self) -> bool:
         return self._fyp_demo
 
+    # Returns the usual preferences of the traveller.
     @property
     def usual_preferences(self) -> dict[str, str]:
         return self._usual_preferences
 
+    # Returns the special requirements.
     @property
     def custom_constraints(self) -> tuple[TripConstraint, ...]:
         return self._custom_constraints
 
+    # Returns the access needs.
     @property
     def accessibility_needs(self) -> tuple[str, ...]:
         return self._accessibility_needs
 
+    # Adds the interests from the chat.
     def attach_place_preferences(self, preferences: list[str]) -> None:
         self._place_preferences = tuple(preferences)
 
+    # Adds who is travelling and their ages.
     def attach_party_context(self, description: str | None, ages: list[int]) -> None:
         self._party_context = description, tuple(ages)
 
+    # Returns who is travelling, or None for a direct request without a chat.
     @property
     def party_context(self) -> tuple[str | None, tuple[int, ...]] | None:
         return self._party_context
 
+    # Returns the interests of the traveller.
     @property
     def place_preferences(self) -> tuple[str, ...]:
         return self._place_preferences

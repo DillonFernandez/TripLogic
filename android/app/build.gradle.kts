@@ -1,4 +1,5 @@
-// Configures how the Android app is built and signed.
+// Configures how the Android app is built and signed, and stops a release build without an upload key
+// instead of signing it with a debug key.
 
 import java.util.Properties
 
@@ -41,6 +42,7 @@ android {
 
     if (!localVerification && uploadProperties.isFile) {
         signingConfigs.create("upload") {
+            // Returns a signing value from key.properties and stops the build when it is missing.
             fun required(name: String) = signing.getProperty(name)?.takeIf { it.isNotBlank() }
                 ?: throw GradleException("Missing signing property: $name")
             storeFile = rootProject.file(required("storeFile"))

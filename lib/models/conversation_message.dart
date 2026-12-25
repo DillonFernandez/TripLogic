@@ -20,6 +20,9 @@ enum ConversationMessageOrigin { client, backend }
 
 enum ConversationMessageDeliveryStatus { pending, delivered, failed }
 
+/// Combines the messages on screen with newly received ones. A delivered
+/// message never goes back to pending, and "Thinking..." disappears once its
+/// turn has a reply.
 List<ConversationMessage> mergeConversationMessages(
   Iterable<ConversationMessage> current,
   Iterable<ConversationMessage> incoming,
@@ -68,6 +71,7 @@ class ConversationMessage {
          Map<String, dynamic>.from(data),
        );
 
+  /// Builds a message for a reply that has just come back from the server.
   factory ConversationMessage.assistant({
     required String id,
     required String turnId,
@@ -90,6 +94,8 @@ class ConversationMessage {
     );
   }
 
+  /// Reads a saved message. Missing optional fields get safe defaults, but a
+  /// broken ID, turn, sequence or text is rejected.
   factory ConversationMessage.fromFirestore({
     required String id,
     required Map<String, dynamic> data,
@@ -196,6 +202,8 @@ class ConversationMessage {
 
   final Map<String, dynamic> data;
 
+  /// The text to show in the chat. It rewords older replies that still contain
+  /// a traveller count or technical buffer names.
   String get displayText {
     if (isFromTraveller) return text;
     return text
@@ -217,30 +225,39 @@ class ConversationMessage {
         );
   }
 
+  /// Whether the traveller wrote this message.
   bool get isFromTraveller {
     return author == ConversationMessageAuthor.traveller;
   }
 
+  /// Whether the assistant wrote this message.
   bool get isFromAssistant {
     return author == ConversationMessageAuthor.assistant;
   }
 
+  /// Whether the traveller changed this message after sending it.
   bool get isEdited {
     return editedAt != null;
   }
 
+  /// Whether this message could not be delivered.
   bool get hasFailed {
     return deliveryStatus == ConversationMessageDeliveryStatus.failed;
   }
 
+  /// Whether the message came from the backend, which is the only accepted
+  /// source of replies.
   bool get isTrustedBackendMessage {
     return origin == ConversationMessageOrigin.backend;
   }
 
+  /// Only the traveller's own text messages can be edited.
   bool get canEdit {
     return isFromTraveller && type == ConversationMessageType.text;
   }
 
+  /// The place cards saved with this message. A damaged group is skipped so the
+  /// others still appear.
   List<RecommendationGroup> get recommendationGroups {
     final rawGroups = data['recommendationGroups'];
 
@@ -271,10 +288,13 @@ class ConversationMessage {
     return List<RecommendationGroup>.unmodifiable(groups);
   }
 
+  /// Whether this message has at least one group of place cards to show.
   bool get hasRecommendationGroups {
     return recommendationGroups.isNotEmpty;
   }
 
+  /// Whether the IDs, sequence and text are usable. A slash would break
+  /// the Firestore path.
   bool get isValid {
     return id.trim().isNotEmpty &&
         !id.contains('/') &&
@@ -285,6 +305,7 @@ class ConversationMessage {
   }
 }
 
+/// Reads a whole number, including one that was saved as a decimal such as 3.0.
 int? _readStoredInteger(dynamic value) {
   if (value is int) {
     return value;
@@ -297,6 +318,8 @@ int? _readStoredInteger(dynamic value) {
   return null;
 }
 
+/// Finds the enum value with the saved name, or uses the fallback for unknown
+/// names from other versions.
 T _readStoredEnum<T extends Enum>(
   dynamic value,
   List<T> supportedValues,
@@ -315,6 +338,8 @@ T _readStoredEnum<T extends Enum>(
   return fallback;
 }
 
+/// Accepts a Firestore timestamp, a date or ISO text, because messages reach
+/// the app in all three forms.
 DateTime _readStoredDateTime(dynamic value, {required String fieldName}) {
   if (value is Timestamp) {
     return value.toDate();
@@ -335,6 +360,7 @@ DateTime _readStoredDateTime(dynamic value, {required String fieldName}) {
   throw FormatException('The stored $fieldName value is invalid.');
 }
 
+/// Reads a date that may be missing, such as the time of an edit.
 DateTime? _readOptionalStoredDateTime(
   dynamic value, {
   required String fieldName,

@@ -34,7 +34,8 @@ final _information = RegExp(
 );
 
 /// Whether the message needs the phone's location. A plain "nearby" only does
-/// when the chat has no area to search yet.
+/// when the chat has no area to search yet. The search wording must stay in
+/// step with backend/app/conversation_gps.py.
 bool requestsCurrentGps(String text, {required bool hasArea}) {
   final normalized = text
       .toLowerCase()
@@ -57,6 +58,7 @@ class PendingGpsRequest {
   final String text;
   final LocationFailureReason? failure;
 
+  /// Returns the same request with the reason why no location was found.
   PendingGpsRequest withFailure(LocationFailureReason value) =>
       PendingGpsRequest(chatId, text, failure: value);
 }
@@ -67,8 +69,12 @@ class GpsChatIntentStore {
 
   final SharedPreferencesAsync _preferences;
 
+  /// The storage key, which keeps requests of different accounts
+  /// and chats apart.
   String _key(String uid, String chatId) => 'pending-gps/$uid/$chatId';
 
+  /// Reads the waiting request, or null when there is none or it
+  /// cannot be read.
   Future<PendingGpsRequest?> read(String uid, String chatId) async {
     final json = await _preferences.getString(_key(uid, chatId));
     if (json == null) return null;
@@ -88,12 +94,14 @@ class GpsChatIntentStore {
     }
   }
 
+  /// Saves the text and the failure reason, but never any coordinates.
   Future<void> save(String uid, PendingGpsRequest request) =>
       _preferences.setString(
         _key(uid, request.chatId),
         jsonEncode({'text': request.text, 'failure': request.failure?.name}),
       );
 
+  /// Removes the request once it was sent or is no longer needed.
   Future<void> clear(String uid, String chatId) =>
       _preferences.remove(_key(uid, chatId));
 }

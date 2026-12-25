@@ -47,10 +47,12 @@ _CONDITIONS = {
 WMO_CODES = set().union(*_CONDITIONS.values())
 
 
+# Returns the names of the given weather codes.
 def forecast_conditions(codes: set[int]) -> list[str]:
     return [name for name, values in _CONDITIONS.items() if values & codes]
 
 
+# Refuses dates outside the forecast period.
 def _validate_dates(first: date, last: date) -> None:
     today = datetime.now(SRI_LANKA_TIMEZONE).date()
     if last < first:
@@ -66,6 +68,7 @@ class WeatherRelay:
     """Everything the phone sends back is untrusted, so results are used only for the
     traveller who sent them.
     """
+    # Prepares the exchange of weather with one traveller's phone.
     def __init__(self, uid: str) -> None:
         self.uid = uid
         self.turns = 0
@@ -77,6 +80,8 @@ class WeatherRelay:
         self._unsent: list[str] = []
         self._changed = asyncio.Event()
 
+    # Asks the phone for one forecast and waits for it. If the phone does not answer in time, later
+    # lookups for this reply do not wait either.
     async def lookup(self, latitude: float, longitude: float, first: date, last: date) -> Any:
         if self.closed or self.unreachable:
             return None
@@ -94,6 +99,9 @@ class WeatherRelay:
             self.unreachable = True
             return None
 
+    # Returns the lookups the phone should load next. It waits a moment, because lookups for
+    # one reply start together and places still being searched need weather too, so one request
+    # can load everything.
     async def next_lookups(self) -> list[dict[str, Any]]:
         if not self._unsent and not self.closed:
             try:
@@ -109,11 +117,13 @@ class WeatherRelay:
             self._changed.clear()
         return [self._lookups[lookup_id][0] for lookup_id in sent]
 
+    # Hands a loaded forecast to the part that is waiting for it.
     def resolve(self, lookup_id: str, weather: dict[str, Any] | None) -> None:
         entry = self._lookups.get(lookup_id)
         if entry is not None and not entry[1].done():
             entry[1].set_result(weather)
 
+    # Ends the exchange and releases everything that is still waiting.
     def close(self) -> None:
         self.closed = True
         self._changed.set()
@@ -128,6 +138,8 @@ _cache: dict[tuple, tuple[float, dict[str, Any]]] = {}
 _pending: dict[tuple, asyncio.Future] = {}
 
 
+# Finds the exchange for one message or starts it. The number is limited, so unused ones cannot
+# fill the memory.
 def _relay_for(uid: str, request_id: str) -> WeatherRelay:
     key = (uid, request_id)
     if key not in _relays:
@@ -141,6 +153,8 @@ def _relay_for(uid: str, request_id: str) -> WeatherRelay:
     return _relays[key]
 
 
+# Makes weather available while one message is handled. Older apps that cannot load weather
+# go without it.
 @contextmanager
 def weather_relay(uid: str, request_id: str, *, supported: bool) -> Iterator[None]:
     if not supported:
@@ -159,6 +173,7 @@ def weather_relay(uid: str, request_id: str, *, supported: bool) -> Iterator[Non
             _relays.pop((uid, request_id), None)
 
 
+# Makes weather lookups wait a moment while places are searched, so the phone gets them together.
 @contextmanager
 def searching_places() -> Iterator[None]:
     """Weather lookups wait a moment while this runs, so the phone gets them together."""
@@ -172,6 +187,9 @@ def searching_places() -> Iterator[None]:
         relay.searches -= 1
 
 
+# Returns the hourly forecast from the memory or the phone. Neighbouring places share a lookup,
+# because the weather model is much coarser than 0.01 degrees. The memory is separate for each
+# traveller, because data from a phone is only trusted for its owner.
 async def get_weather_forecast(
     *,
     latitude: float,
@@ -212,10 +230,13 @@ async def get_weather_forecast(
     return result
 
 
+# Returns a plausible number, or None.
 def _finite(value: Any) -> int | float | None:
     return value if is_number(value) and math.isfinite(value) and abs(value) < 1_000_000 else None
 
 
+# Copies only known fields with valid values from the phone's data, because anything sent by a phone
+# could be wrong.
 def _clean_weather(payload: Any, latitude: float, longitude: float, first: date, last: date) -> dict[str, Any] | None:
     if not isinstance(payload, dict) or payload.get("timezone") != "Asia/Colombo":
         return None
@@ -265,6 +286,8 @@ class WeatherRelayRequest(BaseModel):
 router = APIRouter(prefix="/weather", tags=["Weather"])
 
 
+# Receives the weather the phone has loaded and answers with the next lookups. It returns the
+# exchange as finished once the reply no longer needs weather.
 @router.post("/relay")
 async def relay_weather(
     request: WeatherRelayRequest,

@@ -12,6 +12,7 @@ import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/startup_background.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
+/// Opens a page without a transition, because both pages show the same photo.
 PageRoute<T> _fadeRoute<T>(Widget page) => PageRouteBuilder<T>(
   pageBuilder: (_, _, _) => page,
   transitionDuration: Duration.zero,
@@ -21,6 +22,7 @@ PageRoute<T> _fadeRoute<T>(Widget page) => PageRouteBuilder<T>(
 class SplashIntroPage extends StatefulWidget {
   const SplashIntroPage({super.key});
 
+  /// Creates the state that remembers whether the terms were accepted.
   @override
   State<SplashIntroPage> createState() => _SplashIntroPageState();
 }
@@ -28,6 +30,7 @@ class SplashIntroPage extends StatefulWidget {
 class _SplashIntroPageState extends State<SplashIntroPage> {
   final _hasAcceptedLegal = ValueNotifier(false);
 
+  /// Opens the terms or the privacy policy and keeps the traveller's answer.
   Future<void> _openLegalPage({required String initialDocument}) async {
     final accepted = await Navigator.push<bool>(
       context,
@@ -45,6 +48,7 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     }
   }
 
+  /// Explains that the terms must be accepted first and offers to open them.
   void _showTermsRequiredDialog() {
     unawaited(
       showDialog<void>(
@@ -85,6 +89,7 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     );
   }
 
+  /// Continues to the sign-in page, but only after the terms were accepted.
   void _handleExplore() {
     if (!_hasAcceptedLegal.value) {
       _showTermsRequiredDialog();
@@ -96,12 +101,15 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     );
   }
 
+  /// Releases the notifier.
   @override
   void dispose() {
     _hasAcceptedLegal.dispose();
     super.dispose();
   }
 
+  /// Builds the welcome screen over the photo. It scrolls when the text is too
+  /// large for the screen.
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -188,6 +196,7 @@ class _SplashContent extends StatelessWidget {
   final VoidCallback onOpenTerms;
   final VoidCallback onOpenPrivacy;
 
+  /// Builds the headline, the slider and the note about the terms.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -275,6 +284,7 @@ class _LegalNotice extends StatelessWidget {
   final VoidCallback onOpenTerms;
   final VoidCallback onOpenPrivacy;
 
+  /// Builds the note about the terms, which changes once they are accepted.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -287,6 +297,7 @@ class _LegalNotice extends StatelessWidget {
       height: 1.45,
     );
 
+    /// Builds a link inside the note that screen readers announce as a link.
     Widget link(String label, VoidCallback onTap) => Semantics(
       link: true,
       button: true,
@@ -351,6 +362,7 @@ class _SlideToExplore extends StatefulWidget {
   final VoidCallback onCompleted;
   final bool resetSignal;
 
+  /// Creates the state that holds the position of the slider.
   @override
   State<_SlideToExplore> createState() => _SlideToExploreState();
 }
@@ -365,6 +377,8 @@ class _SlideToExploreState extends State<_SlideToExplore> {
   bool _isDragging = false;
   bool _isCompleted = false;
 
+  /// Moves the handle back to the start once the terms are accepted, so the
+  /// traveller can slide again.
   @override
   void didUpdateWidget(covariant _SlideToExplore oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -376,6 +390,7 @@ class _SlideToExploreState extends State<_SlideToExplore> {
     }
   }
 
+  /// Starts the drag with a light vibration.
   void _startDragging(DragStartDetails _) {
     if (_isCompleted) {
       return;
@@ -385,6 +400,7 @@ class _SlideToExploreState extends State<_SlideToExplore> {
     unawaited(HapticFeedback.selectionClick());
   }
 
+  /// Moves the handle with the finger and keeps it inside the track.
   void _updateDragging(DragUpdateDetails details, double maxDrag) {
     if (_isCompleted) {
       return;
@@ -399,6 +415,9 @@ class _SlideToExploreState extends State<_SlideToExplore> {
     }
   }
 
+  /// Accepts the slide after 72% of the track, so it need not reach the very
+  /// end. The handle stays there only when the terms are accepted, and a short
+  /// pause lets the animation finish first.
   void _finishDragging(double maxDrag) {
     if (_isCompleted) {
       return;
@@ -428,6 +447,7 @@ class _SlideToExploreState extends State<_SlideToExplore> {
     );
   }
 
+  /// Builds the slider, whose text fades as the handle passes over it.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -610,6 +630,8 @@ class _TravelIconsPainter extends CustomPainter {
     Icons.map_rounded,
   ];
 
+  /// Draws the travel icons behind the handle. Each one grows and rises as the
+  /// handle passes it.
   @override
   void paint(Canvas canvas, Size size) {
     final startX = size.width * 0.15;
@@ -661,6 +683,7 @@ class _TravelIconsPainter extends CustomPainter {
     painter?.dispose();
   }
 
+  /// Draws again only when the handle or the colour has changed.
   @override
   bool shouldRepaint(covariant _TravelIconsPainter oldDelegate) =>
       oldDelegate.thumbCenter != thumbCenter || oldDelegate.color != color;

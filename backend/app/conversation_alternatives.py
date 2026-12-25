@@ -32,6 +32,8 @@ class AlternativeRequest:
     quiet: bool = False
     kind: str = ""
 
+    # Finds the searches that fit the wanted kind of place, using the search wording and the
+    # interests as well as the type.
     def group_ids(self, context) -> list[str]:
         """The groups that hold the kind of place asked for. A quiet place usually means nature."""
         words = _terms(self.kind) - {"spot", "stop", "one"}
@@ -44,6 +46,8 @@ class AlternativeRequest:
             or word not in {"temple", "nature"} and _KIND.get(word) == group.kind.value for word in words)]
 
 
+# Recognises a request for an alternative or for another place nearby. It also joins a bare place
+# name to the question that asked for the reference.
 def alternative_request(text: str, recent_messages: tuple[str, ...] = ()) -> AlternativeRequest | None:
     text = text.strip().rstrip(".!")
     if match := _NEARBY.fullmatch(text):
@@ -59,6 +63,8 @@ def alternative_request(text: str, recent_messages: tuple[str, ...] = ()) -> Alt
     return None
 
 
+# Returns the travel time only when it comes from OpenRouteService for the same travel mode, because
+# other figures cannot be compared.
 def _duration(place: dict, mode: str | None) -> float | None:
     route = place.get("route") or {}
     seconds = route.get("durationSeconds")
@@ -69,6 +75,7 @@ def _duration(place: dict, mode: str | None) -> float | None:
     return None
 
 
+# Measures the straight distance between two places in kilometres.
 def _nearby_km(a: dict, b: dict) -> float:
     lat_a, lat_b = radians(a["latitude"]), radians(b["latitude"])
     delta = radians(b["longitude"] - a["longitude"])
@@ -76,6 +83,8 @@ def _nearby_km(a: dict, b: dict) -> float:
     return 12742 * asin(sqrt(min(1, arc)))
 
 
+# Tells whether two records are the same venue. Nearby records with the same distinctive name of
+# several words should not be counted as separate suggestions.
 def _same_venue(a: dict, b: dict) -> bool:
     normalized = [
         set(re.findall(r"[\w]+", place["name"].casefold())) - {"the", "of", "at", "and"}
@@ -85,6 +94,8 @@ def _same_venue(a: dict, b: dict) -> bool:
     return min(len(left), len(right)) >= 2 and (left <= right or right <= left) and _nearby_km(a, b) <= SAME_VENUE_DISTANCE_KM
 
 
+# Rules out places that miss a requirement, conflict with the traveller's needs, take too long or do
+# not suit the weather.
 def _can_offer(place: dict, *, any_weather: bool = False) -> bool:
     return (is_supported_coordinate(place.get("latitude"), place.get("longitude"))
             and not any(item.get("strength") == "required" and item.get("status") != "met"
@@ -95,6 +106,8 @@ def _can_offer(place: dict, *, any_weather: bool = False) -> bool:
             and (place.get("venueAccessibility") or {}).get("status") != "unsuitable")
 
 
+# Lists access features that the candidate supports and the earlier place lacks, but only with
+# a dated source.
 def _access_improvements(previous: dict, candidate: dict) -> list[str]:
     before = (previous.get("venueAccessibility") or {}).get("attributes", [])
     barriers = {item["attribute"] for item in before if item.get("status") in {"limited", "unsuitable"}}
@@ -103,6 +116,8 @@ def _access_improvements(previous: dict, candidate: dict) -> list[str]:
             and any(source.get("date") for source in item.get("sources", []))]
 
 
+# Compares saved results with one place and offers the better ones without a new search. When there
+# is no single place to compare with, the next ranked cards are the alternatives.
 def offer_alternatives(request, context, state, groups, *, anchor_identity=None):
     if state.get("alternativeEvidenceKey") != context_key(context):
         return "The saved comparisons use earlier trip details. Please request fresh recommendations for the confirmed trip.", [], None

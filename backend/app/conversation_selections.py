@@ -36,6 +36,7 @@ class Result:
     place: dict[str, Any]
     displayed: bool
 
+    # Returns the name on the card.
     @property
     def name(self) -> str:
         return self.place["name"]
@@ -45,6 +46,8 @@ class SelectionClarification(ValueError):
     """The selection command needs a clearer reference."""
 
 
+# Returns the message if it chooses, removes or replaces cards. Commands about the whole trip or a
+# search group are left to the AI, and so are "add" and "remove" without a card number.
 def selection_command(text: str, *, explicit_action: bool = False) -> str | None:
     if "?" in text:
         return None
@@ -65,6 +68,8 @@ def selection_command(text: str, *, explicit_action: bool = False) -> str | None
     return command
 
 
+# Splits a message into single commands, but not inside quotes or inside a place name
+# that contains "and".
 def _commands(text: str, results: list[Result]) -> list[tuple[str, str]]:
     full = _COMMAND.fullmatch(text)
     if full and any(_normalize(full[2]) == _normalize(result.name) for result in results):
@@ -82,6 +87,7 @@ def _commands(text: str, results: list[Result]) -> list[tuple[str, str]]:
     return commands
 
 
+# Lists all saved cards and marks the ones the traveller has seen.
 def _available_results(state: dict, groups: list[dict[str, Any]]) -> list[Result]:
     results = []
     for group in groups:
@@ -96,6 +102,8 @@ def _available_results(state: dict, groups: list[dict[str, Any]]) -> list[Result
     return results
 
 
+# Describes the cards on screen for the AI, so it can tell which one is meant. Only the last
+# twelve are sent.
 def displayed_cards(context: TravelContext, state: dict, groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_id = {group.id: group for group in context.request_groups}
     cards = []
@@ -122,6 +130,7 @@ def displayed_cards(context: TravelContext, state: dict, groups: list[dict[str, 
     return cards[-12:]
 
 
+# Turns the AI's reading of a choice into a command, so both ways use the same checks.
 def structured_command(actions: list) -> str | None:
     clauses = []
     for item in actions:
@@ -138,6 +147,8 @@ def structured_command(actions: list) -> str | None:
     return ", ".join(clauses) or None
 
 
+# Finds the cards the traveller accepts. "These hotels" means the cards on screen of the
+# only matching group.
 def accepted_recommendations(text: str, context: TravelContext, state: dict, groups: list[dict]) -> list[Result]:
     available = _available_results(state, groups)
     generic = re.fullmatch(r"(?:these|the displayed|the current) (?:recommendations|options|places|restaurants|hotels|attractions)", text)
@@ -157,6 +168,8 @@ def accepted_recommendations(text: str, context: TravelContext, state: dict, gro
     return cards
 
 
+# Returns the chosen cards for planning and stops if one is no longer shown or its
+# coordinates have changed.
 def current_route_selections(
     context: TravelContext, state: dict, groups: list[dict[str, Any]],
 ) -> dict[str, dict[str, dict[str, Any]]]:
@@ -176,6 +189,9 @@ def current_route_selections(
     return verified
 
 
+# Finds the cards that a name, number or group means and asks when several fit. "Museum 2" is card 2
+# in the museum list, and "the temple" means the temple list before a temple in another list. A
+# group with several kinds of place is narrowed to the kind asked for.
 def _reference(
     raw: str, results: list[Result], context: TravelContext, *,
     include_exact_hidden: bool = False, require_latest: bool = False,
@@ -280,16 +296,20 @@ _RELATED = {
 }
 
 
+# Tells whether a card fits a word such as "nature", using its name and place types.
 def _fits(place: dict[str, Any], word: str) -> bool:
     own = _terms(" ".join((place["name"], *(
         item["name"] for item in place.get("categories") or [] if isinstance(item, dict) and item.get("name")))))
     return word in own or bool(_RELATED.get(word, set()) & own)
 
 
+# Joins names into one readable list.
 def _listed(names: list[str], joiner: str = "and") -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {joiner} {names[-1]}"
 
 
+# Chooses the next card after one that was replaced. It prefers cards without access conflicts, then
+# those on screen, then the next ones in the ranking.
 def _next_choice(current: Result, options: list[Result], rejected: list[str]) -> Result | None:
     """The best remaining card after the one being replaced, starting with those on screen."""
     usable = [option for option in options if option.identity not in rejected
@@ -301,6 +321,9 @@ def _next_choice(current: Result, options: list[Result], rejected: list[str]) ->
     ), default=None)
 
 
+# Applies all choices of a message to the trip. Normally it saves all of them or none and says so,
+# but with partial it keeps the clear ones and asks about the rest. The order comes from the
+# previous trip details, because Firestore does not keep the order of a map.
 def apply_selections(
     text: str, context: TravelContext, state: dict, groups: list[dict[str, Any]], *, partial: bool = False,
 ) -> tuple[TravelContext, str, dict]:

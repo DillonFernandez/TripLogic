@@ -243,6 +243,8 @@ class TravelLocation(CamelModel):
     gps_approximate: bool | None = None
     verification_candidates: list[TravelLocation] = Field(default_factory=list, max_length=8)
 
+    # Leaves out location fields that have no value. Saved results are checked against their
+    # location, so one without GPS must keep its earlier shape.
     @model_serializer(mode="wrap")
     def serialize_location(self, handler):
         result = handler(self)
@@ -253,6 +255,7 @@ class TravelLocation(CamelModel):
                 result.pop(to_camel(key), None)
         return result
 
+    # Requires both coordinates or none, and always both for a verified location.
     @model_validator(mode="after")
     def validate_coordinate_pair(self) -> TravelLocation:
         has_latitude = self.latitude is not None
@@ -271,6 +274,8 @@ class TravelLocation(CamelModel):
 
         return self
 
+    # Tells whether a route can be planned to this location, which must be verified, unambiguous and
+    # inside Sri Lanka.
     @property
     def is_route_ready(self) -> bool:
         return (
@@ -283,6 +288,8 @@ class TravelLocation(CamelModel):
 
 
 class TravelRequestGroup(CamelModel):
+    # Removes retired limits from older searches. The search and its choices stay, even if its
+    # wording only described such a limit.
     @model_validator(mode="before")
     @classmethod
     def normalize_planning_constraints(cls, data: Any) -> Any:
@@ -354,6 +361,7 @@ class TravelRequestGroup(CamelModel):
         default_factory=list,
     )
 
+    # Removes blanks and repeated values from the lists.
     @field_validator(
         "preferences",
         "cuisine_preferences",
@@ -401,6 +409,7 @@ class FixedTravelPlace(CamelModel):
 
 
 class TravelContext(CamelModel):
+    # Leaves out optional parts that have no value, so older trips keep their saved shape.
     @model_serializer(mode="wrap")
     def serialize_context(self, handler):
         result = handler(self)
@@ -412,6 +421,9 @@ class TravelContext(CamelModel):
             result.pop("useUsualPreferences", None)
         return result
 
+    # Ignores retired limits, so older chats load without being rewritten. If that changes
+    # anything, the confirmation is withdrawn, because approving an outdated summary must not
+    # authorise a new plan.
     @model_validator(mode="before")
     @classmethod
     def normalize_planning_scope(cls, data: Any) -> Any:
@@ -554,6 +566,7 @@ class TravelContext(CamelModel):
     allow_overlong_route: bool = False
     requires_complete_itinerary: bool = False
 
+    # Removes blanks and repeated values from the lists.
     @field_validator(
         "travel_modes",
         "preferences",
@@ -570,6 +583,7 @@ class TravelContext(CamelModel):
     ) -> list[str]:
         return _unique_strings(values)
 
+    # Checks that the dates are in order, the IDs are unique and a confirmed trip is complete.
     @model_validator(mode="after")
     def validate_context_consistency(
         self,
@@ -599,16 +613,19 @@ class TravelContext(CamelModel):
 
         return self
 
+    # Finds the hotel that the traveller booked elsewhere.
     @property
     def booked_planning_base(self) -> FixedTravelPlace | None:
         return next((place for place in self.fixed_places if place.role is FixedTravelPlaceRole.DAILY_BASE
                      and place.id.startswith("booked-base-")), None)
 
+    # Returns the booked hotel only when its location is verified.
     @property
     def verified_booked_base(self) -> FixedTravelPlace | None:
         base = self.booked_planning_base
         return base if base and base.confirmed and base.location.is_route_ready else None
 
+    # Tells whether a daily base can be used for routes.
     @property
     def has_route_ready_daily_base(self) -> bool:
         return any(
@@ -618,6 +635,7 @@ class TravelContext(CamelModel):
             for place in self.fixed_places
         )
 
+    # Tells whether the end of the trip can be used for routes.
     @property
     def has_route_ready_final_ending_location(self) -> bool:
         return any(
@@ -627,6 +645,7 @@ class TravelContext(CamelModel):
             for place in self.fixed_places
         )
 
+    # Tells whether every search has a usable area, either its own or the starting point.
     @property
     def has_route_ready_search_locations(self) -> bool:
         if not self.request_groups:
@@ -646,6 +665,7 @@ class TravelContext(CamelModel):
             for group in self.request_groups
         )
 
+    # Tells whether both dates are known and in order.
     @property
     def has_valid_trip_period(self) -> bool:
         return (
@@ -654,11 +674,13 @@ class TravelContext(CamelModel):
             and self.trip_end_date >= self.trip_start_date
         )
 
+    # Tells whether the trip lasts more than one day.
     @property
     def is_multi_day(self) -> bool:
         return (self.trip_start_date is not None and self.trip_end_date is not None
                 and self.trip_start_date < self.trip_end_date)
 
+    # Tells whether a longer trip can start and end at a hotel, even one that is still to be chosen.
     @property
     def can_plan_overnight_base(self) -> bool:
         return self.is_multi_day and bool(
@@ -670,6 +692,7 @@ class TravelContext(CamelModel):
                 and self.has_route_ready_search_locations
         )
 
+    # Tells whether dates are needed. A simple search without any date or time does not need them.
     @property
     def requires_trip_period(self) -> bool:
         return (
@@ -681,6 +704,7 @@ class TravelContext(CamelModel):
             ))
         )
 
+    # Tells whether everything is known and verified, so the summary can be confirmed.
     @property
     def is_ready_for_confirmation(self) -> bool:
         if self.requires_complete_itinerary:
@@ -729,11 +753,14 @@ class AssistantConversationMessage(CamelModel):
         default_factory=dict,
     )
 
+    # Cleans the cards of retired providers in older messages.
     @field_validator("data", mode="before")
     @classmethod
     def ignore_retired_card_data(cls, value: Any) -> Any:
         return strip_retired_card_data(value)
 
+    # Limits the length of normal messages and refuses a loading message, which only the
+    # app may create.
     @model_validator(mode="after")
     def reject_client_only_message_types(
         self,
@@ -781,6 +808,8 @@ class ConversationTurnResponse(CamelModel):
         default_factory=dict,
     )
 
+    # Checks that the reply belongs to one revision and that its messages have unique IDs
+    # and an order.
     @model_validator(mode="after")
     def validate_response_consistency(
         self,
@@ -803,6 +832,7 @@ class ConversationTurnResponse(CamelModel):
         return self
 
 
+# Removes blanks and repeats while keeping the order, ignoring upper and lower case.
 def _unique_strings(
     values: list[str],
 ) -> list[str]:
@@ -822,6 +852,7 @@ def _unique_strings(
     return unique_values
 
 
+# Raises an error when two items share an ID.
 def _require_unique_ids(
     items: list[Any],
     field_name: str,

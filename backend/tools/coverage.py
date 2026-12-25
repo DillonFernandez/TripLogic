@@ -7,10 +7,12 @@ import osmium
 import shapely as geo
 
 class Districts(osmium.SimpleHandler):
+    # Prepares the list of districts and provinces.
     def __init__(self):
         super().__init__()
         self.factory=osmium.geom.WKBFactory()
         self.areas={}
+    # Keeps the shape of a district or province and leaves out very small areas.
     def area(self, area):
         if area.tags.get("boundary")!="administrative" or area.tags.get("admin_level") not in ("4","5","6"):
             return

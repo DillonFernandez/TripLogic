@@ -44,6 +44,7 @@ QUANTITY_PATTERN = rf"{NUMBER_PATTERN}(?:\s+(?:one|two|three|four|five|six|seven
 UNITS = r"(?:hours?|hrs?|minutes?|mins?|seconds?|secs?|days?|nights?)"
 
 
+# Recognises vague lengths such as "about two hours" or "2 or 3 hours", which need a question.
 def is_ambiguous_duration(value: str) -> bool:
     return bool(re.search(
         rf"\b(?:about|around|roughly|approximately|maybe|at least|at most|more than|less than)\s+{QUANTITY_PATTERN}\s*{UNITS}\b"
@@ -54,6 +55,8 @@ def is_ambiguous_duration(value: str) -> bool:
     ))
 
 
+# Reads a duration such as "2 and a half hours". Returns None when it is vague, repeated or not
+# in whole seconds.
 def parse_duration_seconds(value: str | None) -> int | None:
     if value is None:
         return None
@@ -90,6 +93,7 @@ def parse_duration_seconds(value: str | None) -> int | None:
     return int(total)
 
 
+# Finds the one number that belongs to a unit, written in digits or words.
 def _extract_quantity(
     value: str,
     *,

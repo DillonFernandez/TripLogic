@@ -174,6 +174,7 @@ router = APIRouter(
 )
 
 
+# Deletes one of the traveller's own chats with everything saved in it.
 @router.post("/chats/{chat_id}/delete")
 def delete_saved_chat(
     chat_id: Identifier,
@@ -183,6 +184,7 @@ def delete_saved_chat(
     return {"deleted": True}
 
 
+# Finishes an edit that was interrupted, for example when the server restarted.
 @router.post("/chats/{chat_id}/resume-edit")
 def resume_saved_chat_edit(
     chat_id: Identifier,
@@ -192,6 +194,8 @@ def resume_saved_chat_edit(
     return {"completed": True}
 
 
+# Creates a check value for the details that decide which cards fit. New times, a new end point or
+# access needs do not make verified choices invalid, but a change to the search does.
 def _route_pool_facts(context: TravelContext) -> str:
     return context_key(context.model_copy(update={
         **dict.fromkeys(TIMING_FIELDS), "requires_complete_itinerary": False, "fixed_places": [],
@@ -199,6 +203,7 @@ def _route_pool_facts(context: TravelContext) -> str:
     }))
 
 
+# Tells whether the traveller has chosen any place yet.
 def _has_selected_cards(context: TravelContext) -> bool:
     return bool(context.selected_place_ids or any(group.selected_place_ids for group in context.request_groups))
 
@@ -222,6 +227,8 @@ _ROUTE_DURATION = re.compile(
 )
 
 
+# Applies a request for more time, such as "add 2 hours" or "finish at 18:00". It accepts only a
+# later finish on the same day and asks again otherwise.
 def _overrun_time_correction(context: TravelContext, match: re.Match) -> tuple[TravelContext, str | None]:
     clarification = "What longer total duration, extra time, or later finish time should I use? Your time window has not changed."
     if not context.trip_start_date or not context.daily_start_time or not context.daily_end_time:
@@ -263,6 +270,7 @@ class PendingLocationVerification:
     request_kind: str | None = None
 
 
+# Finds a verified location of this trip by name, so it is not looked up again.
 def _known_location(query: str, known: list[TravelLocation]) -> TravelLocation | None:
     name, *qualifiers = [part.strip().casefold() for part in query.split(",") if part.strip()] or [""]
     matches = {
@@ -276,6 +284,7 @@ def _known_location(query: str, known: list[TravelLocation]) -> TravelLocation |
     return next(iter(matches.values())) if len(matches) == 1 else None
 
 
+# Settles a venue with several matches when the traveller's message names the town of only one.
 def _named_town_only(resolution: LocationResolution, traveller_text: str) -> LocationResolution:
     words = f" {re.sub(r'[^a-z0-9]+', ' ', traveller_text.casefold())} "
     matches = [place for place in resolution.candidate_locations
@@ -285,6 +294,8 @@ def _named_town_only(resolution: LocationResolution, traveller_text: str) -> Loc
     return resolution
 
 
+# Verifies all new locations of the trip and returns the first one that needs the traveller's help.
+# All places are looked up at once, so a trip with five places waits only for the slowest one.
 async def _verify_context_locations(
     context: TravelContext, known: list[TravelLocation] = [], traveller_text: str = "",
 ) -> tuple[TravelContext, PendingLocationVerification | None]:
@@ -292,14 +303,18 @@ async def _verify_context_locations(
     cache: dict[tuple, LocationResolution | BaseException] = {}
     pending = None
 
+    # Finds a location that was verified earlier, unless the traveller still has to
+    # choose between several.
     def reusable(location: TravelLocation) -> TravelLocation | None:
         if location.source is TravelLocationSource.SEARCHED and not location.verification_candidates:
             return _known_location(location.display_name, known)
         return None
 
+    # Identifies one lookup, so the same place is not searched twice.
     def lookup_key(role: str, location: TravelLocation) -> tuple:
         return location.source, role, " ".join(location.display_name.casefold().split())
 
+    # Looks up a hotel or venue by its name, and anything else as a town or landmark.
     async def look_up(role: str, location: TravelLocation) -> LocationResolution:
         if location.source is TravelLocationSource.FIXED_PLACE:
             return _named_town_only(
@@ -351,6 +366,7 @@ async def _verify_context_locations(
     return refresh_missing_fields(TravelContext.model_validate(data)), pending
 
 
+# Goes through every location of the trip with its role and its place in the saved data.
 def _context_location_roles(context: TravelContext):
     if context.starting_location is not None:
         yield ("starting_location",), "routeOrigin", None, context.starting_location
@@ -363,6 +379,7 @@ def _context_location_roles(context: TravelContext):
             yield ("request_groups", index, "search_location"), "searchLocation", group.kind.value, group.search_location
 
 
+# Writes a location to its place in the saved trip.
 def _set_location_path(data: dict, path: tuple, location: TravelLocation) -> None:
     target = data
     for key in path[:-1]:
@@ -370,6 +387,8 @@ def _set_location_path(data: dict, path: tuple, location: TravelLocation) -> Non
     target[path[-1]] = location.model_dump(mode="python")
 
 
+# Applies the traveller's reply to an open question about a location. A plain yes takes the first
+# suggestion, and other searches with the same question are answered too.
 def _apply_saved_location_choice(context: TravelContext, text: str) -> TravelContext | None:
     for path, _, _, location in _context_location_roles(context):
         if not location.verification_candidates:
@@ -388,6 +407,7 @@ def _apply_saved_location_choice(context: TravelContext, text: str) -> TravelCon
     return None
 
 
+# Asks which location is meant and numbers the choices.
 def _location_clarification_message(
     pending: PendingLocationVerification,
 ) -> str:
@@ -414,10 +434,12 @@ def _location_clarification_message(
     return f"{question}\n{candidate_text}" if candidate_text else question
 
 
+# Tells whether any location of the trip still needs to be verified.
 def _has_unverified_context_location(context: TravelContext) -> bool:
     return any(not location.is_route_ready for _, _, _, location in _context_location_roles(context))
 
 
+# Tells whether the message is only a short yes, such as "ok", "go ahead" or a thumbs up.
 def _is_simple_confirmation(text: str) -> bool:
     if re.fullmatch(r"(?:[\U0001F44D\U0001F44C\u2705\u2714][\U0001F3FB-\U0001F3FF\uFE0F]*\s*)+", text.strip()):
         return True
@@ -443,6 +465,7 @@ def _is_simple_confirmation(text: str) -> bool:
     )
 
 
+# Returns the trip details that the traveller confirms, without status fields.
 def _confirmation_fact_snapshot(
     context: TravelContext,
 ) -> dict[str, Any]:
@@ -463,11 +486,13 @@ def _confirmation_fact_snapshot(
     return snapshot
 
 
+# Returns the confirmed details without open questions, to see whether a message changed any fact.
 def _settled_facts(context: TravelContext) -> dict[str, Any]:
     facts = _confirmation_fact_snapshot(context)
     return {key: value for key, value in facts.items() if key not in {"uncertainties", "unresolved_travel_mode"}}
 
 
+# Tells whether two versions describe the same trip, even if only one asks for a complete itinerary.
 def _same_trip_for_itinerary(before: TravelContext, after: TravelContext) -> bool:
     ignored = {"requires_complete_itinerary"}
     first, second = (_confirmation_fact_snapshot(context) for context in (before, after))
@@ -475,6 +500,7 @@ def _same_trip_for_itinerary(before: TravelContext, after: TravelContext) -> boo
             == {key: value for key, value in second.items() if key not in ignored})
 
 
+# Explains which travel modes are supported. "Bike" may mean a bicycle, so that is asked first.
 def _unsupported_mode_question(mode: str) -> str:
     return (
         "I can plan driving, walking, cycling or wheelchair routes, but not motorbike ones. By bike, do you mean a bicycle?"
@@ -483,6 +509,7 @@ def _unsupported_mode_question(mode: str) -> str:
     )
 
 
+# Tells whether the traveller has seen a summary that still matches the trip.
 def _has_current_confirmation_summary(context: TravelContext) -> bool:
     return (
         context.is_ready_for_confirmation
@@ -492,6 +519,7 @@ def _has_current_confirmation_summary(context: TravelContext) -> bool:
     )
 
 
+# Prepares the summary and waits for the traveller to confirm it.
 def _awaiting_confirmation(context: TravelContext) -> TravelContext:
     return TravelContext.model_validate({
         **context.model_dump(mode="python"),
@@ -501,6 +529,7 @@ def _awaiting_confirmation(context: TravelContext) -> TravelContext:
     })
 
 
+# Tells whether the traveller leaves the answer to the app, as in "you choose" or "not sure".
 def _leaves_it_open(text: str) -> bool:
     return _is_simple_confirmation(text) or bool(re.fullmatch(
         r"(?:idk[ ,]+)?(?:idk|dunno|i don'?t (?:know|mind|care)|any(?:thing|time|where)?|whatever|whenever|wherever|either|you (?:choose|decide|pick)|"
@@ -512,6 +541,8 @@ def _leaves_it_open(text: str) -> bool:
 _ACCEPTED_SUMMARY_TEXT = "Your trip details are confirmed. Your recommendations are ready."
 
 
+# Tells whether a short reply accepts the summary in the traveller's own words. Any sign of doubt or
+# change rules that out.
 def _is_natural_summary_acceptance(text: str) -> bool:
     normalized = " ".join(re.sub(r"[^\w\s]", " ", text.casefold().replace("'", "").replace("’", "")).split())
     return bool(normalized) and "?" not in text and len(normalized.split()) <= 12 and not re.search(
@@ -521,6 +552,7 @@ def _is_natural_summary_acceptance(text: str) -> bool:
     )
 
 
+# Tells whether the message only asks something and changes nothing about the trip.
 def _asks_question_only(interpretation: ConversationInterpretation) -> bool:
     return (
         not interpretation.context_patch.model_dump(exclude_none=True)
@@ -530,6 +562,8 @@ def _asks_question_only(interpretation: ConversationInterpretation) -> bool:
     )
 
 
+# Tells whether the traveller clearly accepts the summary. Questions, conditions and numbers never
+# count, because only a real acceptance may start a search.
 def _is_explicit_summary_acceptance(text: str) -> bool:
     if "?" in text:
         return False
@@ -560,6 +594,9 @@ def _is_explicit_summary_acceptance(text: str) -> bool:
     return any(re.search(pattern, normalized) for pattern in acceptance_patterns)
 
 
+# Tells whether the saved messages show that the summary was reviewed and accepted. An older version
+# could save a confirmation without a reply, so the saved flag alone is not enough. Asking for the
+# itinerary only adds planning notes to a summary that was already accepted.
 def _has_recorded_summary_acceptance(
     context: TravelContext, recent_messages: tuple[str, ...],
 ) -> bool:
@@ -585,6 +622,8 @@ def _has_recorded_summary_acceptance(
     return False
 
 
+# Gives all replies the same plain punctuation, without dashes, semicolons or Markdown stars. Times,
+# links and words with a hyphen stay as they are.
 def _apply_conversation_punctuation_style(
     text: str,
 ) -> str:
@@ -625,6 +664,8 @@ def _apply_conversation_punctuation_style(
     return styled.strip()
 
 
+# Turns an open point into a question. If more places are wanted than the app can return, it offers
+# the largest number.
 def _uncertainty_clarification_message(uncertainty: str) -> str:
     normalized = " ".join(uncertainty.casefold().split())
     requested_numbers = [
@@ -661,6 +702,7 @@ def _uncertainty_clarification_message(uncertainty: str) -> str:
     return f"Could you clarify this detail? {uncertainty}"
 
 
+# Returns the traveller's first name for a friendlier reply.
 def _first_name_from_user(
     current_user: dict[str, Any],
 ) -> str | None:
@@ -681,6 +723,9 @@ def _first_name_from_user(
     return normalized_name.split(" ", 1)[0]
 
 
+# Receives one chat message. If it fails, the error is saved in the chat, but only for the reserved
+# message and its owner. The log keeps the place of the failure, because the traveller sees only a
+# plain sentence, and a failure to save the error never replaces the original response.
 @router.post(
     "/turn",
     response_model=ConversationTurnResponse,
@@ -712,6 +757,8 @@ async def conversation_turn_endpoint(
         raise
 
 
+# Handles a new message directly and prepares the chat first when an older message is edited. The
+# chat is given free again even if the edit fails.
 async def process_conversation_turn(
     request: ConversationTurnRequest,
     current_user: Annotated[
@@ -736,6 +783,10 @@ async def process_conversation_turn(
         await run_in_threadpool(release_edit, edit)
 
 
+# Handles one message from reading it to saving the reply. Only a clear acceptance of the full
+# summary may start a search. An unclear or unsupported change is refused as a whole, so known
+# details stay correct. A question is answered before the next detail is asked for, and the backend
+# decides what is still needed, even if the AI suggests another question.
 async def _process_conversation_turn(
     request: ConversationTurnRequest,
     current_user: dict[str, Any],
@@ -881,6 +932,8 @@ async def _process_conversation_turn(
             if saved_results is not None and not str(error).startswith("I could not match"):
                 card_question = str(error)
 
+    # Asks the AI to read the message with the trip, recent messages and cards on screen. Saved
+    # results are loaded only when a finished summary exists.
     async def interpret_message() -> ConversationInterpretation:
         nonlocal saved_results
         if state.context.request_groups and _has_current_confirmation_summary(state.context):

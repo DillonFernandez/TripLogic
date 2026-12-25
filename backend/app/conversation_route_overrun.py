@@ -8,6 +8,8 @@ from app.conversation_models import TravelContext
 from app.conversation_recommendation_pages import context_key
 
 
+# Tells whether the traveller clearly accepts that the route takes too long. A plain yes
+# is not enough.
 def explicitly_accepts_overrun(text: str) -> bool:
     return bool(re.fullmatch(
         r"\s*(?:(?:i |we )?accept (?:this |the )?(?:route |time )?overrun|"
@@ -15,6 +17,7 @@ def explicitly_accepts_overrun(text: str) -> bool:
     ))
 
 
+# Tells whether the traveller declines the longer route.
 def explicitly_declines_overrun(text: str) -> bool:
     return bool(re.fullmatch(
         r"\s*(?:no|(?:i |we )?(?:reject|decline|do not accept|don't accept) "
@@ -22,6 +25,7 @@ def explicitly_declines_overrun(text: str) -> bool:
     ))
 
 
+# Collects what the offer was based on, so it cannot be accepted after the trip has changed.
 def _binding(context: TravelContext, pages: dict) -> dict:
     return {
         "contextKey": context_key(context),
@@ -32,6 +36,7 @@ def _binding(context: TravelContext, pages: dict) -> dict:
     }
 
 
+# Saves the finished itinerary with its warning until the traveller decides.
 def overrun_offer(warning: SelectedRouteOverrun, context: TravelContext, pages: dict) -> dict:
     return {
         "binding": _binding(context, pages),
@@ -41,6 +46,7 @@ def overrun_offer(warning: SelectedRouteOverrun, context: TravelContext, pages: 
     }
 
 
+# Returns the saved itinerary with a clear note, if the offer still fits the trip.
 def accepted_itinerary(
     context: TravelContext, pages: dict,
 ) -> tuple[str, dict[str, Any], dict[str, Any]] | None:

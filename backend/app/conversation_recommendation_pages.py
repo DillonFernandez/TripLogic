@@ -34,10 +34,12 @@ _REJECTION = re.compile(
 )
 
 
+# Reduces text to lower-case words.
 def _normalize(value: str) -> str:
     return " ".join(re.findall(r"[\w]+", value.casefold()))
 
 
+# Returns the meaningful words in singular form, so "temple" and "temples" match.
 def _terms(value: str) -> set[str]:
     return {
         "activity" if word == "activities" else word.removesuffix("s") if len(word) > 3 else word
@@ -45,6 +47,9 @@ def _terms(value: str) -> set[str]:
     }
 
 
+# Finds what the traveller wants to see more of, or returns None for any other message.
+# Combined commands and new requirements go through the full message check, because saved
+# results cannot answer them.
 def pagination_target(text: str, recent_messages: tuple[str, ...]) -> str | None:
     normalized = _normalize(text).removeprefix("please ").removesuffix(" please")
     match = _MORE.fullmatch(normalized)
@@ -59,6 +64,7 @@ def pagination_target(text: str, recent_messages: tuple[str, ...]) -> str | None
     return None
 
 
+# Finds what the traveller rejects in a message such as "I don't like these".
 def rejection_target(text: str, recent_messages: tuple[str, ...]) -> str | None:
     if "?" in text:
         return None
@@ -76,10 +82,13 @@ def rejection_target(text: str, recent_messages: tuple[str, ...]) -> str | None:
     return None
 
 
+# Creates a check value for saved data.
 def _digest(value: Any) -> str:
     return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
 
 
+# Returns the trip details that affect a search, without choices and status. The empty lists stay
+# because older saved results included them in their check value.
 def _context_facts(context: TravelContext) -> dict:
     facts = context.model_dump(mode="json", exclude={
         "selected_place_ids",
@@ -92,10 +101,13 @@ def _context_facts(context: TravelContext) -> dict:
     return facts
 
 
+# Creates a check value that shows whether saved results still fit the trip.
 def context_key(context: TravelContext) -> str:
     return _digest(_context_facts(context))
 
 
+# Returns the page state if it still fits the trip. Results saved before the traveller details
+# changed are recognised and updated.
 def restore_page_context(paging: dict, context: TravelContext, saved_context: dict | None) -> dict | None:
     current_key = context_key(context)
     old_key = paging.get("contextKey")
@@ -113,6 +125,7 @@ def restore_page_context(paging: dict, context: TravelContext, saved_context: di
     return strip_retired_card_data(migrated)
 
 
+# Prepares the results for paging without repeated places or more than the traveller asked for.
 def ranked_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     normalized = []
     for group in groups:
@@ -132,6 +145,7 @@ def ranked_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return normalized
 
 
+# Creates the page state for new results.
 def new_state(context: TravelContext, assistant_id: str, groups: list[dict[str, Any]]) -> dict[str, Any]:
     facts_key = context_key(context)
     return {
@@ -142,17 +156,23 @@ def new_state(context: TravelContext, assistant_id: str, groups: list[dict[str, 
     }
 
 
+# Creates a check value for access needs and special requirements, which change the order
+# of the results.
 def constraint_ranking_key(context: TravelContext) -> str | None:
     if context.custom_constraints or context.accessibility_needs:
         return _digest([context.accessibility_needs, [item.model_dump(mode="json") for item in context.custom_constraints]])
     return None
 
 
+# Tells whether the saved results are unchanged and hold no data of retired providers.
 def matches_pool(state: dict, groups: Any) -> bool:
     return (isinstance(groups, list) and _digest(groups) == state.get("poolDigest")
             and groups == strip_retired_card_data(groups))
 
 
+# Finds the group that is meant and returns its next cards. A general word such as "hotels" can name
+# a group, but a specific interest, cuisine or town must match the saved search, and the group's own
+# town counts first. "These" means every group in the last reply.
 def next_page(
     target: str, context: TravelContext, state: dict, groups: list[dict[str, Any]],
     *, rejection: bool = False,
@@ -192,6 +212,7 @@ def next_page(
     return _page_of(*candidates[0], state, rejection=rejection)
 
 
+# Returns the next saved cards of each group without rejecting the ones on screen.
 def next_pages(
     group_ids: list[str], context: TravelContext, state: dict, groups: list[dict[str, Any]],
 ) -> tuple[str, list[dict[str, Any]], dict | None]:
@@ -201,6 +222,7 @@ def next_pages(
                       if group["requestGroupId"] in wanted], state, rejection=False)
 
 
+# Combines the next cards of several groups in one reply and names the groups that have none left.
 def _pages_of(pairs: list[tuple], state: dict, *, rejection: bool) -> tuple[str, list[dict[str, Any]], dict | None]:
     updated, pages, finished, final = state, [], [], None
     for group, request_group in pairs:
@@ -223,6 +245,8 @@ def _pages_of(pairs: list[tuple], state: dict, *, rejection: bool) -> tuple[str,
     return text, pages, {**updated, "latestGroups": [page["requestGroupId"] for page in pages]}
 
 
+# Returns the next cards of one group. After a rejection, the cards on screen are remembered so they
+# are not shown again.
 def _page_of(
     group: dict[str, Any], request_group: Any, state: dict, *, rejection: bool,
 ) -> tuple[str, list[dict[str, Any]], dict | None]:

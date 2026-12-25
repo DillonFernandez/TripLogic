@@ -17,6 +17,8 @@ class ItineraryNavigation {
     'cycling': 'bicycling',
   };
 
+  /// The name of the travel mode, or null when Google Maps cannot navigate it,
+  /// such as wheelchair routes.
   static String? modeLabel(Map plan) => switch (_modes[plan['travelMode']]) {
     'driving' => 'Driving',
     'walking' => 'Walking',
@@ -24,6 +26,8 @@ class ItineraryNavigation {
     _ => null,
   };
 
+  /// Returns the route of a backend itinerary, but only when it matches the
+  /// current trip details.
   static Map? currentPlan(ConversationMessage message, int revision) {
     final data = message.data['navigationPlan'];
     if (message.origin != ConversationMessageOrigin.backend ||
@@ -36,6 +40,9 @@ class ItineraryNavigation {
     return data;
   }
 
+  /// Splits the route of each day into Google Maps links. Each link covers four
+  /// legs, which leaves at most three stops between its start and end. One bad
+  /// point cancels them all, so no wrong route is offered.
   static List<MapsLeg> legs(Map plan) {
     final mode = _modes[plan['travelMode']];
     final days = plan['days'];
@@ -82,6 +89,8 @@ class ItineraryNavigation {
     return legs;
   }
 
+  /// Opens the link in the Google Maps app and returns false when it
+  /// is not installed.
   static Future<bool> open(Uri uri) async =>
       await _channel.invokeMethod<bool>('openMaps', uri.toString()) ?? false;
 }

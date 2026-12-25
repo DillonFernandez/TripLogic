@@ -30,6 +30,7 @@ _MEASURED = re.compile(
 _PRESUPPOSED = re.compile(r"\b(?:wheelchair[- ]accessible|step-free|halal|allergy[- ]safe)\s+(?!options?\b|food\b|places?\b|restaurants?\b)\w+", re.I)
 
 
+# Collects all numbers in a text.
 def _numbers(text: str) -> set[float]:
     return {float(value) for value in re.findall(r"\d+(?:\.\d+)?", text)}
 
@@ -37,6 +38,9 @@ def _numbers(text: str) -> set[float]:
 _ESTIMATE = re.compile(r"\b(?:usually|generally|typically|normally|roughly|approximately|approx|around|about|estimated?|on average|often)\b", re.I)
 
 
+# Tells whether a sentence claims something the backend has no evidence for, such as a price,
+# opening hours, a rating or an unconfirmed distance. Ordinary conversation and general
+# travel knowledge pass.
 def _unsupported(sentence: str, evidence: str, *, strict: bool = False) -> bool:
     if _UNSUPPORTED_CLAIMS.search(sentence):
         return True
@@ -47,6 +51,8 @@ def _unsupported(sentence: str, evidence: str, *, strict: bool = False) -> bool:
     if not strict and _ESTIMATE.search(sentence):
         return False
     known = _numbers(evidence)
+    # Tells whether a figure is in the evidence. Rounding a known figure to a whole number
+    # is still accurate.
     def supported(value: str) -> bool:
         number = float(value.replace(",", "."))
         return number in known or number.is_integer() and any(abs(number - item) <= 0.5 for item in known)
@@ -55,6 +61,7 @@ def _unsupported(sentence: str, evidence: str, *, strict: bool = False) -> bool:
                for match in _MEASURED.finditer(sentence) for value in match.groups() if value)
 
 
+# Removes the unsupported sentences and keeps the rest with its line breaks.
 def supported_prose(text: str, evidence: str = "", *, strict: bool = False) -> str:
     lines = []
     for line in text.splitlines():
@@ -63,6 +70,8 @@ def supported_prose(text: str, evidence: str = "", *, strict: bool = False) -> s
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
+# Accepts a question written by the AI only when it is one short question
+# without unsupported claims.
 def safe_model_question(value: str | None) -> str | None:
     if not value:
         return None
@@ -74,6 +83,8 @@ def safe_model_question(value: str | None) -> str | None:
     return question
 
 
+# Turns the AI's doubts into questions that are safe to show. A count above the limit gets
+# a fixed text.
 def safe_model_uncertainties(values: list[str], question: str | None = None) -> list[str]:
     safe_values = []
     for value in values:
@@ -87,6 +98,8 @@ def safe_model_uncertainties(values: list[str], question: str | None = None) -> 
     return list(dict.fromkeys(safe_values))
 
 
+# Returns the AI's answer when enough of it is supported. Otherwise it gives a careful standard
+# reply, but only when the traveller asked something.
 def grounded_reply(message: str, proposed: str | None, intent: str, evidence: str = "") -> str | None:
     if proposed:
         kept = supported_prose(proposed, f"{evidence} {message}")
@@ -104,6 +117,7 @@ def grounded_reply(message: str, proposed: str | None, intent: str, evidence: st
     return "I don't have verified information to answer that here. I can help narrow the options using your destination, timing and preferences."
 
 
+# Answers questions about train and wheelchair routes with what the app can really do.
 def routing_capability_reply(message: str) -> str | None:
     if re.match(r"\s*(?:can|could) (?:we|i|you) (?:take|use|route by|travel by) (?:the |a )?train\b", message, re.I):
         return "Train routing is unavailable in Trip Logic. " + MODE_SUPPORT
@@ -116,6 +130,8 @@ def routing_capability_reply(message: str) -> str | None:
     return None
 
 
+# Answers questions about opening hours, dietary needs and access honestly, because the app has no
+# verified data for them.
 def unverified_information_reply(message: str) -> str | None:
     text = message.casefold()
     if not re.match(r"^\s*(?:what|which|how|is|are|can|could|does|do|has|have|tell me)\b", text):

@@ -29,11 +29,14 @@ class Settings(BaseSettings):
         validation_alias="ENVIRONMENT",
     )
 
+    # Uses the production settings on Render, which sets RENDER itself, so the live server never
+    # runs as a development one.
     @field_validator("environment")
     @classmethod
     def resolve_environment(cls, value: str) -> str:
         return "production" if os.getenv("RENDER") else value.strip().lower()
 
+    # Tells whether development extras such as the API documentation may be on.
     @property
     def is_development(self) -> bool:
         return self.environment == "development"
@@ -41,6 +44,7 @@ class Settings(BaseSettings):
     overture_index: Path = Field(default=Path("data/places-20261222/overture.sqlite"), validation_alias="OVERTURE_INDEX")
     osm_index: Path = Field(default=Path("data/places-20261222/osm.sqlite"), validation_alias="OSM_INDEX")
 
+    # Makes a relative path start at the backend folder, wherever the server was started from.
     @field_validator("overture_index", "osm_index")
     @classmethod
     def resolve_index(cls, value: Path) -> Path:
@@ -70,6 +74,7 @@ class Settings(BaseSettings):
         validate_default=True,
     )
 
+    # Checks at the start that the Firebase credentials file exists and is a JSON file.
     @field_validator("firebase_credentials_path")
     @classmethod
     def validate_firebase_credentials_path(
@@ -88,6 +93,7 @@ class Settings(BaseSettings):
 
         return resolved_path
 
+    # Rejects an empty key or a placeholder that was never replaced.
     @field_validator(
         "openrouteservice_api_key",
         "openai_api_key",
@@ -108,6 +114,7 @@ class Settings(BaseSettings):
 
         return SecretStr(raw_value)
 
+    # Rejects a model name that is empty, a placeholder or contains spaces.
     @field_validator("openai_model")
     @classmethod
     def validate_openai_model(
@@ -128,6 +135,7 @@ class Settings(BaseSettings):
         return normalized_value
 
 
+# Reads the settings once and reuses them for every request.
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

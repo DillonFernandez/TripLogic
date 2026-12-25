@@ -26,6 +26,7 @@ _GENERIC_ACTIVITIES = {
 _EXCLUSION = re.compile(r"\b(?:avoid|avoiding|no|not|without|exclude)\b", re.I)
 
 
+# Reduces a reply to plain lower-case words, so quotes, dashes and punctuation do not matter.
 def _normalize_reply_text(text: str) -> str:
     normalized = text.casefold().replace("’", "'").replace("“", '"').replace("”", '"')
     normalized = normalized.replace("—", " ").replace("–", " ")
@@ -35,6 +36,7 @@ def _normalize_reply_text(text: str) -> str:
     return normalized.strip()
 
 
+# Tells whether the traveller says that anything is fine.
 def is_no_specific_preference_reply(text: str) -> bool:
     normalized = _normalize_reply_text(text)
     if not normalized:
@@ -75,6 +77,7 @@ def is_no_specific_preference_reply(text: str) -> bool:
     return False
 
 
+# Stores "no specific preference" for searches without one, so the question is not asked again.
 def apply_no_specific_preference_reply(
     context: TravelContext,
     traveller_message: str,
@@ -104,6 +107,7 @@ def apply_no_specific_preference_reply(
     return updated_context
 
 
+# Asks for food or activity wishes when a search has none, using one question for both.
 def build_request_preference_question(
     context: TravelContext,
 ) -> str | None:
@@ -148,6 +152,7 @@ def build_request_preference_question(
     return None
 
 
+# Returns the preferences that help the search, without visit lengths and "no preference".
 def provider_preferences(
     group: TravelRequestGroup,
 ) -> list[str]:
@@ -159,10 +164,12 @@ def provider_preferences(
     ]
 
 
+# Shortens a cuisine to its name, so "Indian food" equals "Indian".
 def food_cuisine_key(value: str) -> str:
     return re.sub(r" (?:cuisine|food|restaurants?)$", "", _normalize_reply_text(value))
 
 
+# Returns the cuisine or food that an exclusion such as "no seafood" is about.
 def food_exclusion_key(value: str) -> str:
     return food_cuisine_key(
         re.sub(r"^\s*(?:avoid(?:ing)?|no|without|exclude)\s+", "", value, flags=re.I)
@@ -177,6 +184,7 @@ _MOOD_ONLY = re.compile(
 )
 
 
+# Returns the activities the traveller named, without general words and moods such as "relaxing".
 def activity_interests(group: TravelRequestGroup) -> list[str]:
     values = provider_preferences(group)
     if not values:
@@ -188,6 +196,7 @@ def activity_interests(group: TravelRequestGroup) -> list[str]:
     ]
 
 
+# Matches activities to the supported place types. "History" means historic places here.
 def activity_presets(values: tuple[str, ...]) -> tuple[str, ...]:
     return resolve_attraction_intent_presets(tuple(
         re.sub(r"\bhistory\b", "historic places", value, flags=re.I)
@@ -195,6 +204,7 @@ def activity_presets(values: tuple[str, ...]) -> tuple[str, ...]:
     ))
 
 
+# Finds an activity that is excluded or cannot be matched to a supported type.
 def _unsupported_activity(group: TravelRequestGroup) -> str | None:
     if group.kind is TravelRequestKind.ATTRACTION:
         return next((
@@ -204,6 +214,7 @@ def _unsupported_activity(group: TravelRequestGroup) -> str | None:
     return None
 
 
+# Asks for a supported activity or whether to leave this one out.
 def _activity_clarification(interest: str) -> str:
     return (
         f"I couldn't match your activity preference “{interest}” to a supported search. "
@@ -212,6 +223,9 @@ def _activity_clarification(interest: str) -> str:
     )
 
 
+# Applies a short reply to the question about an unsupported activity without asking the AI. A bare
+# yes leaves the activity out and keeps the search. The app saves a message before sending it, so a
+# repeated reply can follow an identical one that never arrived.
 def activity_clarification_patch(
     context: TravelContext, message: str, recent_messages: tuple[str, ...]
 ) -> dict | None:
@@ -261,6 +275,7 @@ def activity_clarification_patch(
     }
 
 
+# Returns a question when wishes are unclear, contradict each other or are not supported.
 def request_preference_problem(groups: list[TravelRequestGroup]) -> str | None:
     for group in groups:
         if visit_timing_is_ambiguous(group.preferences):
