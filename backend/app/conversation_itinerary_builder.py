@@ -30,7 +30,9 @@ from app.conversation_itinerary_timing import (
 )
 from app.openrouteservice import DRIVING_TIME_NOTICE, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
 from app.venue_accessibility import assess_venue_accessibility
-from app.conversation_weather import forecast_coverage, forecast_observation_text, load_confirmed_forecasts, visit_weather
+from app.conversation_weather import (
+    forecast_coverage, forecast_observation_text, load_confirmed_forecasts, load_weather_early, visit_weather,
+)
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.trip_constraints import constraint_access_needs, evaluate_constraints, matching_constraints
 
@@ -139,6 +141,7 @@ async def build_conversation_itinerary(
         if point not in locations:
             locations.append(point)
     travel_mode = context.travel_modes[0]
+    load_weather_early(context, locations[1:len(candidates) + 1])
     try:
         matrix = await get_route_matrix(locations=locations, travel_mode=travel_mode)
     except HTTPException as error:

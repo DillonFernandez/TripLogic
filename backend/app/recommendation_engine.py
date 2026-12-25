@@ -26,7 +26,7 @@ from app.sri_lanka_boundary import is_supported_coordinate
 from app.conversation_itinerary_timing import (
     STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, scheduled_travel_seconds, visit_duration,
 )
-from app.weather import WMO_CODES, forecast_conditions, get_weather_forecast
+from app.weather import WMO_CODES, forecast_conditions, get_weather_forecast, searching_places
 from app.venue_accessibility import ACCESS_ORDER, AccessibilityAssessment, assess_venue_accessibility
 from app.trip_constraints import constraint_access_needs, evaluate_constraints
 from app.recommendation_warnings import has_conflict, suitability_warnings
@@ -1803,12 +1803,13 @@ async def generate_recommendations(
         else requested_count
     )
 
-    candidates = await _collect_candidates(request)
-    if request.location.locality_name is not None and lacks_food_match(request, candidates):
-        # The town has no place listed for this food, so one just outside it is better than a guess.
-        listed = [candidate for candidate in await _collect_candidates(request, any_town=True)
-                  if food_match(request, candidate) == 0]
-        candidates = without_repeats([*listed, *candidates], request.recommendation_type)[:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
+    with searching_places():
+        candidates = await _collect_candidates(request)
+        if request.location.locality_name is not None and lacks_food_match(request, candidates):
+            # The town has no place listed for this food, so one just outside it is better than a guess.
+            listed = [candidate for candidate in await _collect_candidates(request, any_town=True)
+                      if food_match(request, candidate) == 0]
+            candidates = without_repeats([*listed, *candidates], request.recommendation_type)[:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
 
     if not candidates:
         return {

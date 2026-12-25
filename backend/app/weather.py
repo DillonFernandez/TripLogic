@@ -27,6 +27,7 @@ _POLL_SECONDS = 20.0
 # Lookups for one reply start together, so a short pause lets the phone load
 # them in one request.
 _BATCH_SECONDS = 0.03
+_SEARCH_SECONDS = 1.0
 
 _HOURLY_FIELDS = (
     "temperature_2m", "apparent_temperature", "precipitation_probability", "precipitation",
@@ -72,6 +73,7 @@ class WeatherRelay:
         self.turns = 0
         self.closed = False
         self.unreachable = False
+        self.searches = 0
         self.created_at = monotonic()
         self._lookups: dict[str, tuple[dict[str, Any], asyncio.Future]] = {}
         self._unsent: list[str] = []
@@ -101,6 +103,10 @@ class WeatherRelay:
                 await asyncio.wait_for(self._changed.wait(), _POLL_SECONDS)
             except asyncio.TimeoutError:
                 return []
+        # Places still being searched need weather too, and one request can load everything.
+        limit = monotonic() + _SEARCH_SECONDS
+        while self.searches and not self.closed and monotonic() < limit:
+            await asyncio.sleep(_BATCH_SECONDS)
         await asyncio.sleep(_BATCH_SECONDS)
         sent, self._unsent = self._unsent, []
         if not self.closed:
@@ -155,6 +161,19 @@ def weather_relay(uid: str, request_id: str, *, supported: bool) -> Iterator[Non
         if not relay.turns:
             relay.close()
             _relays.pop((uid, request_id), None)
+
+
+@contextmanager
+def searching_places() -> Iterator[None]:
+    """Weather lookups wait a moment while this runs, so the phone gets them together."""
+    if (relay := _active_relay.get()) is None:
+        yield
+        return
+    relay.searches += 1
+    try:
+        yield
+    finally:
+        relay.searches -= 1
 
 
 async def get_weather_forecast(

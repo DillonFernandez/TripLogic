@@ -105,7 +105,8 @@ from app.conversation_route_overrun import (
     accepted_itinerary, explicitly_accepts_overrun, explicitly_declines_overrun, overrun_offer,
 )
 from app.conversation_weather import (
-    coverage_notice, current_conditions_notice, spoken_dates, trip_period_forecast, weather_answer_evidence, weather_fallback_text,
+    coverage_notice, current_conditions_notice, load_weather_early, spoken_dates, trip_period_forecast,
+    weather_answer_evidence, weather_fallback_text,
 )
 from app.traveller_preference_store import remembered_facts, update_memories
 from app.conversation_location_verifier import (
@@ -1659,6 +1660,7 @@ async def _process_conversation_turn(
                         from app.ml.fyp import authorized
                         if authorized(current_user):
                             preference_options["fyp_demo"] = True
+                    load_weather_early(updated_context)
                     recommendation_groups = await generate_conversation_recommendations(
                         updated_context, **preference_options,
                     )

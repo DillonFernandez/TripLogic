@@ -18,7 +18,9 @@ from app.conversation_itinerary_timing import (
 )
 from app.conversation_models import FixedTravelPlaceRole, TravelContext, TravelRequestKind
 from app.conversation_trip_window import window_problem
-from app.conversation_weather import forecast_coverage, forecast_observation_text, load_confirmed_forecasts, visit_weather
+from app.conversation_weather import (
+    forecast_coverage, forecast_observation_text, load_confirmed_forecasts, load_weather_early, visit_weather,
+)
 from app.openrouteservice import DRIVING_TIME_NOTICE, MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
 from app.sri_lanka_boundary import is_supported_coordinate
 
@@ -436,6 +438,7 @@ async def build_multi_day_itinerary(
     if not all(is_supported_coordinate(*point) for point in points):
         raise ItineraryNotFeasible("I could not verify every route point in Sri Lanka. Which location should I correct?")
     mode = context.travel_modes[0]
+    load_weather_early(context, points)
     metrics = await _matrices(points, mode)
     custom_notes = _verify_itinerary_constraints(context, [*choices, *_fixed_base_candidates(context)], metrics, points, _point(origin))
     scheduler = Schedule(candidates, metrics, {point: index for index, point in enumerate(points)})

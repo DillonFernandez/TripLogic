@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from math import isfinite
@@ -143,13 +144,32 @@ def forecast_coverage(start: date, end: date, hours: dict[datetime, ForecastHour
     return days
 
 
+def _trip_places(context: TravelContext) -> dict[Coordinate, str]:
+    locations = [context.starting_location, *(place.location for place in context.fixed_places),
+                 *(group.search_location for group in context.request_groups)]
+    return {(place.latitude, place.longitude): place.display_name
+            for place in locations if place is not None and place.is_route_ready}
+
+
+_early_loads: set[asyncio.Task] = set()
+
+
+def load_weather_early(context: TravelContext, stops: Iterable[Coordinate] = ()) -> None:
+    """Lets the phone load the weather while places and travel times are being looked up.
+
+    The later steps still ask for it themselves, and find it loaded or on its way.
+    """
+    loading = (current_conditions_notice(context) if context.trip_start_date is None
+               else load_confirmed_forecasts(context, [*stops, *_trip_places(context)]))
+    task = asyncio.create_task(loading)
+    _early_loads.add(task)
+    task.add_done_callback(_early_loads.discard)
+
+
 async def trip_period_forecast(context: TravelContext, itinerary: dict | None) -> list[dict]:
     if not context.is_confirmed or context.trip_start_date is None or context.trip_end_date is None:
         return []
-    locations = [context.starting_location, *(place.location for place in context.fixed_places),
-                 *(group.search_location for group in context.request_groups)]
-    labels = {(place.latitude, place.longitude): place.display_name
-              for place in locations if place is not None and place.is_route_ready}
+    labels = _trip_places(context)
     existing = {(item["latitude"], item["longitude"]): item for item in (itinerary or {}).get("stopForecastCoverage", [])}
     hours = await load_confirmed_forecasts(context, [point for point in labels if point not in existing])
     return [*existing.values(), *({"name": labels[point], "latitude": point[0], "longitude": point[1],
