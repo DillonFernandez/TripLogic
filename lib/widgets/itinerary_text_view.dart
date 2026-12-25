@@ -227,110 +227,120 @@ class _TimelineRow extends StatelessWidget {
     final time = step.end == null ? step.start : '${step.start} to ${step.end}';
 
     return MergeSemantics(
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 62,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: Semantics(
-                  label: time,
-                  excludeSemantics: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        step.start,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: major
-                              ? colors.onSurface
-                              : colors.onSurfaceVariant,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      if (step.end != null)
+      // The marker is laid over the row and takes its height, so the row is
+      // measured only once.
+      child: Stack(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 62,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Semantics(
+                    label: time,
+                    excludeSemantics: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          step.end!,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: 0,
+                          step.start,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: major
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
+                        if (step.end != null)
+                          Text(
+                            step.end!,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              // Room for the marker below and the gap after it.
+              const SizedBox(width: 30),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: isLast ? 0 : 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(
+                          step.icon,
+                          size: major ? 17 : 15,
+                          color: major ? brand : colors.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: major
+                                  ? theme.textTheme.titleSmall
+                                  : theme.textTheme.bodySmall,
+                            ),
+                            if (note != null) ...[
+                              const SizedBox(height: 2),
+                              Text(note, style: theme.textTheme.bodySmall),
+                            ],
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
-            ),
-            SizedBox(
-              width: 22,
-              child: Column(
-                children: [
-                  const SizedBox(height: 4),
-                  Container(
-                    width: major ? 10 : 7,
-                    height: major ? 10 : 7,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: major ? brand : colors.surface,
-                      border: major
-                          ? null
-                          : Border.all(color: colors.outline, width: 1.5),
+            ],
+          ),
+          PositionedDirectional(
+            start: 62,
+            width: 22,
+            top: 0,
+            bottom: 0,
+            child: Column(
+              children: [
+                const SizedBox(height: 4),
+                Container(
+                  width: major ? 10 : 7,
+                  height: major ? 10 : 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: major ? brand : colors.surface,
+                    border: major
+                        ? null
+                        : Border.all(color: colors.outline, width: 1.5),
+                  ),
+                ),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 1.5,
+                      margin: const EdgeInsets.symmetric(vertical: 3),
+                      color: colors.outlineVariant,
                     ),
                   ),
-                  if (!isLast)
-                    Expanded(
-                      child: Container(
-                        width: 1.5,
-                        margin: const EdgeInsets.symmetric(vertical: 3),
-                        color: colors.outlineVariant,
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(bottom: isLast ? 0 : 14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: Icon(
-                        step.icon,
-                        size: major ? 17 : 15,
-                        color: major ? brand : colors.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: major
-                                ? theme.textTheme.titleSmall
-                                : theme.textTheme.bodySmall,
-                          ),
-                          if (note != null) ...[
-                            const SizedBox(height: 2),
-                            Text(note, style: theme.textTheme.bodySmall),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
