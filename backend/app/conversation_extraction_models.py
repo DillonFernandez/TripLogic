@@ -120,160 +120,62 @@ class RecommendationActionKind(str, Enum):
     KEEP = "keep"
 
 
-class TextFieldPatch(CamelModel):
+class _FieldPatch(CamelModel):
     operation: ScalarPatchOperation
+
+    @model_validator(mode="after")
+    def validate_patch(self):
+        if self.operation is PatchOperation.CLEAR:
+            if self.value is not None:
+                raise ValueError("clear operations cannot include a value")
+        elif self.value is None:
+            raise ValueError("set and replace operations require a value")
+
+        return self
+
+
+class TextFieldPatch(_FieldPatch):
     value: PatchText | None = None
 
-    @model_validator(mode="after")
-    def validate_patch(self) -> TextFieldPatch:
-        allowed_operations = {
-            PatchOperation.SET,
-            PatchOperation.REPLACE,
-            PatchOperation.CLEAR,
-        }
 
-        if self.operation not in allowed_operations:
-            raise ValueError("text fields support only set, replace, or clear")
-
-        if self.operation is PatchOperation.CLEAR:
-            if self.value is not None:
-                raise ValueError("clear operations cannot include a value")
-        elif self.value is None:
-            raise ValueError("set and replace operations require a value")
-
-        return self
-
-
-class DateFieldPatch(CamelModel):
-    operation: ScalarPatchOperation
+class DateFieldPatch(_FieldPatch):
     value: date | None = None
 
-    @model_validator(mode="after")
-    def validate_patch(self) -> DateFieldPatch:
-        allowed_operations = {
-            PatchOperation.SET,
-            PatchOperation.REPLACE,
-            PatchOperation.CLEAR,
-        }
 
-        if self.operation not in allowed_operations:
-            raise ValueError("date fields support only set, replace, or clear")
-
-        if self.operation is PatchOperation.CLEAR:
-            if self.value is not None:
-                raise ValueError("clear operations cannot include a value")
-        elif self.value is None:
-            raise ValueError("set and replace operations require a value")
-
-        return self
-
-
-class TimeFieldPatch(CamelModel):
-    operation: ScalarPatchOperation
+class TimeFieldPatch(_FieldPatch):
     value: LocalTimeText | None = None
 
-    @model_validator(mode="after")
-    def validate_patch(self) -> TimeFieldPatch:
-        allowed_operations = {
-            PatchOperation.SET,
-            PatchOperation.REPLACE,
-            PatchOperation.CLEAR,
-        }
 
-        if self.operation not in allowed_operations:
-            raise ValueError("time fields support only set, replace, or clear")
-
-        if self.operation is PatchOperation.CLEAR:
-            if self.value is not None:
-                raise ValueError("clear operations cannot include a value")
-        elif self.value is None:
-            raise ValueError("set and replace operations require a value")
-
-        return self
-
-
-class TravellerTypeFieldPatch(CamelModel):
-    operation: ScalarPatchOperation
+class TravellerTypeFieldPatch(_FieldPatch):
     value: TravellerType | None = None
 
+
+class _ListPatch(CamelModel):
+    operation: CollectionPatchOperation
+
     @model_validator(mode="after")
-    def validate_patch(
-        self,
-    ) -> TravellerTypeFieldPatch:
-        allowed_operations = {
-            PatchOperation.SET,
-            PatchOperation.REPLACE,
-            PatchOperation.CLEAR,
-        }
-
-        if self.operation not in allowed_operations:
-            raise ValueError("traveller type supports only set, replace, or clear")
-
+    def validate_patch(self):
         if self.operation is PatchOperation.CLEAR:
-            if self.value is not None:
-                raise ValueError("clear operations cannot include a value")
-        elif self.value is None:
-            raise ValueError("set and replace operations require a value")
+            if self.values:
+                raise ValueError("clear operations cannot include values")
+        elif not self.values:
+            raise ValueError("add, remove, and replace operations require values")
 
         return self
 
 
-class TextListPatch(CamelModel):
-    operation: CollectionPatchOperation
-
+class TextListPatch(_ListPatch):
     values: list[PatchText] = Field(
         default_factory=list,
         max_length=50,
     )
 
-    @model_validator(mode="after")
-    def validate_patch(self) -> TextListPatch:
-        allowed_operations = {
-            PatchOperation.ADD,
-            PatchOperation.REMOVE,
-            PatchOperation.REPLACE,
-            PatchOperation.CLEAR,
-        }
 
-        if self.operation not in allowed_operations:
-            raise ValueError("list fields support add, remove, replace, or clear")
-
-        if self.operation is PatchOperation.CLEAR:
-            if self.values:
-                raise ValueError("clear operations cannot include values")
-        elif not self.values:
-            raise ValueError("add, remove, and replace operations require values")
-
-        return self
-
-
-class TravelModeListPatch(CamelModel):
-    operation: CollectionPatchOperation
-
+class TravelModeListPatch(_ListPatch):
     values: list[ExtractedTravelMode] = Field(
         default_factory=list,
         max_length=3,
     )
-
-    @model_validator(mode="after")
-    def validate_patch(self) -> TravelModeListPatch:
-        allowed_operations = {
-            PatchOperation.ADD,
-            PatchOperation.REMOVE,
-            PatchOperation.REPLACE,
-            PatchOperation.CLEAR,
-        }
-
-        if self.operation not in allowed_operations:
-            raise ValueError("travel modes support add, remove, replace, or clear")
-
-        if self.operation is PatchOperation.CLEAR:
-            if self.values:
-                raise ValueError("clear operations cannot include values")
-        elif not self.values:
-            raise ValueError("add, remove, and replace operations require values")
-
-        return self
 
 
 class StartingLocationPatch(CamelModel):
@@ -501,9 +403,6 @@ class ExtractedRecommendationAction(CamelModel):
                 raise ValueError(
                     "selection actions require numbers, place names, or a group"
                 )
-
-        if self.action is RecommendationActionKind.SHOW_MORE:
-            pass
 
         if self.action is RecommendationActionKind.REPLACE:
             has_target = bool(

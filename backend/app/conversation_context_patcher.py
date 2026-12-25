@@ -39,6 +39,7 @@ from app.conversation_models import (
     TravelLocationSource,
     TravelRequestGroup,
     TravelRequestKind,
+    _unique_strings,
 )
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.conversation_trip_window import TIMING_FIELDS, booked_nights_end, booked_nights_start, resolve_timing_details
@@ -844,8 +845,7 @@ def apply_conversation_interpretation(
     context_data["missing_fields"] = []
 
     if interpretation.action is ConversationInterpretationAction.REQUEST_ITINERARY:
-        if not context_data.get("requires_complete_itinerary", False):
-            context_data["requires_complete_itinerary"] = True
+        context_data["requires_complete_itinerary"] = True
 
     # A changed group can name a place that is not verified yet, so the earlier approval
     # no longer applies.
@@ -1589,20 +1589,3 @@ def _literal_count_target(
             "Which search should that number apply to? Tell me its place type or town."
         )
     return candidates[0]
-
-
-def _unique_strings(values: list[str]) -> list[str]:
-    unique_values: list[str] = []
-    seen: set[str] = set()
-
-    for value in values:
-        normalized = value.strip()
-        comparison_value = normalized.casefold()
-
-        if not normalized or comparison_value in seen:
-            continue
-
-        seen.add(comparison_value)
-        unique_values.append(normalized)
-
-    return unique_values
