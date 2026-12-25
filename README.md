@@ -20,12 +20,12 @@
 ## Features
 
 - **Conversational planning.** The app asks for missing details, accepts corrections, and searches only after the traveller confirms the trip summary. Sent messages can be edited.
-- **Recommendations.** Attractions, restaurants and hotels are ranked in groups, with reasons and any request that could not be verified. Each group shows up to three places at first, and more on request.
-- **Itineraries.** Single-day and multi-day plans use visit lengths, travel times, buffers, fixed places and hotel stays. Finished routes can open in Google Maps.
+- **Recommendations.** Attractions, restaurants and hotels are ranked in groups, with reasons and any request that could not be verified. Accessibility needs are checked against sourced venue records. Each group shows up to three places at first, and more on request.
+- **Itineraries.** Single-day and multi-day plans use selected and fixed places, visit lengths, travel times, buffers, meals, rests and hotel stays. Finished driving, walking and cycling routes can open in Google Maps.
 - **Weather.** Forecasts for today and the next 14 days inform plans and answer weather questions.
 - **Location.** Place names are checked against Sri Lanka's boundary. The phone's location is used only when the traveller asks for it.
-- **Preferences.** Travellers can manage likes and dislikes and choose whether the app learns from their choices.
-- **Accounts.** Email and password sign-in, password reset, profile details, light and dark themes, saved chats with search, and in-app account deletion.
+- **Preferences.** Travellers can manage likes and dislikes, ask the app to remember or forget facts about them, and choose whether it learns from their choices.
+- **Accounts.** Email and password sign-in, password reset, profile details, light and dark themes, saved chats that can be searched, renamed, pinned and deleted, and in-app account deletion.
 
 ## Technology stack
 
@@ -43,9 +43,9 @@ Exact versions are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock)
 
 ### AI and data services
 
-- **OpenAI** reads messages, suggests chat titles and words weather answers. Requests are sent with `store=False`. Travel facts in its wording are removed when no trusted source supports them.
-- **Overture Maps and OpenStreetMap** provide the places. See [the index notes](backend/data/places-20261222/README.md) for sources, licences and rebuild steps.
-- **OpenRouteService** covers driving, walking, cycling and wheelchair routes.
+- **OpenAI** reads messages, answers general questions, suggests chat titles and words weather answers. Requests are sent with `store=False`. The backend filters unsupported claims, such as prices, ratings and opening hours, from this wording.
+- **Overture Maps and OpenStreetMap** provide the places. The indexes are included in this repository. See [the index notes](backend/data/places-20261222/README.md) for sources, licences and rebuild steps.
+- **OpenRouteService** covers driving, walking, cycling and wheelchair routes. The backend adds time for usual traffic to driving routes.
 - **Research models** in `backend/app/ml` are fixed exports for controlled demonstrations. They do not affect ordinary accounts. See [their notes](backend/app/ml/FYP.md).
 
 ## Architecture
@@ -66,10 +66,10 @@ flowchart LR
 A chat message is handled in these steps:
 
 1. The app saves the message in Firestore and sends it to `POST /conversation/turn` with a Firebase ID token.
-2. The backend verifies the token, loads the chat, and asks OpenAI for a structured reading of the message.
+2. The backend verifies the token, loads the chat, and asks OpenAI for a structured reading of the message. It handles clear confirmations and place choices itself.
 3. Backend code validates that reading and updates the trip details. The model does not choose places, routes or facts.
 4. When details are missing, the backend asks for them. When the trip is complete, it shows a summary to confirm.
-5. After confirmation, it finds and ranks places, checks routes, and builds the itinerary.
+5. After confirmation, it finds and ranks places. Once the traveller has selected places, it checks routes and builds the itinerary.
 6. The reply is saved in a Firestore transaction, so a repeated request returns the same result.
 
 The phone loads forecasts itself. While a message is being processed, it collects the places and dates it needs from `POST /weather/relay` and sends the results back.
@@ -77,19 +77,21 @@ The phone loads forecasts itself. While a message is being processed, it collect
 ### Project structure
 
 ```text
-android/              Android project, permissions and signing setup
-backend/app/          API, conversation logic, recommendations and itineraries
-backend/app/data/     Sri Lanka boundary data
-backend/app/ml/       Fixed research models and their notes
-backend/data/         Place indexes and licence notices
-backend/tools/        Scripts that rebuild the place indexes
-lib/models/           Chat, trip and recommendation models
-lib/pages/            Welcome, sign-in, chat and profile screens
-lib/services/         API, Firestore, location and weather access
-lib/theme/            Colours and themes
-lib/widgets/          Shared interface components
-research/             Ranking studies and notebooks
-firestore.rules       Database access rules
+android/                     Android project, permissions and signing setup
+backend/app/                 API, conversation logic, recommendations and itineraries
+backend/app/data/            Sri Lanka boundary data
+backend/app/ml/              Fixed research models and their notes
+backend/app/venue_evidence/  Accessibility records and their sources
+backend/data/                Place indexes and licence notices
+backend/tools/               Scripts that rebuild the place indexes
+lib/assets/                  Fonts and images
+lib/models/                  Chat, trip and recommendation models
+lib/pages/                   Welcome, sign-in, chat and profile screens
+lib/services/                API, Firestore, location and weather access
+lib/theme/                   Colours and themes
+lib/widgets/                 Shared interface components
+research/                    Ranking studies and notebooks
+firestore.rules              Database access rules
 ```
 
 ### Backend API
@@ -98,7 +100,7 @@ Every endpoint except `/health` requires a Firebase ID token in the `Authorizati
 
 | Method and path                                  | Purpose                           |
 | ------------------------------------------------ | --------------------------------- |
-| `GET /health`                                    | Service status                    |
+| `GET /health`                                    | Service status and version        |
 | `GET /auth/me`                                   | Signed-in user                    |
 | `POST /conversation/turn`                        | Send or edit a chat message       |
 | `POST /conversation/chats/{chat_id}/delete`      | Delete a chat                     |
@@ -112,21 +114,22 @@ Every endpoint except `/health` requires a Firebase ID token in the `Authorizati
 
 ### Database
 
-Cloud Firestore stores each traveller's data under `users/{uid}`, including the profile, chats, messages and preferences. Saved recommendation pages are in `conversationRecommendationPages`, which only the backend can access. [firestore.rules](firestore.rules) limits travellers to their own data and reserves trip details and assistant replies for the backend.
+Cloud Firestore stores each traveller's data under `users/{uid}`, including the profile, chats, messages and preferences. Saved recommendation pages are in `conversationRecommendationPages`. Only the backend can access these pages and the preferences. [firestore.rules](firestore.rules) limits travellers to their own data and reserves trip details and assistant replies for the backend.
 
 ## Getting started
 
 ### Prerequisites
 
 - Flutter 3.44 or later with Dart 3.13 or later (developed with Flutter 3.47.8)
-- Android SDK and JDK 17 or later
+- Android SDK, JDK 17 or later, and a device or emulator with Android 7.0 or later
 - Python (developed with 3.15)
 - A Firebase project with Email/Password sign-in and Cloud Firestore
+- The Firebase CLI and the FlutterFire CLI
 - API keys for OpenAI and OpenRouteService
 
 ### 1. Configure Firebase
 
-Register an Android app in Firebase and add these files. Both are ignored by Git.
+Register an Android app with the package name `com.example.trip_logic` in Firebase and add these files. Both are ignored by Git.
 
 - `lib/firebase_options.dart`, created by `flutterfire configure`
 - `android/app/google-services.json`
@@ -154,8 +157,11 @@ OPENAI_MODEL=gpt-6-luna
 | `OPENAI_API_KEY`              | Yes      | Access to OpenAI                                                                                |
 | `OPENROUTESERVICE_API_KEY`    | Yes      | Access to route calculations                                                                    |
 | `OPENAI_MODEL`                | No       | Model name. The default is `gpt-6-luna`.                                                        |
-| `APP_NAME`, `ENVIRONMENT`     | No       | Labels returned by the health check. Render always counts as `production`                       |
+| `APP_NAME`                    | No       | Name shown by the health check and the API documentation                                        |
+| `ENVIRONMENT`                 | No       | `development` by default. Any other value turns off `/docs`. Render always uses `production`.   |
 | `OVERTURE_INDEX`, `OSM_INDEX` | No       | Alternative place indexes, relative to `backend/`                                               |
+
+To turn off the research demonstration, set `TRIP_LOGIC_DISABLE_FYP=1` in the server's environment. It is not read from `backend/.env`.
 
 ### 3. Run the backend
 
@@ -167,7 +173,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000/health` to check that it is running. Interactive API documentation is at `/docs` in development only.
+Open `http://127.0.0.1:8000/health` to check that it is running. Interactive API documentation is at `/docs` in development only. The hosted backend runs on Render, whose settings are not part of this repository.
 
 ### 4. Run the app
 
@@ -197,7 +203,7 @@ flutter build apk --release --android-project-arg=tripLogicLocalVerification=tru
 
 The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. This build is for testing and cannot be published.
 
-For a build signed with your own key, create `android/key.properties` with `storeFile` (relative to `android/`), `storePassword`, `keyAlias` and `keyPassword`, then run `flutter build appbundle --release`. Keep the key and this file out of version control. A release build stops if the file is missing.
+For a build signed with your own key, create `android/key.properties` with `storeFile` (relative to `android/`), `storePassword`, `keyAlias` and `keyPassword`, then run `flutter build appbundle --release`. Keep the key and this file out of version control. A release build stops if the file is missing. Replace the placeholder application ID `com.example.trip_logic` before publishing.
 
 ### Checks and testing
 
@@ -205,24 +211,19 @@ For a build signed with your own key, create `android/key.properties` with `stor
 flutter analyze
 ```
 
-The repository does not currently include automated tests. The last test suite is in the Git history at commit `f309f34`. To restore it:
-
-```powershell
-git checkout f309f34 -- test backend/tests backend/integration_tests pubspec.yaml pubspec.lock
-```
-
-After restoring it, run `flutter pub get` and `flutter test` from the repository root. The tests in `backend/integration_tests` need the Firebase emulators.
+The repository has no automated tests, so check changes by running the app and the backend. An earlier test suite is in the Git history at commit `f309f34`. It was written for older code, and parts of it no longer run with the current version.
 
 ## Limitations
 
 - Trips must be in Sri Lanka, last up to 14 days, and end no later than 14 days from today.
 - A plan can include up to five stops a day. Route requests are limited to 20 locations.
 - The app does not make bookings or payments, and it does not provide opening hours.
+- Driving times do not include live traffic. Accessibility records cover only a few venues.
 - Only Android is configured. Google and Facebook sign-in are shown but not connected.
 
 ### Data licences and research
 
-Place and boundary data keep their own licences. See [the place data notices](backend/data/places-20261222/README.md) and [the boundary notice](backend/app/data/sri_lanka.NOTICE.txt). The ranking studies are described in [research/ML.md](research/ML.md).
+Place and boundary data keep their own licences. See [the place data notices](backend/data/places-20261222/README.md), [the boundary notice](backend/app/data/sri_lanka.NOTICE.txt) and [the accessibility records](backend/app/venue_evidence/README.md). The ranking studies are described in [research/ML.md](research/ML.md).
 
 ---
 
