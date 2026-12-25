@@ -13,26 +13,33 @@ class TravellerMessageActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (onEdit == null) return child;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onLongPress: () async {
-        final edit = await showModalBottomSheet<bool>(
-          context: context,
-          builder: (context) => SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: ListTile(
-                leading: const TripIconTile(icon: Icons.edit_outlined),
-                title: const Text('Edit message'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.pop(context, true),
+    // One element with the size of the bubble, because TalkBack presses its
+    // centre.
+    return MergeSemantics(
+      child: Semantics(
+        onLongPressHint: 'edit message',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: () async {
+            final edit = await showModalBottomSheet<bool>(
+              context: context,
+              builder: (context) => SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: ListTile(
+                    leading: const TripIconTile(icon: Icons.edit_outlined),
+                    title: const Text('Edit message'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.pop(context, true),
+                  ),
+                ),
               ),
-            ),
-          ),
-        );
-        if (edit == true && context.mounted) onEdit!();
-      },
-      child: child,
+            );
+            if (edit == true && context.mounted) onEdit!();
+          },
+          child: child,
+        ),
+      ),
     );
   }
 }

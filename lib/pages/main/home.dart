@@ -1721,6 +1721,23 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// What a screen reader says after a message is sent: that the reply is
+  /// being prepared, then the reply itself.
+  String get _replyAnnouncement {
+    final message = _selectedMessages.lastOrNull;
+    if (message == null ||
+        message.isFromTraveller ||
+        !_isTurnInFlight(message.turnId)) {
+      return '';
+    }
+    return switch (message.type) {
+      ConversationMessageType.loading => 'Thinking...',
+      // Too long to read out in full.
+      ConversationMessageType.itinerary => 'Itinerary',
+      _ => message.displayText,
+    };
+  }
+
   Widget _buildMessage(
     ConversationMessage message,
     ThemeData theme,
@@ -2236,9 +2253,12 @@ class _HomePageState extends State<HomePage> {
                               child: const Text('Finish saving'),
                             )
                           : null,
-                      child: Text(
-                        'Saving conversation edit…',
-                        style: theme.textTheme.bodyMedium,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          'Saving conversation edit…',
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
                     ),
                   if (_selectedChat.pendingGps != null)
@@ -2254,9 +2274,12 @@ class _HomePageState extends State<HomePage> {
                         onPressed: () => _continuePendingTurn(pending),
                         child: const Text('Resume request'),
                       ),
-                      child: Text(
-                        'An earlier request is awaiting a result.',
-                        style: theme.textTheme.bodyMedium,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          'An earlier request is awaiting a result.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
                     )
                   else if (_selectedChat.messages.isNotEmpty &&
@@ -2337,6 +2360,11 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ],
               ),
+            ),
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: _Announcement(_replyAnnouncement),
             ),
             Positioned(
               top: 0,
@@ -2528,6 +2556,51 @@ class _TypingDotsState extends State<_TypingDots>
     final wave = (math.sin(phase * 2 * math.pi) + 1) / 2;
     return .3 + .7 * wave;
   }
+}
+
+/// Lets screen readers read out a new [text] once, without moving the focus.
+///
+/// It is always on screen, because a new message in a long chat starts outside
+/// the visible part and is not read out there.
+class _Announcement extends StatefulWidget {
+  const _Announcement(this.text);
+
+  final String text;
+
+  @override
+  State<_Announcement> createState() => _AnnouncementState();
+}
+
+class _AnnouncementState extends State<_Announcement> {
+  String _text = '';
+  Timer? _timer;
+
+  @override
+  void didUpdateWidget(_Announcement oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text == oldWidget.text) return;
+    _text = widget.text;
+    _timer?.cancel();
+    // Text that stays would be read again after every dialog.
+    _timer = Timer(
+      const Duration(seconds: 2),
+      () => setState(() => _text = ''),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    label: _text,
+    child: const SizedBox.square(dimension: 1),
+  );
 }
 
 class _ChatStatusCard extends StatelessWidget {
