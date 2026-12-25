@@ -98,6 +98,7 @@ class _HomePageState extends State<HomePage> {
   /// Turns the server has answered. Firestore can report this a moment later.
   final Set<String> _answeredTurnIds = {};
   _ChatEntry? _editingChat;
+  _ChatEntry? _shownChat;
   final _resumingEdits = <String>{};
   late final AppLifecycleListener _appLifecycle;
   late final ScrollController _scrollController;
@@ -246,16 +247,27 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _scrollToLatestMessage() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!_scrollController.hasClients) {
         return;
       }
 
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
+      var end = _scrollController.position.maxScrollExtent;
+      await _scrollController.animateTo(
+        end,
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOut,
       );
+
+      // The list only estimates the height of messages it has not laid out, so
+      // its real end can be further down. Any other scrolling ends this.
+      while (_scrollController.hasClients &&
+          _scrollController.offset == end &&
+          _scrollController.position.extentAfter >= 1) {
+        end = _scrollController.position.maxScrollExtent;
+        _scrollController.jumpTo(end);
+        await WidgetsBinding.instance.endOfFrame;
+      }
     });
   }
 
@@ -980,6 +992,11 @@ class _HomePageState extends State<HomePage> {
 
   void _watchSelectedTranscript() {
     final entry = _selectedChat;
+    if (!identical(entry, _shownChat)) {
+      _shownChat = entry;
+      // The list would otherwise stay where the previous chat was scrolled to.
+      if (entry.messages.isNotEmpty) _scrollToLatestMessage();
+    }
     final chatId = entry.id;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (chatId == null || uid == null || entry.pendingEdit) {
@@ -2205,6 +2222,7 @@ class _HomePageState extends State<HomePage> {
                           )
                         : ListView.builder(
                             controller: _scrollController,
+                            physics: const _ConversationScrollPhysics(),
                             padding: EdgeInsets.fromLTRB(
                               14,
                               messagesTopPadding,
@@ -2556,6 +2574,32 @@ class _TypingDotsState extends State<_TypingDots>
     final wave = (math.sin(phase * 2 * math.pi) + 1) / 2;
     return .3 + .7 * wave;
   }
+}
+
+/// Stops at the end of the conversation when it is nearer than the list had
+/// estimated, instead of showing empty space below the last message.
+class _ConversationScrollPhysics extends ScrollPhysics {
+  const _ConversationScrollPhysics({super.parent});
+
+  @override
+  _ConversationScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _ConversationScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) => math.min(
+    super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    ),
+    newPosition.maxScrollExtent,
+  );
 }
 
 /// Lets screen readers read out a new [text] once, without moving the focus.
