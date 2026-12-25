@@ -272,7 +272,7 @@ class ApiService {
           .timeout(_requestTimeout);
     } on TimeoutException {
       throw const ApiException('This is taking too long. Please try again.');
-    } on http.ClientException catch (error) {
+    } on Exception catch (error) {
       logFailure('Unable to reach the server', error);
       throw const ApiException(_offline);
     }
@@ -299,7 +299,7 @@ class ApiService {
           .timeout(_requestTimeout);
     } on TimeoutException {
       throw const ApiException('This is taking too long. Please try again.');
-    } on http.ClientException catch (error) {
+    } on Exception catch (error) {
       logFailure('Unable to reach the server', error);
       throw const ApiException(_offline);
     }

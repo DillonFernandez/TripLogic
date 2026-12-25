@@ -74,12 +74,11 @@ class PhoneWeather {
         } else if (response.statusCode < 500) {
           break;
         }
-      } on TimeoutException {
-        continue;
-      } on http.ClientException {
-        continue;
       } on FormatException {
         break;
+      } on Exception {
+        // A slow answer or a failed connection may work the second time.
+        continue;
       }
     }
     return [
