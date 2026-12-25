@@ -53,7 +53,6 @@ def _hourly_risk(payload: dict) -> dict[datetime, str]:
         if _number(code) and code in WMO_CODES:
             instant["weatherCodes"] = [code]
 
-        # Open-Meteo timestamps these measurements at the end of the hour they describe.
         previous = hours.setdefault(stamp - timedelta(hours=1), {})
         for source, target in (("precipitation", "precipitationTotalMm"), ("wind_gusts_10m", "windGustsMaxKmh")):
             if _number(row.get(source)):
@@ -115,11 +114,9 @@ async def load_confirmed_forecasts(context: TravelContext, coordinates: list[Coo
             or window_problem(context.model_dump(mode="python")) is not None):
         return {}
     checked = [point for point in dict.fromkeys(coordinates) if is_supported_coordinate(*point)]
-    # Trips may end after the forecast does, and those last days simply have none.
     final = min(context.trip_end_date, sri_lanka_now().date() + timedelta(days=FORECAST_DAYS_AHEAD))
     if context.trip_start_date > final:
         return {}
-    # The phone loads places that are asked for together in one request.
     capacity = asyncio.Semaphore(30)
 
     async def load(point):
@@ -345,7 +342,6 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
 
             def window(begin, finish):
                 stamps = (datetime.combine(day, time(hour)) for hour in range(begin, finish))
-                # Hours already over today do not help someone planning ahead.
                 floor = now.replace(minute=0, second=0, microsecond=0, tzinfo=None)
                 return _observations([hours[stamp] for stamp in stamps if stamp in hours and stamp >= floor])
 
@@ -361,7 +357,6 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
                                   **({"parts": parts} if (final - first).days < 5 else {})})
         if not entry["days"] and "now" not in entry:
             return {"name": place.display_name, "problem": "providerUnavailable"}
-        # Today is left out when it is partly over, since fewer hours look drier.
         ranked = sorted((day for day in entry["days"] if "expectedRainMm" in day and (day["date"] != today.isoformat() or now.hour < 6)),
                         key=lambda day: (day["expectedRainMm"], day.get("precipitationProbabilityMax", 100)))
         if len(ranked) > 1:
@@ -371,7 +366,6 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
     evidence["places"] = list(await asyncio.gather(*(load(*item) for item in resolved)))
     reached = [place["days"][-1]["date"] for place in evidence["places"] if place.get("days")]
     if reached and max(reached) < final.isoformat():
-        # The provider can return fewer days than it normally offers.
         evidence["forecastAvailableThrough"] = max(reached)
         evidence["forecastDaysAhead"] = (date.fromisoformat(max(reached)) - today).days
         evidence["partlyOutsideForecastRange"] = True

@@ -60,8 +60,6 @@ def _contains_excluded(text: str) -> bool:
 
 
 def supported_planning_text(text: str) -> tuple[str, bool]:
-    # Keep the original separator between adjacent retained clauses. In
-    # particular, a venue name followed by its locality is still one input.
     if not _contains_excluded(text):
         return text, False
     parts = _SPLIT.split(text)

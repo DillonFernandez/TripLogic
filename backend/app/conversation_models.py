@@ -52,8 +52,6 @@ ShortText = Annotated[
     ),
 ]
 
-# The route service accepts 20 locations and one is the starting point, which leaves 19
-# places.
 MAXIMUM_REQUESTED_RECOMMENDATIONS = 19
 MAXIMUM_REQUEST_GROUPS = 20
 
@@ -165,7 +163,6 @@ class ConversationTurnRequest(CamelModel):
     client_created_at: AwareDatetime
     expected_context_revision: int = Field(ge=0)
     device_location: ConversationDeviceLocation | None = None
-    # An earlier message the app held back because it needed the phone's location.
     waiting_location_text: NonEmptyText | None = None
 
 
@@ -249,8 +246,6 @@ class TravelLocation(CamelModel):
     @model_serializer(mode="wrap")
     def serialize_location(self, handler):
         result = handler(self)
-        # Saved result checks include the location, so one without GPS must keep its
-        # earlier shape.
         for key in ("gps_accuracy_metres", "gps_captured_at", "gps_approximate",
                     "provider_venue_name", "provider_venue_categories"):
             if getattr(self, key) is None or (key == "provider_venue_categories" and not self.provider_venue_categories):
@@ -298,8 +293,6 @@ class TravelRequestGroup(CamelModel):
         if isinstance(query, str):
             supported, excluded = supported_planning_text(query)
             if excluded:
-                # Keep the group and its selections even if the old query
-                # only expressed a removed constraint.
                 defaults = {"attraction": "attractions", "restaurant": "restaurants", "hotel": "hotels"}
                 cleaned["query"] = supported or defaults.get(cleaned.get("kind"), query)
         for field in ("preferences", "cuisine_preferences", "dietary_requirements", "food_avoidances", "meal_intents"):
@@ -438,7 +431,6 @@ class TravelContext(CamelModel):
             if isinstance(cleaned.get(key), list):
                 cleaned[key] = [TravelRequestGroup.normalize_planning_constraints(group) for group in cleaned[key]]
         summary = cleaned.get("confirmationSummary", cleaned.get("confirmation_summary"))
-        # Approving an outdated summary must not authorise a new plan.
         if cleaned != data or (isinstance(summary, str) and supported_planning_text(summary)[1]):
             for field in ("is_confirmed", "confirmation_summary"):
                 cleaned.pop(to_camel(field), None)

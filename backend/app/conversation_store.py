@@ -95,8 +95,6 @@ def _reserve_execution(transaction, state, request):
     if active.get("id") == request.request_id:
         if isinstance(expiry, datetime) and expiry > now:
             raise ConversationInProgress()
-        # An expired executor may already have called a provider. End this
-        # request atomically rather than silently issuing those calls again.
         traveller = chat.collection("messages").document(request.traveller_message_id)
         _validate_traveller_message_data(message_data=traveller.get(transaction=transaction).to_dict() or {}, request=request)
         _write_failed_turn(transaction, chat, data, traveller, _loading_reference(chat, request), request,
@@ -177,7 +175,6 @@ def load_conversation_state(
         .document(request.chat_id)
     )
 
-    # None of these depend on each other, so they share one round trip.
     messages = chat_reference.collection("messages")
     turn_reads = (
         _reads.submit(messages.document(request.traveller_message_id).get),
@@ -235,7 +232,6 @@ def load_conversation_state(
         checkpoint_pages = pages_read.result()
     except GoogleAPICallError as error:
         raise HTTPException(status_code=503, detail="Unable to read the conversation at this time.") from error
-    # Most messages after a search need its cards, so they load while the request is being reserved.
     saved_cards = _reads.submit(messages.document(checkpoint_pages["assistantMessageId"]).get) if checkpoint_pages else None
 
     try:
@@ -266,7 +262,6 @@ def _load_recent_messages(
     try:
         snapshots = (
             chat_reference.collection("messages")
-            # Cards make message documents large. Only the transcript is needed here.
             .select(["sequence", "text", "author", "type", "deliveryStatus"])
             .where(filter=FieldFilter("sequence", "<", current_sequence))
             .order_by(
@@ -439,7 +434,6 @@ def _write_failed_turn(transaction, chat, chat_data, traveller, loading, request
 
 
 def _recommendation_pages_reference(state: ConversationState) -> Any:
-    # This collection sits outside the data that the app can read directly.
     return _pages_reference(state.uid, state.chat_id)
 
 
@@ -470,8 +464,6 @@ def _retire_chat(transaction: Any, chat: Any, uid: str) -> bool:
         _validate_chat_owner(chat_data=data, uid=uid)
         if data.get("pendingEdit"):
             raise HTTPException(status_code=409, detail="Finish saving the edit before deleting this chat.")
-        # An empty marker stops the chat ID being reused while a message is still
-        # running. Without updatedAt it also leaves the saved chat list.
         transaction.set(chat, {"uid": uid, "deletedAt": firestore.SERVER_TIMESTAMP})
     return True
 
@@ -563,7 +555,6 @@ def _persist_response_transaction(
         request.request_id
     )
 
-    # Firestore requires every transaction read before the first write.
     loading_reference = _loading_reference(chat_reference, request)
     pages_reference = _recommendation_pages_reference(state)
     current_pages = state.checkpoint_pages
@@ -586,8 +577,6 @@ def _persist_response_transaction(
     if chat_data.get("pendingEdit"):
         raise HTTPException(status_code=409, detail="A conversation edit is being saved.")
 
-    # Check idempotency before comparing revisions. A successful earlier
-    # request has already advanced the revision.
     if request_snapshot.exists:
         return _read_stored_response(
             request_data=request_snapshot.to_dict() or {},
@@ -768,7 +757,6 @@ def _persist_response_transaction(
 
 
 def save_generated_title(chat, title: str) -> bool:
-    # A transaction would lock the chat and hold up the reply being saved to it.
     for attempt in range(TITLE_SAVE_ATTEMPTS):
         sleep(attempt * 0.25)
         snapshot = chat.get()
@@ -980,8 +968,6 @@ def _read_travel_context(
     try:
         context = TravelContext.model_validate(raw_context)
     except ValidationError as error:
-        # Older chats could be confirmed with only part of a time window. Keep them
-        # readable and ask for the rest later.
         legacy_discovery = (
             raw_context.get("isConfirmed", raw_context.get("is_confirmed", False))
             and not raw_context.get("requiresCompleteItinerary", raw_context.get("requires_complete_itinerary", False))

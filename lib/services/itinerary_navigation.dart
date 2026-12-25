@@ -61,7 +61,6 @@ class ItineraryNavigation {
         final coordinate = '$lat,$lon';
         if (points.isEmpty || points.last != coordinate) points.add(coordinate);
       }
-      // Four legs per URL leaves at most three intermediate waypoints.
       for (var start = 0; start + 1 < points.length; start += 4) {
         final end = (start + 4).clamp(0, points.length - 1);
         legs.add(

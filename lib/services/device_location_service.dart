@@ -60,8 +60,6 @@ class DeviceLocationService {
 
   Future<bool> _locationEnabled() async {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      // Google's location service can look unavailable while location is on, so
-      // use Android's main switch.
       return await _androidLocation.invokeMethod<bool>('isLocationEnabled') ??
           false;
     }
@@ -124,8 +122,6 @@ class DeviceLocationService {
       if (!kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android &&
           approximate) {
-        // Android can return an old, rough position first, so wait for a fresh
-        // one within the same time limit.
         try {
           position =
               await Geolocator.getPositionStream(

@@ -59,13 +59,11 @@ async def resolve_sri_lankan_location(
     if resolution.is_verified:
         return resolution
     if resolution.status is LocationResolutionStatus.NOT_FOUND:
-        # A landmark or station can be a starting point without being a town.
         venue = await resolve_sri_lankan_venue(query, landmark=True)
         if venue.status is not LocationResolutionStatus.NOT_FOUND:
             return venue
     if "," in query:
         return resolution
-    # The town lookup misses some beaches, and knows only an inland namesake of others.
     beaches = [TravelLocation(
         display_name=", ".join(dict.fromkeys(filter(None, (beach["name"].strip(" ."), beach["locality"]))))[:150],
         locality_name=re.sub(r"\s+beach$", "", beach["name"].strip(" ."), flags=re.I),
@@ -174,7 +172,6 @@ def _closest_venues(name: str, places: list[dict[str, Any]], *, hotel: bool) -> 
         return stations, False
     if same:
         return same, False
-    # "Temple of the Tooth" is mapped as the Temple of the Sacred Tooth Relic.
     words = set(plain.split()) - {"the", "of"}
     close = [(place, other) for place, _, other in found if len(plain) >= 4 and lodging(place) == hotel
              and (other.startswith(f"{plain} ") or len(words) > 1 and words <= set(other.split()))]
@@ -196,7 +193,6 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
     hotels_only = [place for place in places if not hotel or any(
         re.search(r"\b(?:hotel|resort|motel|guest ?house|bed and breakfast|hostel|lodging)\b", str(item.get("name", "")), re.I)
         for item in place.get("categories", []))]
-    # "Kandy (Colombo Street)" is still named Kandy.
     chosen, must_choose = _closest_venues(name, [
         place | {"name": re.sub(r"\s+\([^()]+\)$", "", place.get("name") or "")} for place in hotels_only], hotel=hotel)
     names = {place.get("id"): place.get("name") for place in places}
@@ -205,7 +201,6 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
         return re.sub(r" (?:hotel|resort)$", "", identity(value))
 
     matches = {}
-    # Of two pins for one street address, the mapped OpenStreetMap one is kept.
     for place in sorted(chosen, key=lambda item: not str(item.get("id")).startswith("osm:")):
         address = place.get("location") or {}
         categories = {str(item.get("name", "")).casefold() for item in place.get("categories", [])}
@@ -223,7 +218,7 @@ def resolve_venue_results(name: str, places: list[dict[str, Any]], *, hotel: boo
                < (0.01 if road and road in _normalize_location_text(known.display_name) else 0.004)
                for known in matches.values()):
             continue
-        if road and any(  # one street address with two pins
+        if road and any(
             str(known.provider_place_id).startswith("osm:") and identity(known.provider_venue_name or "") == identity(venue_name)
             and max(abs(known.latitude - place["latitude"]), abs(known.longitude - place["longitude"])) < 0.1
             and road == _road_name(known.display_name.removeprefix(known.provider_venue_name or "").lstrip(", "))
@@ -281,16 +276,11 @@ def resolve_location_results(
         is not None
     ]
 
-    # A place that merely starts with the requested name ("Sigiriya Airport")
-    # is not a competing reading of an exact match ("Sigiriya").
     if any(evidence[2] >= 3 for _, evidence in scored_results):
         exact_districts = {result.get("admin2") for result, evidence in scored_results if evidence[2] >= 3}
-        # Likewise a suburb inside the named town does not compete with the town.
         scored_results = [(result, evidence) for result, evidence in scored_results
                           if evidence[2] >= 3 or evidence[2] == 2 and result.get("admin2") not in exact_districts]
 
-    # Rank is not disambiguation: an exact village and a populous town can both
-    # be plausible. Collapse only duplicate records for the same nearby locality.
     distinct_results = []
     for result, evidence in sorted(scored_results, key=lambda item: item[1], reverse=True):
         if not any(_same_locality(result, existing) for existing in distinct_results):
@@ -451,7 +441,6 @@ def _same_locality(first: dict, second: dict) -> bool:
     administration = [(first.get(key), second.get(key)) for key in ("admin1", "admin2", "admin3", "admin4")]
     if any(a and b and a != b for a, b in administration):
         return False
-    # A record that lacks district details describes the same-named town beside it.
     reach = 0.0005 if all(a == b for a, b in administration) else 0.03
     return name1 == name2 and (
         (float(first["latitude"]) - float(second["latitude"])) ** 2

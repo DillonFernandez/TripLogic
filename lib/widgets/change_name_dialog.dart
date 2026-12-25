@@ -45,8 +45,6 @@ class _ChangeNameDialogState extends State<ChangeNameDialog> {
     });
 
     try {
-      // The greeting and side menu read the name from Firebase Auth, and the
-      // profile page reads it from Firestore, so both are updated.
       await user.updateDisplayName(name);
       await FirebaseFirestore.instance
           .collection('users')

@@ -22,8 +22,6 @@ const _minorWords = {
   'with',
 };
 
-// Letters, their marks and numbers, plus marks that sit inside a word: the
-// joiner Sinhala uses, "Sigiriya's", "Bed-and-Breakfast" and "2.5".
 final _kept = RegExp(
   r"[\p{L}\p{M}\p{N}]|\u200D(?=\p{L})|"
   r"(?<=[\p{L}\p{M}\p{N}])['-](?=[\p{L}\p{N}])|(?<=\p{N})[.,:/](?=\p{N})",

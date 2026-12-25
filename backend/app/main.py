@@ -79,8 +79,6 @@ app.include_router(weather_router)
 
 @app.exception_handler(RequestValidationError)
 async def coordinate_validation_error(request, error: RequestValidationError):
-    # FastAPI's default error reply fails on infinity and NaN, so those values are made
-    # safe here first.
     coordinate_fields = {"latitude", "longitude", "accuracyMetres", "accuracy_metres"}
     if not any(coordinate_fields.intersection(item["loc"]) for item in error.errors()):
         return await request_validation_exception_handler(request, error)

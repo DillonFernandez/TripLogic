@@ -217,8 +217,6 @@ def activity_clarification_patch(
 ) -> dict | None:
     if not recent_messages or context.awaiting_trip_decision or context.is_confirmed:
         return None
-    # The app saves a message before sending it, so a repeated reply can follow an
-    # identical one that never arrived.
     previous_prompt = next(
         (entry for entry in reversed(recent_messages)
          if entry.strip().casefold() != f"Traveller: {message.strip()}".casefold()),
@@ -237,7 +235,6 @@ def activity_clarification_patch(
     choice = re.sub(r"(?:\s+(?:instead|please))*[.!]*$", "", choice, flags=re.I)
     key = normalize_attraction_intent_text(choice)
     skip = key in {"leave this activity out", "leave it out", "skip it"}
-    # A bare yes accepts the offer to leave it out, keeping the search itself.
     accepted = bool(re.fullmatch(r"(?:yes|yeah|yep|yup|ok|okay|sure|fine|whatever|anything|leave out|skip)", key))
     supported = key == "history" or any(
         key in aliases for aliases in ATTRACTION_INTENT_ALIASES.values()

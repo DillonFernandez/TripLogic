@@ -206,7 +206,6 @@ def _reference(
     count = None
     rank = None
     counted = False
-    # "Museum 2" is the same card as "card 2" in the museum list.
     trailing = re.fullmatch(r"(\D+?) (?:card |number |no )?([1-9]\d?)", cleaned)
     if trailing and not _NUMBER.match(cleaned) and _terms(trailing[1]) - {"card", "number", "no", "option"}:
         rank, cleaned, counted = int(trailing[2]), trailing[1], True
@@ -233,13 +232,10 @@ def _reference(
             group.query, *group.preferences, *group.cuisine_preferences,
             group.search_location.display_name if group.search_location else "",
         )))
-        # A group that holds several kinds of place, such as temples and museums, is
-        # narrowed to the cards of the kind asked for.
         own = {word for word in described if word not in labels
                or len(group.preferences) > 1 and any(_fits(result.place, word) for result in cards)}
         fitting = [result for result in cards if all(_fits(result.place, word) for word in own)]
         by_type = by_type or bool(own and fitting)
-        # "The temple" means the temple list before a temple found in another list.
         (matches if described <= labels else others).extend(fitting)
     matches = matches or others
     if chosen_order is not None:
@@ -276,7 +272,6 @@ def _reference(
     raise SelectionClarification("Several saved cards match. Which group and card number or exact place name do you mean?")
 
 
-# Words a traveller uses for a kind of place, and the listed categories they cover.
 _RELATED = {
     "nature": {"nature", "natural", "park", "garden", "lake", "waterfall", "mountain", "forest", "preserve", "beach",
                "river", "scenic", "lookout", "trail", "hiking", "botanical", "island", "cave", "farm"},
@@ -318,8 +313,6 @@ def apply_selections(
     chosen = {}
     for group in context.request_groups:
         saved_ids = retained.get(group.id, {})
-        # Firestore does not keep map order, so the display order comes from the
-        # previous trip details.
         chosen[group.id] = list(dict.fromkeys([
             *(identity for identity in group.selected_place_ids if identity in saved_ids),
             *saved_ids,
@@ -416,7 +409,6 @@ def apply_selections(
         names = " and ".join(dict.fromkeys(coastal))
         verb = "sit" if len(set(coastal)) > 1 else "sits"
         notice = f"{names} {verb} outside the area I can plan routes in."
-        # A multi-place choice is all or nothing, so say that nothing was saved.
         raise SelectionClarification(f"{notice} Nothing was changed. Which other displayed places in Sri Lanka should I use?")
     reply = ". ".join(acknowledged) + "."
     if concerns:

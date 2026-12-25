@@ -3,8 +3,6 @@
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 
-/// The backend sends plain lines, so only their layout changes. Opening-hours
-/// lines in older chats are left out.
 class ItineraryTextView extends StatelessWidget {
   const ItineraryTextView({super.key, required this.text});
 
@@ -227,8 +225,6 @@ class _TimelineRow extends StatelessWidget {
     final time = step.end == null ? step.start : '${step.start} to ${step.end}';
 
     return MergeSemantics(
-      // The marker is laid over the row and takes its height, so the row is
-      // measured only once.
       child: Stack(
         children: [
           Row(
@@ -270,7 +266,6 @@ class _TimelineRow extends StatelessWidget {
                   ),
                 ),
               ),
-              // Room for the marker below and the gap after it.
               const SizedBox(width: 30),
               Expanded(
                 child: Padding(

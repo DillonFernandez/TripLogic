@@ -32,7 +32,6 @@ class Settings(BaseSettings):
     @field_validator("environment")
     @classmethod
     def resolve_environment(cls, value: str) -> str:
-        # Render sets RENDER itself, so the live server never runs as a development one.
         return "production" if os.getenv("RENDER") else value.strip().lower()
 
     @property

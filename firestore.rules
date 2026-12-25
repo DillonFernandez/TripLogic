@@ -74,8 +74,6 @@ service cloud.firestore {
       allow read, create, update: if ownsUserData(uid);
       allow delete: if false;
 
-      // Only the backend uses this document, because it holds internal event
-      // IDs.
       match /travelPreferences/{document} {
         allow read, write: if false;
       }

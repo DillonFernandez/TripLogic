@@ -899,7 +899,6 @@ class ConversationInterpreter:
                 return response
             logger.warning("TRIP_LOGIC_INTERPRETATION outcome=empty retrying")
         except ValidationError as error:
-            # One malformed generation should not cost the traveller their message.
             logger.warning("TRIP_LOGIC_INTERPRETATION outcome=invalid retrying fields=%s",
                            [(item["loc"], item["type"]) for item in error.errors(include_input=False)][:4])
         return await attempt()

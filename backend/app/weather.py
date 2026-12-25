@@ -24,8 +24,6 @@ _MAXIMUM_CACHED = 256
 _MAXIMUM_RELAYS = 500
 _LOOKUP_SECONDS = 14.0
 _POLL_SECONDS = 20.0
-# Lookups for one reply start together, so a short pause lets the phone load
-# them in one request.
 _BATCH_SECONDS = 0.03
 _SEARCH_SECONDS = 1.0
 
@@ -93,7 +91,6 @@ class WeatherRelay:
         try:
             return await asyncio.wait_for(future, _LOOKUP_SECONDS)
         except asyncio.TimeoutError:
-            # The phone is gone, so later lookups in this turn should not wait too.
             self.unreachable = True
             return None
 
@@ -103,7 +100,6 @@ class WeatherRelay:
                 await asyncio.wait_for(self._changed.wait(), _POLL_SECONDS)
             except asyncio.TimeoutError:
                 return []
-        # Places still being searched need weather too, and one request can load everything.
         limit = monotonic() + _SEARCH_SECONDS
         while self.searches and not self.closed and monotonic() < limit:
             await asyncio.sleep(_BATCH_SECONDS)
@@ -193,7 +189,6 @@ async def get_weather_forecast(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Weather is loaded by the Trip Logic app, which is not connected.",
         )
-    # The model grid is far coarser than 0.01 degrees, so neighbours share a lookup.
     key = (relay.uid, round(latitude, 2), round(longitude, 2), visit_date, last)
     cached = _cache.get(key)
     if cached is not None and cached[0] > monotonic():

@@ -50,8 +50,6 @@ def pagination_target(text: str, recent_messages: tuple[str, ...]) -> str | None
     match = _MORE.fullmatch(normalized)
     if match:
         target = match[1] or ""
-        # Combined commands and new requirements need the full message check, not a read
-        # of saved results.
         if not re.search(r"\b(?:and|or|but|instead|cheaper|quieter|closer|nearby|replace|remove|add|with|without)\b", target):
             return target
     if recent_messages and recent_messages[-1].startswith(f"Assistant: {GROUP_QUESTION}"):
@@ -89,7 +87,6 @@ def _context_facts(context: TravelContext) -> dict:
         "confirmation_summary", "is_confirmed",
     })
     for group in facts["request_groups"]:
-        # Older saved results included these empty fields in their check value.
         group["selected_place_ids"] = []
     facts["selected_place_ids"] = []
     return facts
@@ -179,19 +176,15 @@ def next_page(
             continue
         label_terms = _terms(" ".join(labels))
         kind = request_group.kind.value
-        # Generic kinds can identify a group; a specific interest, cuisine or
-        # locality must actually match the saved request.
         generic_kinds = {word for word in terms if word in _KIND and word not in {"temple", "nature", "resort"}}
         if all(_KIND[word] == kind for word in generic_kinds) and terms - generic_kinds <= label_terms:
             candidates.append((group, request_group))
 
     if len(candidates) > 1 and not generic:
-        # "Mirissa, Weligama, Matara District" also names Weligama, so prefer the group's own town.
         own_town = [pair for pair in candidates if (place := pair[1].search_location) is not None
                     and (town := _terms(place.locality_name or place.display_name.split(",")[0])) and town <= terms]
         candidates = own_town or candidates
     if rejection and generic and len(candidates) > 1:
-        # "These" means every group in the last reply.
         latest = state.get("latestGroups", [])
         return _pages_of([pair for pair in candidates if pair[1].id in latest] or candidates, state, rejection=True)
     if len(candidates) != 1:

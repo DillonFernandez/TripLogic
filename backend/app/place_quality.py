@@ -5,30 +5,28 @@ import unicodedata
 from functools import lru_cache
 
 
-# Reviewed against the December 2026 extract. A corrected label clears the hold.
 _DISPUTED = {
-    "ov:7e00165d-abb2-48f4-b0f3-34f465f02a27": "art gallery",  # Ebsaw Electronics
-    "ov:76f092d3-e387-4b70-a450-7358c9cf4e8c": "beach",  # inland Colombo pin
-    "ov:a76bbb8c-2182-4a77-bfce-6459860896d7": "forest",  # Kanneliya, pinned 26 km away in Galle
-    "ov:b3a7e442-7e56-4ebd-989f-8b5bc32a875a": "hotel",  # HotelsHippo.com, a website name
-    "ov:d7a21438-bb9d-4afd-90a0-8ed0a3aa04fa": "hotel",  # HotelsHippo.com, a website name
-    "ov:e288e26c-9070-4b7d-abe3-83533bce92c2": "hotel",  # Hikkaduwa.com, DOORS & Garage
+    "ov:7e00165d-abb2-48f4-b0f3-34f465f02a27": "art gallery",
+    "ov:76f092d3-e387-4b70-a450-7358c9cf4e8c": "beach",
+    "ov:a76bbb8c-2182-4a77-bfce-6459860896d7": "forest",
+    "ov:b3a7e442-7e56-4ebd-989f-8b5bc32a875a": "hotel",
+    "ov:d7a21438-bb9d-4afd-90a0-8ed0a3aa04fa": "hotel",
+    "ov:e288e26c-9070-4b7d-abe3-83533bce92c2": "hotel",
 }
 _DISPUTED |= {
-    "ov:3cfbab02-2705-41fa-864a-210b2a6ebd3e": "mountain",  # Adams Peak, pinned in Kandy
-    "ov:148f6b8b-ddcc-4937-bcc5-bd7bc3036b24": "mountain",  # Ella Rock, pinned in Ella town
-    "ov:0a961241-05be-4824-9854-7ed916174a35": "park",  # Edward Park in Matale, pinned in Kandy
-    "ov:dd543e8f-5134-4fdf-b79f-67189242fe5f": "lake",  # Thalkote Lake in Sigiriya, pinned in Kotte
+    "ov:3cfbab02-2705-41fa-864a-210b2a6ebd3e": "mountain",
+    "ov:148f6b8b-ddcc-4937-bcc5-bd7bc3036b24": "mountain",
+    "ov:0a961241-05be-4824-9854-7ed916174a35": "park",
+    "ov:dd543e8f-5134-4fdf-b79f-67189242fe5f": "lake",
     "ov:f79cdfed-5204-435a-b56a-64c785b0c039": "lake",
-    "ov:fabd3cb5-1e66-40df-87d3-e91e785709d1": "historic and protected site",  # Delthota, pinned in Colombo
-    "ov:45fa21a2-9678-4a16-9834-5faadae11ffb": "park",  # Peradeniya garden, pinned in Ampitiya
-    "ov:34040abb-3da6-4b2e-947c-8b0c85dd5bf4": "hindu temple",  # Sri Dalada Maligawa, pinned in Aluthgama
-    "ov:6e9a5f9a-b7dc-4217-b4c5-cda315bff77b": "lake",  # Kandy Lake again, on a rounded pin
+    "ov:fabd3cb5-1e66-40df-87d3-e91e785709d1": "historic and protected site",
+    "ov:45fa21a2-9678-4a16-9834-5faadae11ffb": "park",
+    "ov:34040abb-3da6-4b2e-947c-8b0c85dd5bf4": "hindu temple",
+    "ov:6e9a5f9a-b7dc-4217-b4c5-cda315bff77b": "lake",
     "ov:de02e7bb-63da-4c96-bd0d-7a35710abb03": "lake",
-    "ov:98f8107c-1614-4218-beea-ef9ebcf5b86a": "lake",  # Kandy Lake, pinned in the forest above it
-    "ov:bf4dc7c7-9ab3-4659-a0f0-8a49985b40f3": "buddhist temple",  # a sentence, not a temple's name
+    "ov:98f8107c-1614-4218-beea-ef9ebcf5b86a": "lake",
+    "ov:bf4dc7c7-9ab3-4659-a0f0-8a49985b40f3": "buddhist temple",
 }
-# Whole names only, so real places such as "Elephant Transit Home" stay.
 _NOT_A_VISITOR_PLACE = {"home", "my home", "my hom", "our home", "the home", "sweet home", "home sweet home",
                         "home sweet hom", "bank", "office", "pre school"}
 _PARKING = re.compile(
@@ -36,7 +34,6 @@ _PARKING = re.compile(
     r"(?:high|express)way\s+(?:entrance|exit))\b", re.IGNORECASE)
 
 
-# Shops and offices filed as places to eat. Any word about food keeps the place.
 _SHOP = re.compile(
     r"\b(?:cloth(?:es|ing)|garments?|textiles?|fashions?|tailors?|jewell?er(?:s|y)|electronics?|electricals?|hardware|"
     r"motors?|tyres?|constructions?|engineering|communications?|(?:mobile|phone) shop|pharmacy|barbers?|salons?|saloons?|"
@@ -44,7 +41,6 @@ _SHOP = re.compile(
 _FOOD = re.compile(
     r"restaura|resturant|caf[eé]|coffee|\btea\b|cakes?\b|bak(?:e|es|ery|ing|ers?)\b|food|kitchen|canteen|hotel|\binn\b|\bbar\b|"
     r"grill|eat|deli\b|rice|pizza|burger|juice|resort|dining|bistro|lounge|pub\b|lobster|fish|curry|kade|snack|sweets?", re.IGNORECASE)
-# Homes and businesses filed as sights.
 _NOT_A_SIGHT = re.compile(
     r"\b(?:apartments?|home\s?stay|guest\s?house|electronics|motors|fashion(?:\s+house)?|garments?|constructions?|"
     r"construction chemicals|gym|bank|plant nursery|tattoo studio|tatoo studio)[.,!]*(?:\s*,.*)?$", re.IGNORECASE)
@@ -72,7 +68,6 @@ def disputed_attraction(uid, name, label):
             or category == "park" and isinstance(name, str) and bool(_PARKING.search(name)))
 
 
-# Names made only of these words are shared by separate places near each other.
 _GENERIC = set("""a an and at the of in on my new old sri lanka lankan ancient big small main public local
     temple temples buddhist buddha hindu kovil stupa dagoba pagoda statue shrine church mosque masjid jumma
     viharaya vihara rajamaha raja maha purana aramaya devalaya beach park garden gardens playground children lake tank
@@ -124,7 +119,6 @@ def same_place_metres(label):
     return SAME_BEACH_METERS if label == "Beach" else SAME_PLACE_METERS
 
 
-# Words that say what a place is. "Silver Ray" and "Silver Ray Cafe" are one cafe.
 _LODGING = set("""hotel hotels guest guesthouse house villa villas resort resorts rest inn hostel lodge lodging homestay
     home stay bungalow bungalows holiday rooms room cabana cabanas restaurant spa beach and""".split())
 _EATING = set("""restaurant restaurants restaurent resturant cafe coffee shop canteen bakery bakers bakes bake bar grill
@@ -155,7 +149,6 @@ def _pairs(text):
     return frozenset(frozenset(part.strip() for part in line.split("|")) for line in text.strip().splitlines())
 
 
-# Looked up on the web in December 2026. One business that trades under two descriptions.
 _CONFIRMED_SAME = _pairs("""
     fort inn restaurant | fort inn guest house
     mansion holiday resort | mansion house hotel
@@ -204,7 +197,6 @@ _CONFIRMED_SAME = _pairs("""
 """)
 _CONFIRMED_NAMES = {name: frozenset().union(*(pair for pair in _CONFIRMED_SAME if name in pair)) - {name}
                     for pair in _CONFIRMED_SAME for name in pair}
-# Aqua Pizza and Aqua Pazza are neighbours. The web did not show that the others are one place.
 _KEPT_APART = _pairs("""
     aqua pizza | aqua pazza
     sumadai hotel | samudai hotel
@@ -245,7 +237,6 @@ def confirmed_names(name):
 
 
 def confirmed_metres(label):
-    # The Beira Lake park runs along the shore for over two kilometres.
     return 2500 if label == "Park" else 1300 if label in _HILL_LABELS | {"Scenic Lookout"} else 1000 if label == "Lake" else 250
 
 
@@ -266,8 +257,7 @@ def without_town(name, towns):
 
 def repeated_name_metres(name, label):
     if spelling_key(name) is None:
-        return 35  # Separate shrines can share a name such as Buddha Statue.
-    # The trail up a hill is pinned at its start and the hill at its top.
+        return 35
     return SAME_PLACE_METERS if _family(label)[0] == "eating" else 1000 if label in _HILL_LABELS else 500
 
 
@@ -301,11 +291,9 @@ def _name_parts(name, label, towns):
         words = [re.sub(r"^(?:sri|siri|shri|sree)(?=.{5})", "", word) for word in words
                  if word not in {"sri", "siri", "shri", "sree"}]
     words = " ".join(_ONE_SPELLING.get(word, word) for word in words if word not in _SMALL_WORDS).split()
-    # A beach is named after its town, so the town is what tells beaches apart.
     known = frozenset() if family == "Beach" else towns
     own = [word for word in words if word not in types and word not in known]
     if family == "worship" and not own:
-        # Temples are often named after their village, as in Kirinda Viharaya.
         known = frozenset()
         own = [word for word in words if word not in types]
     exact = "".join(own)

@@ -12,7 +12,6 @@ final _request = RegExp(
   '$_gps\\b',
 );
 
-// Keep the search wording in step with backend/app/conversation_gps.py.
 final _nearMe = RegExp(
   r'\b(?:near(?:by|est)?|close(?:st)?|next|around|surrounding)(?: to)? '
   r"(?:me|us|here|where (?:i am|i'm|we are|we're)|(?:my|our) (?:exact |own )?location|"
@@ -62,7 +61,6 @@ class PendingGpsRequest {
       PendingGpsRequest(chatId, text, failure: value);
 }
 
-/// Coordinates are never stored in the local recovery draft.
 class GpsChatIntentStore {
   GpsChatIntentStore({SharedPreferencesAsync? preferences})
     : _preferences = preferences ?? SharedPreferencesAsync();

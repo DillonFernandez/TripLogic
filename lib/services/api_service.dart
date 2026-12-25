@@ -197,7 +197,6 @@ class ApiService {
     var idToken = await _getFirebaseIdToken(ownerUid: ownerUid);
     var response = await _sendGet(uri: uri, idToken: idToken);
 
-    // The saved sign-in token may have expired, so retry once with a new one.
     if (response.statusCode == 401) {
       idToken = await _getFirebaseIdToken(
         forceRefresh: true,

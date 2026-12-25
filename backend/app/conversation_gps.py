@@ -27,7 +27,6 @@ _END = re.compile(
 )
 
 
-# Keep in step with lib/services/gps_chat_intent.dart, which attaches the location.
 _NEAR_ME = re.compile(
     rf"\b(?:near(?:by|est)?|close(?:st)?|next|around|surrounding)(?: to)? (?:me|us|here|where (?:i am|i'm|we are|we're)|(?:my|our) (?:exact |own )?location|{_GPS})\b"
 )

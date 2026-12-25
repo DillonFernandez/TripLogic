@@ -118,8 +118,6 @@ class ConversationTurnResponse {
 
   final List<ConversationMessage> assistantMessages;
 
-  /// The backend may suggest a title after the first completed request.
-  /// The client must not replace a manually renamed title.
   final String? suggestedChatTitle;
 
   final DateTime createdAt;

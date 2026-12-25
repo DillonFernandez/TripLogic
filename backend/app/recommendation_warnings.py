@@ -9,7 +9,6 @@ def suitability_warnings(place, request=None, unverified_preferences=()):
     if request is None and "suitabilityWarnings" in place:
         return place["suitabilityWarnings"]
     warnings = []
-    # Travel time is a warning only when the traveller gave the time they have.
     timing = getattr(request, "conversation_timing", None)
     time_limited = bool(timing and timing[0] is not None)
 

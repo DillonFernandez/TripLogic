@@ -238,8 +238,6 @@ class ConversationStoreService {
       );
     }
 
-    // Not an async* function: after leaving the chat, that would keep the
-    // database connection open until the next change.
     return _chatReferences(normalizedUid)
         .doc(normalizedChatId)
         .collection('messages')
@@ -482,8 +480,6 @@ class ConversationStoreService {
           'requestId': requestId,
         });
 
-        // The app only writes this placeholder. The backend alone writes the
-        // result and final status.
         transaction.set(loadingReference, {
           'turnId': turnId,
           'sequence': travellerSequence + 1,

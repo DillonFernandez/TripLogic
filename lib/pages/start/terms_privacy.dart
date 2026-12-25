@@ -482,8 +482,6 @@ class _SectionContent extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var index = 0; index < section.paragraphs.length; index++) ...[
-          // Selectable text scrolls, so it needs a saved position separate from
-          // the open or closed section.
           SelectableText(
             section.paragraphs[index],
             key: PageStorageKey<String>(

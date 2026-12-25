@@ -5,8 +5,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// Open-Meteo counts free use by network address. Hosted servers share one with
-/// strangers, so each phone loads its own weather.
 class PhoneWeather {
   const PhoneWeather(this._client);
 
@@ -69,7 +67,6 @@ class PhoneWeather {
         final response = await _client.get(uri).timeout(_timeout);
         if (response.statusCode == 200) {
           final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-          // One place comes back alone, several as a list in the same order.
           weather = decoded is List ? decoded : [decoded];
         } else if (response.statusCode < 500) {
           break;
@@ -77,7 +74,6 @@ class PhoneWeather {
       } on FormatException {
         break;
       } on Exception {
-        // A slow answer or a failed connection may work the second time.
         continue;
       }
     }

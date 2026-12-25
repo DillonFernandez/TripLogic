@@ -88,7 +88,6 @@ def _mapped_beaches(name):
             for uid,found,lon,lat,locality in beaches:
                 if not wanted or _beach_key(found) != wanted or not is_near_coast(lat,lon,1000):
                     continue
-                # Many unrelated records on one spot mark a default town pin, not the beach.
                 if db.execute("""SELECT count(*) FROM spatial s JOIN places p ON p.rowid=s.id
                         WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=? AND p.lon=? AND p.lat=?""",
                         (lon+1e-4,lon-1e-4,lat+1e-4,lat-1e-4,lon,lat)).fetchone()[0] > 10:
@@ -365,7 +364,6 @@ def _venues(name, lat, lon, radius):
     if not wanted:
         return []
     station = _STATION.search(_key(name))
-    # An apostrophe breaks a word up in the stored name, so a word without one is safer to look for.
     clue = max(wanted, key=lambda word: (not word.endswith("s"), len(word)))
     clue = clue[:-1] if clue.endswith("s") and len(clue) > 3 else clue
     left_out = _misplaced_copies(*indexes) | _wrong_pins(*indexes)
@@ -381,7 +379,6 @@ def _venues(name, lat, lon, radius):
                     continue
                 if lat is not None and _distance(y, x, lat, lon) > radius:
                     continue
-                # OpenStreetMap comes first, because its places are drawn on the map.
                 rows.append((len(key), -priority, uid, row))
     groups = {}
     for _,_,uid,row in sorted(rows, key=lambda r: r[:3])[:40]:
@@ -417,8 +414,6 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
     indexes = settings.overture_index, settings.osm_index
     left_out = _misplaced_copies(*indexes) | _wrong_pins(*indexes)
     for priority, (path, types) in enumerate(zip(indexes, _place_types(*indexes))):
-        # SQLite picks the wanted types itself. Searches for several categories run together, and
-        # handing every nearby row to Python made them hold each other up.
         wanted = [value for kind, label, parents in types if ids & parents for value in (kind, label)]
         of_wanted_type = f"AND (p.kind, p.label) IN (VALUES {','.join(['(?,?)'] * (len(wanted) // 2))})" if ids else ""
         with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
@@ -451,9 +446,6 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 relevance = (int(_key(query) != identity), -matches) if sort == "RELEVANCE" else ()
                 rows.append((priority, relevance, dist, uid, identity, row))
 
-    # Select the primary record before sorting. Never attach OSM assertions to a different record.
-    # Among respellings of one place, keep the name searched for, then the area's own spelling,
-    # then the record filed under the right type.
     town = _key(near) if near else ""
     seen, places = {}, {}
     unique = []
@@ -464,7 +456,6 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
         nearby = seen.setdefault((identity,kind), [])
         if any(_distance(y,x,a,b) <= 35 for a,b in nearby):
             continue
-        # Forests and mountains may be filed as sights in one record and not in another.
         sort = "attraction" if kind == "other" else kind
         same = places.get(sort) or places.setdefault(sort, _KeptPlaces(sort))
         if same.find(name, label, y, x):

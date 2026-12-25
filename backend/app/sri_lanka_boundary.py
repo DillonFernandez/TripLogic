@@ -7,9 +7,6 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
-# The mapped coastline cuts through beaches and leaves out small islets such as
-# Pigeon Island, 2.1 km out. Accept points this far past it. The nearest foreign
-# land, Dhanushkodi in India, is more than 27 km away.
 COASTAL_ALLOWANCE_METERS = 2500.0
 
 
@@ -78,8 +75,6 @@ def _inside_ring(lat: float, lon: float, ring: list) -> bool:
 
 
 def _near_ring(lat: float, lon: float, ring: list, margin: float) -> bool:
-    # Local equirectangular projection is sufficient for a few kilometres
-    # around these small coastline segments, not for route distances.
     xscale = 111_000 * math.cos(math.radians(lat))
     yscale = 111_000
     limit = margin ** 2

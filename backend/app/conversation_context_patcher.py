@@ -69,8 +69,6 @@ _TEMPLE_AND_NATURE = ("temples", "nature")
 def _separate_explicit_attraction_groups(
     patch: RequestGroupsPatch, message: str
 ) -> RequestGroupsPatch:
-    # Keep separate requests that were merged into one attraction group. A targeted
-    # replacement keeps its own meaning.
     text = _normalize_text_for_matching(message)
     if (
         patch.operation is not PatchOperation.ADD
@@ -485,7 +483,6 @@ def apply_conversation_interpretation(
         )
     )
     if both_at_base:
-        # With no explicit override, the verified base already supplies this role.
         if current_context.starting_location is not None:
             context_data["starting_location"] = base.location.model_dump(mode="python")
     elif patch.starting_location is not None:
@@ -516,8 +513,6 @@ def apply_conversation_interpretation(
             device_location=device_location,
         )
 
-    # A changed endpoint can temporarily be unverified. Clear stale approval
-    # before validating that intermediate context rather than rejecting it.
     prior = current_context.model_dump(mode="python")
     if any(context_data[field] != prior[field] for field in ("starting_location", "fixed_places")):
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
@@ -579,8 +574,6 @@ def apply_conversation_interpretation(
 
     compound = literal_duration_and_groups(traveller_message)
     if compound is not None:
-        # The requested duration replaces the old date span. Keep its anchor
-        # and daily times, and ask for an anchor if there isn't one.
         context_data["trip_end_date"] = None
         if compound[0] < 1:
             raise ContextPatchClarificationRequired("How many calendar days should the trip cover? Use one day or more.")
@@ -601,7 +594,6 @@ def apply_conversation_interpretation(
     if (end_date is None or end_date == start_date) and (
         patch.booked_hotel_stay is not None or start_date != current_context.trip_start_date
     ) and not re.search(r"\b(?:one|single|same)[ -]day\b|\bday trip\b", traveller_message, re.I):
-        # A hotel booked for two nights means the trip lasts until checkout.
         end_date = booked_nights_end(start_date, stay) or end_date
         context_data["trip_end_date"] = end_date
     if start_date is not None and end_date is not None and end_date < start_date:
@@ -632,7 +624,6 @@ def apply_conversation_interpretation(
     ages, age_issue = literal_ages(traveller_message, context_data["traveller_ages"])
     if (current_context.traveller_type is not None
             and context_data["traveller_type"] != current_context.traveller_type):
-        # Ages given for the earlier group do not describe the new one.
         if ages == current_context.traveller_ages:
             ages = []
         if context_data["travel_party_description"] == current_context.travel_party_description:
@@ -647,7 +638,6 @@ def apply_conversation_interpretation(
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
     elif (patch.travel_modes is None and not context_data.get("travel_modes")
             and re.search(r"(?:^|,)\s*(?:walking|on foot|by foot)\s*(?:,|[.!]?$)", traveller_message, re.I)):
-        # "Tomorrow, walking, solo" states the mode, even when the AI wanted to ask.
         context_data["travel_modes"] = ["walking"]
         context_data["unresolved_travel_mode"] = None
     elif requests_wheelchair_mode(traveller_message) and not is_mode_advice(traveller_message):
@@ -668,8 +658,6 @@ def apply_conversation_interpretation(
             )
             context_data["unresolved_travel_mode"] = None
     elif current_context.unresolved_travel_mode is not None and patch.travel_modes is None:
-        # Finding places needs no travel mode, and a route asks for one in its
-        # own words, so an unanswered mode question must not repeat forever.
         context_data["unresolved_travel_mode"] = None
 
     if patch.request_groups is not None:
@@ -790,7 +778,6 @@ def apply_conversation_interpretation(
         )
 
     if avoided := _VENUES_TO_AVOID.search(traveller_message):
-        # Kept for the whole trip, wherever the AI filed it. It is about places, not food.
         kept = " ".join(avoided[1].split()).strip(" .")
         current = context_data.get("avoidances") or []
         if len(kept) <= 100 and not any(kept.casefold() in value.casefold() or value.casefold() in kept.casefold() for value in current):
@@ -847,8 +834,6 @@ def apply_conversation_interpretation(
     if interpretation.action is ConversationInterpretationAction.REQUEST_ITINERARY:
         context_data["requires_complete_itinerary"] = True
 
-    # A changed group can name a place that is not verified yet, so the earlier approval
-    # no longer applies.
     if (
         context_data["uncertainties"]
         or context_data["request_groups"] != prior["request_groups"]
@@ -1118,8 +1103,6 @@ def _apply_request_groups_patch(
         ]
 
     if replace_scope:
-        # A new request may replace the list with one of a different size, unlike a
-        # targeted correction.
         replacements = [_create_request_group(group) for group in patch.groups]
         if len(target_indexes) == 1 and len(replacements) == 1:
             existing = groups[next(iter(target_indexes))]
@@ -1146,7 +1129,6 @@ def _apply_request_groups_patch(
                 )
             return [group.model_dump(mode="python") for group in groups]
         if all(len(indexes) <= 1 for indexes in same_kind) and len({item.kind for item in patch.groups}) == len(patch.groups):
-            # "Hiking and good coffee" refines one search and adds another.
             for indexes, item in zip(same_kind, patch.groups, strict=True):
                 replacement = _create_request_group(item)
                 if indexes:
@@ -1160,8 +1142,6 @@ def _apply_request_groups_patch(
             "Which of your searches should that apply to? Tell me its place type or town."
         )
 
-    # Targets are replaced in order. Never merge a correction into a similar group or
-    # reorder untouched ones.
     ordered_indexes: list[int] = []
     for target in patch.targets:
         index = next(iter(_resolve_target_indexes(groups=groups, targets=[target])))
@@ -1274,8 +1254,6 @@ def _resolve_target_indexes(
             and target.ordinal is None
         )
         if not target_indexes:
-            # The reference may be worded differently from the saved search.
-            # Accept it only when it still points at exactly one group.
             loose = {
                 index for index, group in enumerate(groups)
                 if (target.kind is None or group.kind is target.kind)
@@ -1562,8 +1540,6 @@ def _literal_count_target(
     elif match := re.fullmatch(
         rf"{prefix}(?:(?:it\s+)?({quantity})\s+{noun}|{noun}\s+(?:to\s+)?({quantity}))(?:\s+please)?", text,
     ):
-        # The words only identify a kind, so a place name added by the AI is not
-        # trusted.
         candidates = [i for i, group in enumerate(groups) if group.kind is addition.kind]
     elif locality and (match := re.fullmatch(
         rf"{prefix}(?:{noun}\s+in\s+{locality}|{locality}\s+{noun})"

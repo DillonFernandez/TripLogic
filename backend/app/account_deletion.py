@@ -15,7 +15,6 @@ from app.firebase import firebase_app, firestore_db
 router = APIRouter(prefix="/account")
 Owner = Annotated[dict[str, Any], Depends(get_current_user)]
 
-# The app asks for the password again just before calling this endpoint.
 RECENT_SIGN_IN_SECONDS = 300
 
 
@@ -26,11 +25,9 @@ def delete_account(user: Owner):
         raise HTTPException(403, "Enter your password again to delete your account.")
     try:
         account = firestore_db.collection("users").document(uid)
-        # Saved recommendation pages live outside the user's own documents.
         for chat in account.collection("chats").list_documents():
             _pages_reference(uid, chat.id).delete()
         firestore_db.recursive_delete(account)
-        # Last, so that a failure above can be retried by signing in again.
         auth.delete_user(uid, app=firebase_app)
     except auth.UserNotFoundError:
         pass

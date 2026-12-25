@@ -29,7 +29,6 @@ def clean_title(text: str) -> str:
         before, after = text[index - 1:index], text[index + 1:index + 2]
         inside = (character in "'-" and before.isalnum() and after.isalnum()
                   or character in ".,:/" and before.isdigit() and after.isdigit()
-                  # Sinhala joins letters with this mark. Emojis use it too.
                   or character == "\u200d" and unicodedata.category(after or " ")[0] == "L")
         if inside or unicodedata.category(character)[0] in "LMN" and character not in "\ufe0e\ufe0f\u20e3":
             kept.append(character)
@@ -72,4 +71,3 @@ async def _assign_title(state, request) -> None:
             logger.warning("TRIP_LOGIC_TITLE outcome=no usable title")
         except Exception as error:
             logger.warning("TRIP_LOGIC_TITLE outcome=%s", type(error).__name__)
-    # The chat keeps "New Chat", and the next message tries again.

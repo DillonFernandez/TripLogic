@@ -37,8 +37,6 @@ from app.traveller_preferences import FACETS, card_facets
 DEFAULT_RECOMMENDATION_RESULTS = 6
 TOP_RECOMMENDATION_RESULTS = 3
 
-# The route service accepts a limited number of locations, and one of them is the
-# starting point.
 MAXIMUM_ROUTE_MATRIX_CANDIDATES = MAXIMUM_MATRIX_LOCATIONS - 1
 
 SEARCH_RADIUS_BY_TYPE = {
@@ -691,8 +689,6 @@ def _conversation_party_evidence(
     if not (description or ages or request.travel_partner):
         return 0.0, ""
 
-    # A stated meeting can make a meeting venue relevant. A relationship or age alone
-    # says nothing about needs.
     categories = candidate.get("categories")
     meeting_category = None
     if description and re.search(r"\b(?:conference|convention|business meetings?|corporate meetings?)\b", description, re.I):
@@ -1370,8 +1366,6 @@ async def _load_route_information(
         if (request.travel_mode == "wheelchair" and len(routable_candidates) > 4
                 and any(item.kind in {"travelTimeLimit", "travelDistanceLimit"} for item in request.custom_constraints)
                 and isinstance(error, RouteSearchTooLargeError)):
-            # Request only the journeys that are needed, because a full wheelchair
-            # matrix can exceed the provider's limits.
             matrix = await _wheelchair_constraint_legs(route_locations, routable_candidates, final_index)
     if matrix is None:
         for candidate in candidates:
@@ -1808,7 +1802,6 @@ async def generate_recommendations(
     with searching_places():
         candidates = await _collect_candidates(request)
         if request.location.locality_name is not None and lacks_food_match(request, candidates):
-            # The town has no place listed for this food, so one just outside it is better than a guess.
             listed = [candidate for candidate in await _collect_candidates(request, any_town=True)
                       if food_match(request, candidate) == 0]
             candidates = without_repeats([*listed, *candidates], request.recommendation_type)[:MAXIMUM_ROUTE_MATRIX_CANDIDATES]
@@ -1878,8 +1871,6 @@ async def generate_recommendations(
             and is_supported_coordinate(candidate.get("latitude"), candidate.get("longitude"))
         ]
         if len(exact_matches) == 1:
-            # Preserve an explicitly named, verified venue in the initial
-            # page while keeping the other ranked results in their order.
             preferred = exact_matches[0]
             preferred["explicitlyRequested"] = True
             candidates = [preferred, *(candidate for candidate in candidates if candidate is not preferred)]

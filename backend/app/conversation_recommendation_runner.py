@@ -36,7 +36,6 @@ async def generate_conversation_recommendations(
                 fyp_demo=fyp_demo and traveller_preferences.get("learningEnabled", True) is True,
             )
 
-    # Groups of one kind can reach the same places, so each looks further and they share the results.
     kinds = Counter(task.request.recommendation_type for task in tasks)
     sharing = [index for index, task in enumerate(tasks) if kinds[task.request.recommendation_type] > 1]
 

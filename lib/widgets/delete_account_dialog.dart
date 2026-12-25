@@ -73,7 +73,6 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
       final preferences = await SharedPreferences.getInstance();
       await preferences.remove('profile_colour_index:${user.uid}');
     } catch (_) {
-      // Only the avatar colour is stored here; the account is already gone.
     }
     if (mounted) Navigator.pop(context, true);
   }

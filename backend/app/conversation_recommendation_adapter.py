@@ -243,7 +243,6 @@ def _build_group_request(
             and check_out_date is not None
             and check_out_date <= check_in_date
         ):
-            # A one-day trip has no overnight stay, but its date still gives the forecast.
             check_out_date = None
 
         request = RecommendationRequest(
@@ -409,8 +408,6 @@ def _normalize_category_name(
         )
 
     if len(normalized_query) > MAXIMUM_CATEGORY_NAME_LENGTH:
-        # Only the search text is shortened. Every interest still selects its
-        # own provider categories, so a long list loses nothing.
         normalized_query = normalized_query[:MAXIMUM_CATEGORY_NAME_LENGTH + 1].rsplit(" ", 1)[0][:MAXIMUM_CATEGORY_NAME_LENGTH]
 
     return normalized_query

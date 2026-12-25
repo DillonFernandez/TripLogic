@@ -62,8 +62,6 @@ def _reserve_edit(transaction: Any, edit: HistoricalEdit, token: str) -> None:
     now = datetime.now(timezone.utc)
     if current.get("expiresAt", now) > now:
         raise HTTPException(status_code=409, detail="Another edit is already being processed.")
-    # This lease bounds recovery after a process dies before it saves a plan.
-    # It does not alter interpreter or provider timeouts.
     transaction.set(claim, {"token": token, "expiresAt": now + timedelta(minutes=5)})
 
 
@@ -132,8 +130,6 @@ def _legacy_checkpoint(
         if doc.get("requestId") != previous.request_id or doc.get("sequence") != assistant.sequence:
             raise _unavailable_history()
 
-    # Older receipts do not hold the page position or selected results, so those are not
-    # guessed.
     prefix = chat.collection("messages").where(filter=FieldFilter("sequence", "<", sequence))
     for document in prefix.select(["data.recommendationGroups", "data.routeOverrun"]).stream():
         data = (document.to_dict() or {}).get("data") or {}
@@ -181,7 +177,6 @@ def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> Hi
             ("requests", "travellerMessageSequence"),
             ("turnCheckpoints", "travellerMessageSequence"),
         )
-        # None of these reads depend on each other, so they share one round trip.
         scans = [store._reads.submit(lambda query: list(query.stream()), chat.collection(collection).select([field]))
                  for collection, field in ordering]
         checkpoint_read = (
@@ -189,8 +184,6 @@ def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> Hi
             if isinstance(message.get("requestId"), str) else None
         )
         for (collection, field), scan in zip(ordering, scans):
-            # Firestore excludes missing fields from range queries. Validate
-            # the ordering keys up front so cleanup cannot silently skip them.
             for document in scan.result():
                 order = (document.to_dict() or {}).get(field)
                 if type(order) is not int or order < 0:
@@ -279,8 +272,6 @@ def _begin_edit(transaction: Any, edit: HistoricalEdit, request: ConversationTur
             or target.update_time != edit.message_update_time
             or not edit.claim_token or claim.get("token") != edit.claim_token):
         raise HTTPException(status_code=409, detail="The conversation changed. Reopen it before editing.")
-    # The plan is saved before anything is deleted, so the server can resume it. The
-    # chat stays locked until then.
     journal = chat.collection("editJournal").document(request.request_id)
     transaction.create(journal, {
         "request": request.model_dump(mode="json", by_alias=True),

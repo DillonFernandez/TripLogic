@@ -66,7 +66,6 @@ def _days(context: TravelContext, origin: Venue, end: Venue, nights: dict[date, 
         day = start_date + timedelta(days=number)
         start = first if first and (recurring or number == 0) else _DAY_START
         finish = last if last and (recurring or number == count - 1) else _DAY_END
-        # A late arrival or early departure can leave no visiting time on a boundary day.
         if finish < start:
             if number == count - 1:
                 start = finish
@@ -142,7 +141,6 @@ class Schedule:
         finish = route.finish + timedelta(seconds=seconds)
         event = {"type": kind, "startTime": route.finish.isoformat(),
                  "endTime": finish.isoformat(), "seconds": seconds, **detail}
-        # Free time of a rest's length or more is a rest too.
         free = kind == "rest" or kind in {"waiting", "mealWait"} and seconds >= REST_SECONDS
         work = 0 if free else route.work_seconds + seconds
         return Route(finish, route.distance, (*route.events, event), route.visits, route.mask, work)
@@ -185,7 +183,6 @@ class Schedule:
                 return None
             visit, meal = min(options)
             if visit > route.finish and not before.visits:
-                # Leave later instead of waiting at the restaurant.
                 wait = int((visit - route.finish).total_seconds())
                 return self.visit(self._append(before, "mealWait", wait), origin, index, day, share)
             route = self._append(route, "mealWait", int((visit - route.finish).total_seconds()))
@@ -252,7 +249,6 @@ class Schedule:
         return (self.risk((route,)), access_order_penalty(route.visits), route.finish, route.distance, route.mask)
 
     def allocate(self, days: list[Day], share: float) -> tuple[Route, ...] | None:
-        # An even spread keeps every day in use. Filling early days first is only for tight trips.
         return self._allocate(days, share, even=True) or self._allocate(days, share, even=False)
 
     def _allocate(self, days: list[Day], share: float, *, even: bool) -> tuple[Route, ...] | None:
@@ -278,7 +274,6 @@ class Schedule:
         return paths.get(all_stops)
 
     def rank(self, days, routes):
-        # Prefer a more even day load when the difference in travel or waiting is small.
         load_penalty = 600 * sum(max(0, route.mask.bit_count() - 1) ** 2 for route in routes)
         empty_days = sum(not route.mask for route in routes)
         return (
@@ -445,7 +440,6 @@ async def build_multi_day_itinerary(
     routes = None
     for any_meal in (False, True):
         if any_meal:
-            # A short morning may leave no lunch or dinner time, so breakfast is used instead.
             for candidate in candidates:
                 if len(candidate.get("mealOptions", ())) > 1:
                     candidate["mealOptions"] = set(MEALS)

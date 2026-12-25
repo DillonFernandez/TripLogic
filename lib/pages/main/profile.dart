@@ -120,7 +120,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         ];
       });
     } catch (error) {
-      // The chips are optional, so the page works without them.
       logFailure('Unable to load preference chips', error);
     } finally {
       api?.close();
@@ -142,8 +141,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
   DateTime? _dateOfBirth;
 
-  // What is stored in the profile. The completion figures use these, so they
-  // only change once the form is saved.
   bool _hasSavedPhone = false;
   bool _hasSavedDateOfBirth = false;
 
@@ -411,8 +408,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       return;
     }
 
-    // Checking for a changed email takes several trips to the server, so the
-    // saved profile does not wait for it.
     unawaited(_syncVerifiedEmail());
 
     try {
@@ -460,7 +455,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
             ? storedFullName.trim()
             : (user.displayName?.trim() ?? '');
 
-        // The email check may already have found a newer address.
         if (_profileEmail.isEmpty) {
           _profileEmail = storedEmail is String
               ? storedEmail.trim()
@@ -655,8 +649,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         );
       }
 
-      // Merge so the save also works for an account whose profile document
-      // was never created; existing fields are kept.
       await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
@@ -1209,7 +1201,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     try {
       await FirebaseAuth.instance.signOut();
     } catch (_) {
-      // The account no longer exists, so there is no session left to keep.
     }
 
     if (mounted) AuthGate.resetNavigation(context);

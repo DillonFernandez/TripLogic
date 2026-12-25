@@ -45,7 +45,6 @@ def composition_without_quantities(description: str) -> str | None:
     cleaned = _GROUP_SIZE.sub(r"\1", _QUANTIFIED_PARTY.sub("", description))
     cleaned = re.sub(r"^(?:just|only|about|around|we are|we're|there are)\s+", "", cleaned.strip(" ,;:"), flags=re.I)
     cleaned = re.sub(r"^(?:me|i|myself|us)\s+and\b", "you and", cleaned, flags=re.I)
-    # "5 people, family and colleagues" leaves "people, family and colleagues".
     cleaned = re.sub(r"^(?:people|persons?|guests?|travell?ers?|of us)\s*[,:;]\s*(?:and\s+)?(?:an?\s+)?", "", cleaned, flags=re.I).strip(" ,;")
     cleaned = re.sub(r"^of\s+(?=my\b|our\b)", "", cleaned, flags=re.I)
     if not cleaned or _GENERIC_PARTY.fullmatch(cleaned) or cleaned.casefold() in {"group", "a group", "party", "a party"}:

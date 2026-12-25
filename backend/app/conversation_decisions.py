@@ -37,7 +37,7 @@ UNSUPPORTED_MODE_WORDS = re.compile(
 
 def is_mode_advice(text: str) -> bool:
     if re.search(r"\b(?:can|could|would|will) you (?:please )?(?:change|switch|set|make|use|plan|build|give|show)\b", text, re.I):
-        return False  # A polite request, not a question about what is possible.
+        return False
     return bool("?" in text and re.search(r"\b(?:can|could|should|best|recommend|possible)\b", text, re.I)
                 and not re.search(r"\b(?:i want|i will|i'll|we will|we'll)\b", text, re.I))
 
@@ -51,7 +51,6 @@ def requests_wheelchair_mode(text: str) -> bool:
 
 def unresolved_mode_request(text: str, interpretation: ConversationInterpretation) -> str | None:
     normalized = text.casefold()
-    # Capability questions do not change an already supplied mode.
     if is_mode_advice(text):
         return None
     unsupported = UNSUPPORTED_MODE_WORDS.search(text)
@@ -68,7 +67,7 @@ def unresolved_mode_request(text: str, interpretation: ConversationInterpretatio
         return text[:300]
     named = (interpretation.unresolved_travel_mode or "").strip(" .!?")
     if not unsupported and (SUPPORTED_MODE_WORDS.fullmatch(named) and modes == 1 and not re.search(r"\bcable car\b", text, re.I) or re.search(r"\b(?:not|no|don't|dont|can't|cant|without)\s+(?:a\s+)?(?:driving|drive|car)\b", text, re.I)):
-        return None  # "Car" is a clear choice, and "not driving" names no other vehicle.
+        return None
     if len(text.split()) <= 2 and not unsupported and not modes and interpretation.unresolved_travel_mode and (
         interpretation.unresolved_travel_mode.casefold() not in normalized
     ):
@@ -89,8 +88,6 @@ def trip_decision(text: str, interpretation: ConversationInterpretation) -> str 
         return "new"
     if modify and not new:
         return "modify"
-    # Short corrections such as "make the start 9am" are enough, but the AI may not
-    # reset the trip on its own.
     if not new and normalized not in {"yes", "no", "maybe", "okay", "ok", "sure", "not sure"} and interpretation.context_patch.model_dump(exclude_none=True):
         return "modify"
     return None

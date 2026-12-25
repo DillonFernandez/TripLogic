@@ -269,8 +269,6 @@ class ExtractedRequestGroup(CamelModel):
     @field_validator("preferences", "cuisine_preferences", "dietary_requirements", "food_avoidances", "meal_intents")
     @classmethod
     def preserve_omitted_supported_preferences(cls, values: list[str] | None) -> list[str] | None:
-        # An explicit empty list clears this field. A list containing only
-        # excluded values means there is no supported change to apply.
         return (supported_preferences(values) or None) if values else values
 
 

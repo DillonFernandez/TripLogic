@@ -425,8 +425,6 @@ class TripSegment<T> {
   final IconData? icon;
 }
 
-/// Taps on the selected segment are reported too, so the caller decides what
-/// they do.
 class TripSegmentedControl<T> extends StatelessWidget {
   const TripSegmentedControl({
     super.key,

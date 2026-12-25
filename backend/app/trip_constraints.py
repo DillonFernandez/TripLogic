@@ -194,8 +194,6 @@ def update_constraints(
     literals = {" ".join(clause.casefold().split()) for clause in quoted_fragments}
     parsed = {}
     for clause in _clauses(message):
-        # Resource and model payloads never become constraints without a literal
-        # match against what the traveller actually sent.
         if len(clause) > 200:
             if _STRENGTH.search(clause) and (_ROUTE_LIMIT.search(clause) or _ACCESS.search(clause) or _UNSUPPORTED.search(clause)):
                 raise ConstraintConflict("Please give the intended custom constraints in shorter, separate sentences.")

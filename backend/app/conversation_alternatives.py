@@ -77,8 +77,6 @@ def _nearby_km(a: dict, b: dict) -> float:
 
 
 def _same_venue(a: dict, b: dict) -> bool:
-    # Nearby provider records with the same distinctive multi-word name
-    # should not be counted as separate suggestions.
     normalized = [
         set(re.findall(r"[\w]+", place["name"].casefold())) - {"the", "of", "at", "and"}
         for place in (a, b)
@@ -131,7 +129,6 @@ def offer_alternatives(request, context, state, groups, *, anchor_identity=None)
                   if result.identity == identity and (result.group_id, identity) in selected]
         shown = [result for result in results if result.displayed]
         if not request.nearby and len(chosen) != 1:
-            # Nothing single to compare with, so the next ranked cards are the alternatives.
             text, pages, updated = next_pages([group.id for group in context.request_groups], context, state, groups)
             return f"{text} Your choices are unchanged.", pages, updated
         if not chosen and not shown:

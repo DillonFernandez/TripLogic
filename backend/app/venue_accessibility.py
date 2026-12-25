@@ -50,7 +50,6 @@ class Evidence:
     limitation: str
 
     def is_current(self, today: date) -> bool:
-        # A map object or page retrieval timestamp is not a physical survey.
         return (
             self.date is not None
             and self.date_kind != "map record checked"

@@ -61,7 +61,6 @@ android {
     }
 }
 
-// Never silently substitute a debug key for a missing upload key.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {
         check(localVerification || uploadProperties.isFile) {

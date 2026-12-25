@@ -30,14 +30,11 @@ async def get_current_user(
         )
 
     try:
-        # The revocation check calls Google, which must not hold up other requests.
         decoded_token = await run_in_threadpool(
             auth.verify_id_token,
             credentials.credentials,
             app=firebase_app,
             check_revoked=True,
-            # A token made moments ago looks "used too early" when this
-            # computer's clock runs slightly behind Google's.
             clock_skew_seconds=10,
         )
 

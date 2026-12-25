@@ -14,8 +14,6 @@ class PreferenceFacet:
     categories: tuple[str, ...]
 
 
-# Match actual place category names. A search keyword or a venue name is not
-# evidence of cuisine, dietary safety, hotel facilities or accessibility.
 FACETS = {
     "museums": PreferenceFacet("attraction", "Museums", ("museum", "history museum", "art museum", "science museum")),
     "parks": PreferenceFacet("attraction", "Parks and gardens", ("park", "garden", "botanical garden", "national park")),
@@ -44,8 +42,6 @@ def _normalize(value: str) -> str:
 
 
 def card_facets(place: dict, group: str) -> set[str]:
-    # Saved pages predate quality screening. Keep them readable without learning
-    # from a disputed label when a traveller interacts with an older card.
     if group == "attraction" and any(
         isinstance(item, dict) and disputed_attraction(place.get("id"), place.get("name"), item.get("name"))
         for item in place.get("categories", [])
@@ -78,8 +74,6 @@ def aggregate_events(profile: dict, events: list[tuple[str, str, tuple[str, ...]
         occurrences = choices.get(polarity, [])
         seen = {value for occurrence in occurrences for value in occurrence["cards"]}
         novel = sorted(set(identities) - seen)
-        # One turn contributes at most one occurrence per facet and polarity.
-        # Two is sufficient to establish activation and bounds retained data.
         if novel and len(occurrences) < 2:
             choices[polarity] = [*occurrences, {"cards": novel}]
     return learned if learned != previous else None

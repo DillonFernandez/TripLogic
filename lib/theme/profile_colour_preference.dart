@@ -26,7 +26,6 @@ Future<ProfileSwatch?> _load(String uid) async {
     final index = Random().nextInt(ProfileSwatch.values.length);
     return await prefs.setInt(key, index) ? ProfileSwatch.values[index] : null;
   } catch (_) {
-    // Rendering can use the neutral surface if local storage is unavailable.
     return null;
   }
 }

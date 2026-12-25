@@ -41,7 +41,6 @@ class AttractionRanker:
         if predicted is None:
             return None
         delta = predicted - neutral
-        # Abstain if a later artifact would reverse or erase explicit intent.
         return delta if isfinite(delta) and direction * delta > 0 else None
 
 

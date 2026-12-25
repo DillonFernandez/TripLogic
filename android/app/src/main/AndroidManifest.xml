@@ -1,10 +1,8 @@
 <!-- Declares the app's Android permissions and main screen. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Required for API requests to FastAPI and external services. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Required for selecting the traveller's current location. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 

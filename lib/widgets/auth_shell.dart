@@ -30,7 +30,6 @@ PageRouteBuilder<T> noTransitionRoute<T>(Widget page) => PageRouteBuilder<T>(
   reverseTransitionDuration: Duration.zero,
 );
 
-/// Places a form panel over the hero, which shrinks while the keyboard is open.
 class AuthFormLayout extends StatelessWidget {
   const AuthFormLayout({
     super.key,

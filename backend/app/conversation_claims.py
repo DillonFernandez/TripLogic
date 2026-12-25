@@ -10,8 +10,6 @@ from app.conversation_decisions import MODE_SUPPORT
 UNCLEAR_DETAIL = "Which trip detail should I use?"
 _ANSWER_INTENTS = {"requestAdvice", "askTravelQuestion", "socialChat"}
 
-# Facts the backend holds no evidence for. A sentence carrying one is removed,
-# while ordinary conversation and general travel knowledge pass through.
 _UNSUPPORTED_CLAIMS = re.compile(
     r"[$€£]\s*\d|\b(?:lkr|usd|eur|gbp|rs\.?)\s*\d|\d[\d,.]*\s*(?:lkr|usd|eur|gbp|rupees?|dollars?|euros?)\b"
     r"|(?<!feel )(?<![-\w])free\b(?!\s+(?:to|time|day|days|afternoon|morning|evening)\b)|\bguarantee\w*"
@@ -51,7 +49,6 @@ def _unsupported(sentence: str, evidence: str, *, strict: bool = False) -> bool:
     known = _numbers(evidence)
     def supported(value: str) -> bool:
         number = float(value.replace(",", "."))
-        # Whole-number rounding of supplied evidence is still accurate.
         return number in known or number.is_integer() and any(abs(number - item) <= 0.5 for item in known)
 
     return any(not supported(value)

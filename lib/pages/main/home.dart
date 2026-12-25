@@ -56,7 +56,6 @@ class _ChatEntry {
   bool titleAutomaticallyAssigned = false;
   bool pendingEdit = false;
 
-  /// A saved chat with no messages, made while waiting for the location.
   bool emptyDraft = false;
   final List<ConversationMessage> messages;
 
@@ -95,7 +94,6 @@ class _HomePageState extends State<HomePage> {
 
   Set<String> _earlierTurnIds = {};
 
-  /// Turns the server has answered. Firestore can report this a moment later.
   final Set<String> _answeredTurnIds = {};
   _ChatEntry? _editingChat;
   _ChatEntry? _shownChat;
@@ -182,8 +180,6 @@ class _HomePageState extends State<HomePage> {
 
     final unsavedChats = _chatHistory.where((entry) => entry.id == null);
     final mergedEntries = <_ChatEntry>[];
-    // Location requests that were never answered leave empty chats, so only
-    // the latest one from the past day is listed.
     StoredConversationSummary? latestDraft;
     for (final chat in storedChats) {
       if (chat.lastSequence < 0 &&
@@ -259,8 +255,6 @@ class _HomePageState extends State<HomePage> {
         curve: Curves.easeOut,
       );
 
-      // The list only estimates the height of messages it has not laid out, so
-      // its real end can be further down. Any other scrolling ends this.
       while (_scrollController.hasClients &&
           _scrollController.offset == end &&
           _scrollController.position.extentAfter >= 1) {
@@ -384,7 +378,6 @@ class _HomePageState extends State<HomePage> {
       final pending = PendingGpsRequest(chatId, text);
       await _gpsIntents.save(uid, pending);
       if (entry.id == null) {
-        // Assign the ID so the chat-list listener retains this entry.
         entry.id = chatId;
         try {
           await _conversationStoreService.createGpsDraftChat(
@@ -538,7 +531,6 @@ class _HomePageState extends State<HomePage> {
           ? _deviceLocation.openAppSettings()
           : _deviceLocation.openLocationSettings());
     } catch (_) {
-      // Keep the original request available if Android cannot open Settings.
     }
     if (mounted && !opened && identical(_selectedChat, entry)) {
       ScaffoldMessenger.of(
@@ -717,7 +709,6 @@ class _HomePageState extends State<HomePage> {
         try {
           await _gpsIntents.clear(uid, chatId);
         } catch (_) {
-          // The prepared turn can still be delivered with its original fix.
         } finally {
           selectedChat.pendingGps = null;
         }
@@ -737,7 +728,6 @@ class _HomePageState extends State<HomePage> {
       );
       _answeredTurnIds.add(turn.turnId);
       if (waiting != null && _hasSearchArea(response.context)) {
-        // The traveller gave a place, so the phone's location is not needed.
         await _clearGpsIntent(selectedChat, uid, chatId);
       }
     } catch (_) {
@@ -994,7 +984,6 @@ class _HomePageState extends State<HomePage> {
     final entry = _selectedChat;
     if (!identical(entry, _shownChat)) {
       _shownChat = entry;
-      // The list would otherwise stay where the previous chat was scrolled to.
       if (entry.messages.isNotEmpty) _scrollToLatestMessage();
     }
     final chatId = entry.id;
@@ -1149,7 +1138,6 @@ class _HomePageState extends State<HomePage> {
     try {
       await _gpsIntents.clear(uid, chatId);
     } catch (_) {
-      // A local settings failure cannot undo the saved edit.
     }
     if (mounted) setState(() => entry.pendingGps = null);
   }
@@ -1195,7 +1183,6 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      // A deleted chat can no longer be read, which would look like lost internet.
       if (identical(_selectedChat, chatEntry)) _transcript.stop();
       try {
         await _apiService.deleteConversation(chatId);
@@ -1749,7 +1736,6 @@ class _HomePageState extends State<HomePage> {
     }
     return switch (message.type) {
       ConversationMessageType.loading => 'Thinking...',
-      // Too long to read out in full.
       ConversationMessageType.itinerary => 'Itinerary',
       _ => message.displayText,
     };
@@ -1831,7 +1817,6 @@ class _HomePageState extends State<HomePage> {
             message.type == ConversationMessageType.itinerary)
           ItineraryTextView(text: message.displayText)
         else if (showText)
-          // Its own node, so screen readers read the text as well as the badge.
           Semantics(
             container: true,
             child: Text(
@@ -2065,10 +2050,7 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       backgroundColor: colorScheme.surface,
       key: _scaffoldKey,
-      // Flutter tells Android about opened pages, but not about the side menu.
-      // Without this, Back would leave the app instead of closing the menu.
       onDrawerChanged: SystemNavigator.setFrameworkHandlesBack,
-      // Built when it opens, so a long chat list costs nothing before that.
       drawer: Builder(
         builder: (context) {
           final visibleDrawerChats = _chatHistory
@@ -2233,8 +2215,6 @@ class _HomePageState extends State<HomePage> {
                               8,
                             ),
                             itemCount: _selectedMessages.length,
-                            // Keeps a message's state when others are added
-                            // or removed around it.
                             findChildIndexCallback: (key) {
                               final id = (key as ValueKey<String>).value;
                               final index = _selectedMessages.indexWhere(
@@ -2346,8 +2326,6 @@ class _HomePageState extends State<HomePage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            // Only the button follows each keystroke, not
-                            // the whole conversation.
                             ListenableBuilder(
                               listenable: _messageController,
                               builder: (context, _) => AnimatedContainer(
@@ -2579,8 +2557,6 @@ class _TypingDotsState extends State<_TypingDots>
   }
 }
 
-/// Stops at the end of the conversation when it is nearer than the list had
-/// estimated, instead of showing empty space below the last message.
 class _ConversationScrollPhysics extends ScrollPhysics {
   const _ConversationScrollPhysics({super.parent});
 
@@ -2605,10 +2581,6 @@ class _ConversationScrollPhysics extends ScrollPhysics {
   );
 }
 
-/// Lets screen readers read out a new [text] once, without moving the focus.
-///
-/// It is always on screen, because a new message in a long chat starts outside
-/// the visible part and is not read out there.
 class _Announcement extends StatefulWidget {
   const _Announcement(this.text);
 
@@ -2628,7 +2600,6 @@ class _AnnouncementState extends State<_Announcement> {
     if (widget.text == oldWidget.text) return;
     _text = widget.text;
     _timer?.cancel();
-    // Text that stays would be read again after every dialog.
     _timer = Timer(
       const Duration(seconds: 2),
       () => setState(() => _text = ''),

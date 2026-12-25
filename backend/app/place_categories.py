@@ -84,8 +84,6 @@ ATTRACTION_CATEGORIES: tuple[PlaceCategory, ...] = (
     PlaceCategory("reservoir", "Reservoir"),
     PlaceCategory("dam", "Dam"),
     PlaceCategory("harborormarina", "Harbor or Marina"),
-    # Wildlife. Nature Preserve is grouped here because it is the closest
-    # verified provider category for wildlife reserves and sanctuaries.
     PlaceCategory("naturepreserve", "Nature Preserve"),
     PlaceCategory("zoo", "Zoo"),
     PlaceCategory("aquarium", "Aquarium"),
@@ -477,8 +475,6 @@ def resolve_attraction_intent_presets(values: tuple[str, ...]) -> tuple[str, ...
         )
     ]
 
-    # The romantic preset is intentionally more specific than the nested
-    # scenic wording and already contains the appropriate scenic categories.
     if (
         "romantic_scenic_places" in matched_presets
         and "scenic_places" in matched_presets

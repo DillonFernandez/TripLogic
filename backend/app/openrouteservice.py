@@ -21,7 +21,6 @@ WHEELCHAIR_ROUTE_NOTICE = (
     "Actual conditions and venue access are unverified."
 )
 
-# The route service assumes empty roads. Short drives are mostly in towns, where traffic adds the most.
 TOWN_DRIVING_SECONDS = 20 * 60
 TOWN_TRAFFIC_FACTOR = 1.5
 OPEN_ROAD_TRAFFIC_FACTOR = 1.15
@@ -179,7 +178,6 @@ async def get_route_matrix(
             }
         )
 
-        # OpenRouteService expects longitude first.
         request_locations.append(
             [
                 float(longitude),

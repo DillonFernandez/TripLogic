@@ -17,7 +17,6 @@ from app.trip_constraints import TripConstraint
 
 
 SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
-# Trips last up to 14 days and end no later than 14 days from today.
 MAXIMUM_RECOMMENDATION_DAYS = 14
 MAXIMUM_SELECTED_CATEGORIES = 3
 MAXIMUM_CATEGORY_ID_LENGTH = 64
@@ -507,8 +506,6 @@ class RecommendationRequest(BaseModel):
         if self._route_origin_attached:
             return self._route_origin
 
-        # Direct requests keep their earlier behaviour. The chat always supplies a
-        # starting point or None.
         return self.location
 
     def attach_route_origin(

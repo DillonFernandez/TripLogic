@@ -65,7 +65,6 @@ def town_names(*indexes):
     for key, count in localities.items():
         if len(key) > 3 and count >= MINIMUM_TOWN_RECORDS and written[key] >= MINIMUM_TIMES_WRITTEN:
             y, x = (statistics.median(values) for values in zip(*points[key]))
-            # A name shared by towns in different areas has no single middle point.
             if sum(_distance(y, x, *point) <= 10000 for point in points[key]) >= .8*count:
                 name = max(spellings[key], key=lambda text: (text != text.lower(), spellings[key][text]))
                 towns[key] = name, y, x

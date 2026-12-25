@@ -68,7 +68,6 @@ def _names_category(value: str, category: str) -> bool:
 _NATURE = re.compile(r"(?:quiet |peaceful |calm )?(?:nature|natural)(?: (?:places?|spots?|sites?|attractions?))?", re.I)
 _NATURAL_PLACE = re.compile(
     r"\b(?:parks?|gardens?|lakes?|lagoons?|beach(?:es)?|forests?|nature|mountains?|waterfalls?|rivers?|wildlife|trails?)\b", re.I)
-# Broad wishes that a matching place type answers on its own, with nothing left to check.
 _KIND = r"(?: (?:places?|spots?|sites?|trails?|attractions?))?"
 _BROAD_WISH = re.compile(rf"(?:wildlife|scenic|histor(?:y|ic|ical)|heritage){_KIND}", re.I)
 _HIKING = re.compile(rf"(?:hik(?:es?|ing)|treks?|trekking){_KIND}", re.I)
@@ -131,8 +130,6 @@ def evaluate_preferences(
 ) -> PreferenceEvidence:
     matched: list[str] = []
     unverified: list[str] = []
-    # A venue category cannot establish a physical accessibility attribute,
-    # even if the same wording also appears as a generic preference.
     needs = {value.casefold() for value in request.accessibility_needs}
     categories = [
         category for category in _categories(candidate)
@@ -151,8 +148,6 @@ def evaluate_preferences(
                 matched.append(evidence)
             else:
                 unverified.append(value)
-        # A category label can guide discovery, but never verifies certification,
-        # ingredients, service at a specific meal, or cross-contact safety.
         dietary = request.restaurant_dietary_requirements
         for value in dietary:
             key = food_cuisine_key(value)
@@ -190,8 +185,6 @@ def evaluate_preferences(
                 relevant_names = list(dict.fromkeys([
                     *relevant_names, *(category["name"] for category in categories if _NATURAL_PLACE.search(category["name"]))]))
             matched.extend(relevant_names)
-            # A suitable place category does not establish the availability,
-            # difficulty, or other details of the activity itself.
             plain = value.strip()
             if relevant_names and (_NATURE.fullmatch(plain) or _BROAD_WISH.fullmatch(plain)
                                    or _HIKING.fullmatch(plain) and "Hiking Trail" in relevant_names):

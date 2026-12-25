@@ -13,8 +13,6 @@ class TravellerMessageActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (onEdit == null) return child;
-    // One element with the size of the bubble, because TalkBack presses its
-    // centre.
     return MergeSemantics(
       child: Semantics(
         onLongPressHint: 'edit message',

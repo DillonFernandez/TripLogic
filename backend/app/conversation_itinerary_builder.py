@@ -164,7 +164,6 @@ async def build_conversation_itinerary(
     shortest, route = options[0]
     overrun = shortest.seconds > allowance
     if not overrun:
-        # Meals at mealtimes come first, then full visits with little travel and waiting.
         options = sorted((option for option in options if option[0].seconds <= allowance),
                          key=lambda option: (option[1].missed_meals, _route_cost(option[1], candidates),
                                              option[1].distance, option[1].order))
@@ -639,7 +638,6 @@ def _build_schedule(
             lines.append(f"{_format_time(cursor)} to {_format_time(rested)} Rest")
             cursor, worked, resting = rested, 0, resting + REST_SECONDS
         if meals and position == 0 and candidate and candidate["recommendationType"] == "restaurant":
-            # Leave later instead of waiting at the restaurant.
             ready = cursor + timedelta(seconds=seconds + buffer + STOP_BUFFER_SECONDS)
             slot = _meal_slot(candidate, used_meals, ready, visits[position])
             if slot is not None and slot[0] > ready:

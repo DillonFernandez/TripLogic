@@ -20,8 +20,6 @@ def fixed_place_access(
                    if specific_needs is None else (specific_needs, None))
     kinds = ("hotel",) if accommodation else ("attraction", "restaurant", "hotel")
     assessments = [assess_venue_accessibility(facts, kind, needs, mode, today=today) for kind in kinds]
-    # A fixed stop can come from any supported venue type, or lack category
-    # evidence altogether. Only an actual matched source can improve its status.
     matched = next((item for item in assessments if item and any(attr.sources for attr in item.attributes)), None)
     resolved = matched or assessments[0]
     return resolved.payload() if resolved is not None else None

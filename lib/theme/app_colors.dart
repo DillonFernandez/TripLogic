@@ -5,8 +5,6 @@ import 'package:flutter/material.dart';
 class AppColors {
   const AppColors._();
 
-  /// Brand green. Primary fills in both themes, the launcher icon and the
-  /// launch screen. White text on it meets WCAG AA (5.3:1).
   static const Color primary = Color(0xFF1F7A5A);
 
   static const Color primaryVariant = Color(0xFF173D2E);
@@ -15,8 +13,6 @@ class AppColors {
 
   static const Color forestInk = Color(0xFF0D1F16);
 
-  /// Lighter tint of the brand green for dark surfaces, where the brand green
-  /// is too dark to read.
   static const Color brandTint = Color(0xFF55C39D);
 
   static const Color lightSurface = Color(0xFFF3F6F1);
@@ -32,8 +28,6 @@ class AppColors {
   static const Color lightAccent = primaryLight;
   static const Color lightSecondaryContainer = Color(0xFFDCEBDF);
 
-  /// Dark theme background. Surfaces step up in small, neutral increments so
-  /// the brand green keeps at least 3:1 against every one of them.
   static const Color darkSurface = Color(0xFF121212);
   static const Color darkPanel = Color(0xFF171918);
   static const Color darkPanelMid = Color(0xFF1A1C1B);
@@ -75,7 +69,6 @@ enum AppStatus {
       brightness == Brightness.dark ? AppColors.darkSurface : AppColors.white;
 }
 
-// Keep the slot order stable because the chosen index is saved per account.
 enum ProfileSwatch {
   mint(Color(0xFFD9E2DD), Color(0xFF254D3E)),
   sky(Color(0xFFD9DFE6), Color(0xFF284563)),

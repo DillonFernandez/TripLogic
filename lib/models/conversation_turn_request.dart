@@ -117,21 +117,15 @@ class ConversationTurnRequest {
 
   final String turnId;
 
-  /// The existing sequence is retained when editing a message. It allows
-  /// later transcript messages to be removed while preserving earlier ones.
   final int travellerMessageSequence;
 
   final String text;
   final DateTime clientCreatedAt;
 
-  /// Enables the backend to reject stale updates instead of merging a
-  /// message against an older travel-context revision.
   final int expectedContextRevision;
 
   final ConversationDeviceLocation? deviceLocation;
 
-  /// An earlier message held back because it needed the phone's location, so
-  /// typing a town instead still answers it.
   final String? waitingLocationText;
 
   bool get isValid {

@@ -14,7 +14,6 @@ import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // None of these wait for each other, so the first screen appears sooner.
   final themeMode = loadThemeModePreference();
   await Future.wait([
     Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform),
