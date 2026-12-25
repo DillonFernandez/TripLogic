@@ -6,7 +6,7 @@ import re
 import sqlite3
 import unicodedata
 from collections import Counter
-from contextlib import closing, nullcontext
+from contextlib import closing
 from statistics import median
 from functools import lru_cache
 from typing import Any
@@ -32,11 +32,6 @@ MAXIMUM_SEARCH_RESULTS = 50
 ATTRIBUTION = ("Overture Maps Foundation · © OpenStreetMap contributors · "
                "https://www.openstreetmap.org/copyright · "
                "https://github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222")
-
-
-def create_search_client():
-    # The existing caller scopes a batch of searches with an async context.
-    return nullcontext()
 
 
 def _key(value):
@@ -458,7 +453,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
 
 
 async def search_places(*, latitude, longitude, query=None, near=None, category_ids=None,
-                        radius=DEFAULT_SEARCH_RADIUS_METERS, limit=6, sort="RELEVANCE", client=None):
+                        radius=DEFAULT_SEARCH_RADIUS_METERS, limit=6, sort="RELEVANCE"):
     if (any(type(v) not in (int,float) for v in (latitude,longitude)) or
             not -90 <= latitude <= 90 or not -180 <= longitude <= 180 or
             type(radius) is not int or not 1 <= radius <= MAXIMUM_SEARCH_RADIUS_METERS or

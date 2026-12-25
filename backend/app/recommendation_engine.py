@@ -8,9 +8,9 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from app.coordinates import is_number
 from app.open_places import (
     MAXIMUM_SEARCH_RESULTS as PLACE_MAXIMUM_SEARCH_RESULTS,
-    create_search_client,
     search_places,
     without_repeats,
 )
@@ -130,22 +130,10 @@ TRAVEL_PARTNER_KEYWORDS = {
 }
 
 
-def _is_number(
-    value: Any,
-) -> bool:
-    return isinstance(
-        value,
-        (int, float),
-    ) and not isinstance(
-        value,
-        bool,
-    )
-
-
 def _number_or_none(
     value: Any,
 ) -> float | None:
-    if not _is_number(value):
+    if not is_number(value):
         return None
 
     return float(value)
@@ -341,7 +329,7 @@ def _maximum_value(
     field_name: str,
 ) -> float | None:
     values = [
-        float(value) for entry in entries if _is_number(value := entry.get(field_name))
+        float(value) for entry in entries if is_number(value := entry.get(field_name))
     ]
 
     if not values:
@@ -355,7 +343,7 @@ def _minimum_value(
     field_name: str,
 ) -> float | None:
     values = [
-        float(value) for entry in entries if _is_number(value := entry.get(field_name))
+        float(value) for entry in entries if is_number(value := entry.get(field_name))
     ]
 
     if not values:
@@ -369,7 +357,7 @@ def _average_value(
     field_name: str,
 ) -> float | None:
     values = [
-        float(value) for entry in entries if _is_number(value := entry.get(field_name))
+        float(value) for entry in entries if is_number(value := entry.get(field_name))
     ]
 
     if not values:
@@ -383,7 +371,7 @@ def _sum_values(
     field_name: str,
 ) -> float | None:
     values = [
-        float(value) for entry in entries if _is_number(value := entry.get(field_name))
+        float(value) for entry in entries if is_number(value := entry.get(field_name))
     ]
 
     if not values:
@@ -426,7 +414,7 @@ def _build_weather_summary(
         {
             int(weather_code)
             for entry in selected_entries
-            if _is_number(weather_code := entry.get("weather_code")) and weather_code in WMO_CODES
+            if is_number(weather_code := entry.get("weather_code")) and weather_code in WMO_CODES
         }
     )
 
@@ -512,11 +500,11 @@ def _weather_risk_level(
     weather_codes = raw_codes if isinstance(raw_codes, list) else []
 
     severe_weather_code = any(
-        _is_number(code) and int(code) >= 95 for code in weather_codes
+        is_number(code) and int(code) >= 95 for code in weather_codes
     )
 
     heavy_rain_code = any(
-        _is_number(code)
+        is_number(code)
         and int(code)
         in {
             65,
@@ -540,7 +528,7 @@ def _weather_risk_level(
         return "high"
 
     rainy_weather_code = any(
-        _is_number(code)
+        is_number(code)
         and int(code)
         in {
             51,
@@ -831,7 +819,7 @@ def _forecast_evidence(weather: object) -> bool:
 
 
 def _nonnegative_finite(value: Any) -> bool:
-    return _is_number(value) and math.isfinite(value) and value >= 0
+    return is_number(value) and math.isfinite(value) and value >= 0
 
 
 def _has_visit_date(request: RecommendationRequest) -> bool:
@@ -1121,28 +1109,26 @@ async def _collect_candidates(
 
         logical_to_unique_search_indexes.append(unique_search_index)
 
-    async with create_search_client() as client:
-        unique_search_results = await asyncio.gather(
-            *(
-                search_places(
-                    query=provider_filter.query,
-                    latitude=request.location.latitude,
-                    longitude=request.location.longitude,
-                    category_ids=(
-                        list(provider_filter.category_ids)
-                        if provider_filter.category_ids
-                        else None
-                    ),
-                    radius=radius,
-                    limit=provider_result_limit,
-                    sort="RELEVANCE",
-                    client=client,
-                    **({"near": near} if near is not None else {}),
-                )
-                for provider_filter in unique_provider_filters
-            ),
-            return_exceptions=True,
-        )
+    unique_search_results = await asyncio.gather(
+        *(
+            search_places(
+                query=provider_filter.query,
+                latitude=request.location.latitude,
+                longitude=request.location.longitude,
+                category_ids=(
+                    list(provider_filter.category_ids)
+                    if provider_filter.category_ids
+                    else None
+                ),
+                radius=radius,
+                limit=provider_result_limit,
+                sort="RELEVANCE",
+                **({"near": near} if near is not None else {}),
+            )
+            for provider_filter in unique_provider_filters
+        ),
+        return_exceptions=True,
+    )
 
     search_results = [
         unique_search_results[unique_search_index]
@@ -1281,9 +1267,9 @@ async def _collect_candidates(
 async def _load_route_information(
     request: RecommendationRequest,
     candidates: list[dict[str, Any]],
-) -> dict[str, Any] | None:
+) -> None:
     if not candidates:
-        return None
+        return
 
     route_origin = request.route_origin
 
@@ -1308,7 +1294,7 @@ async def _load_route_information(
                 "totalPlannedMinutes": None,
             }
 
-        return None
+        return
 
     route_locations = [
         (
@@ -1324,7 +1310,7 @@ async def _load_route_information(
         longitude = candidate.get("longitude")
 
         if (
-            not _is_number(latitude) or not _is_number(longitude)
+            not is_number(latitude) or not is_number(longitude)
             or (request.travel_mode == "wheelchair" and not is_supported_coordinate(latitude, longitude))
         ):
             candidate["route"] = {
@@ -1359,7 +1345,7 @@ async def _load_route_information(
         )
 
     if not routable_candidates:
-        return None
+        return
 
     timing = request.conversation_timing
     endpoint = timing[1] if timing is not None else None
@@ -1372,7 +1358,6 @@ async def _load_route_information(
         final_index = len(route_locations)
         route_locations.append((endpoint.latitude, endpoint.longitude))
 
-    partial_matrix = False
     try:
         matrix = await get_route_matrix(
             locations=route_locations,
@@ -1386,7 +1371,6 @@ async def _load_route_information(
             # Request only the journeys that are needed, because a full wheelchair
             # matrix can exceed the provider's limits.
             matrix = await _wheelchair_constraint_legs(route_locations, routable_candidates, final_index)
-            partial_matrix = True
     if matrix is None:
         for candidate in candidates:
             fallback_distance = (
@@ -1428,7 +1412,7 @@ async def _load_route_information(
                 "totalPlannedMinutes": None,
             }
 
-        return None
+        return
 
     raw_durations = matrix.get("durationsSeconds")
     raw_distances = matrix.get("distancesMeters")
@@ -1518,20 +1502,6 @@ async def _load_route_information(
 
     if overflow is not None:
         await _load_route_information(request, [overflow])
-
-    if partial_matrix:
-        return None
-    return {
-        "travelMode": request.travel_mode,
-        "locations": [
-            {
-                "latitude": latitude,
-                "longitude": longitude,
-            }
-            for latitude, longitude in route_locations
-        ],
-        "durationsSeconds": durations,
-    }
 
 
 async def _wheelchair_constraint_legs(locations, candidates, endpoint: int) -> dict:
@@ -1637,7 +1607,7 @@ async def _load_candidate_weather_information(
         latitude = candidate.get("latitude")
         longitude = candidate.get("longitude")
 
-        if not _is_number(latitude) or not _is_number(longitude):
+        if not is_number(latitude) or not is_number(longitude):
             candidate["weather"] = None
             continue
 
@@ -1817,7 +1787,6 @@ async def generate_recommendations(
     request: RecommendationRequest,
     *,
     requested_count: int | None = None,
-    include_internal_route_matrix: bool = False,
     explicit_place_name: str | None = None,
 ) -> dict[str, Any]:
     if requested_count is not None and not (
@@ -1869,7 +1838,7 @@ async def generate_recommendations(
         candidates,
     )
 
-    route_matrix, location_weather, _ = await asyncio.gather(
+    _, location_weather, _ = await asyncio.gather(
         route_task,
         location_weather_task,
         candidate_weather_task,
@@ -1937,8 +1906,5 @@ async def generate_recommendations(
         request, selected_candidates, explicit_place_name)) if notice]
     if notices:
         result["constraintNotice"] = " ".join(notices)
-
-    if include_internal_route_matrix and route_matrix is not None:
-        result["_internalRouteMatrix"] = route_matrix
 
     return result

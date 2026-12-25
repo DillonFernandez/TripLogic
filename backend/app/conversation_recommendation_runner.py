@@ -24,7 +24,6 @@ from app.traveller_preferences import usual_preferences
 async def generate_conversation_recommendations(
     context: TravelContext,
     *,
-    include_internal_route_matrix: bool = False,
     traveller_preferences: dict | None = None,
     fyp_demo: bool = False,
 ) -> list[dict[str, Any]]:
@@ -39,15 +38,13 @@ async def generate_conversation_recommendations(
 
     # Groups of one kind can reach the same places, so each looks further and they share the results.
     kinds = Counter(task.request.recommendation_type for task in tasks)
-    sharing = [] if include_internal_route_matrix else [
-        index for index, task in enumerate(tasks) if kinds[task.request.recommendation_type] > 1]
+    sharing = [index for index, task in enumerate(tasks) if kinds[task.request.recommendation_type] > 1]
 
     results = await asyncio.gather(
         *[
             generate_recommendations(
                 task.request,
                 requested_count=MAXIMUM_ROUTE_MATRIX_CANDIDATES if index in sharing else task.requested_count,
-                include_internal_route_matrix=(include_internal_route_matrix),
                 explicit_place_name=task.traveller_query,
             )
             for index, task in enumerate(tasks)

@@ -488,18 +488,6 @@ class RecommendationRequest(BaseModel):
         return self
 
     @property
-    def category_ids(
-        self,
-    ) -> list[str]:
-        return [category.id for category in self.categories if category.id is not None]
-
-    @property
-    def category_names(
-        self,
-    ) -> list[str]:
-        return [category.name for category in self.categories]
-
-    @property
     def provider_filters(
         self,
     ) -> tuple[PlaceFilter, ...]:
@@ -607,12 +595,3 @@ class RecommendationRequest(BaseModel):
     @property
     def place_preferences(self) -> tuple[str, ...]:
         return self._place_preferences
-
-    @property
-    def stay_duration_days(
-        self,
-    ) -> int | None:
-        if self.check_in_date is None or self.check_out_date is None:
-            return None
-
-        return (self.check_out_date - self.check_in_date).days

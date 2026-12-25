@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from datetime import datetime
 from functools import lru_cache
 from time import perf_counter
-from zoneinfo import ZoneInfo
 
 from openai import (
     APIConnectionError,
@@ -28,9 +27,9 @@ from app.conversation_models import (
     TravelContext,
 )
 from app.http_connections import CONNECTION_LIMITS
+from app.recommendation_models import SRI_LANKA_TIMEZONE
 from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
 
-SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 logger = logging.getLogger(__name__)
 INTERPRETATION_TIMEOUT_SECONDS = 45.0
 WORDING_TIMEOUT_SECONDS = 15.0

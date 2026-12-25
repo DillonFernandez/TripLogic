@@ -7,6 +7,7 @@ import httpx
 from fastapi import HTTPException, status
 
 from app.config import get_settings
+from app.coordinates import is_number, validate_coordinates
 from app.http_connections import shared_transport
 from app.sri_lanka_boundary import is_supported_coordinate
 
@@ -34,47 +35,6 @@ TRAVEL_MODE_PROFILES = {
     "cycling": "cycling-regular",
     "wheelchair": "wheelchair",
 }
-
-
-def _is_number(
-    value: Any,
-) -> bool:
-    return isinstance(
-        value,
-        (int, float),
-    ) and not isinstance(
-        value,
-        bool,
-    )
-
-
-def _validate_coordinates(
-    latitude: float,
-    longitude: float,
-) -> None:
-    if not _is_number(latitude):
-        raise HTTPException(
-            status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),
-            detail="Latitude must be a number.",
-        )
-
-    if not _is_number(longitude):
-        raise HTTPException(
-            status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),
-            detail="Longitude must be a number.",
-        )
-
-    if not -90 <= latitude <= 90:
-        raise HTTPException(
-            status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),
-            detail="Latitude must be between -90 and 90.",
-        )
-
-    if not -180 <= longitude <= 180:
-        raise HTTPException(
-            status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),
-            detail="Longitude must be between -180 and 180.",
-        )
 
 
 def _normalize_profile(
@@ -157,7 +117,7 @@ def _normalize_matrix(
         row: list[float | None] = []
 
         for raw_value in raw_row:
-            if _is_number(raw_value):
+            if is_number(raw_value):
                 row.append(float(raw_value))
             else:
                 row.append(None)
@@ -198,7 +158,7 @@ async def get_route_matrix(
     request_locations: list[list[float]] = []
 
     for latitude, longitude in locations:
-        _validate_coordinates(
+        validate_coordinates(
             latitude,
             longitude,
         )

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from app.conversation_itinerary_builder import (
     ItineraryNotFeasible, MAXIMUM_ITINERARY_STOPS, _explicit_candidates, _format_duration,
-    _accommodation_access, _fixed_base_candidates, _format_time, _prepare_visits, _reuse_route_metrics,
+    _accommodation_access, _fixed_base_candidates, _format_time, _prepare_visits,
     _route_anchor, _route_endpoint, _verify_itinerary_constraints,
 )
 from app.conversation_itinerary_access import access_notices, access_order_penalty
@@ -89,7 +89,7 @@ def _location(venue: Venue) -> dict:
     return dict(zip(("name", "latitude", "longitude"), venue, strict=True))
 
 
-async def _matrices(groups, points, mode):
+async def _matrices(points, mode):
     if len(points) > MAXIMUM_MATRIX_LOCATIONS:
         raise ItineraryNotFeasible(
             f"This route has {len(points)} distinct locations. The current route calculation supports "
@@ -98,8 +98,6 @@ async def _matrices(groups, points, mode):
         )
     if len(points) == 1:
         return [[0]], [[0]]
-    if (metrics := _reuse_route_metrics(groups, points, travel_mode=mode)) is not None:
-        return metrics
     try:
         returned = await get_route_matrix(locations=points, travel_mode=mode)
     except HTTPException as error:
@@ -385,7 +383,7 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
 
 
 async def build_multi_day_itinerary(
-    context: TravelContext, recommendation_groups: list[dict], selected_results: dict | None,
+    context: TravelContext, selected_results: dict | None,
 ) -> tuple[str, dict]:
     if problem := window_problem(context.model_dump(mode="python")):
         raise ItineraryNotFeasible(problem)
@@ -438,7 +436,7 @@ async def build_multi_day_itinerary(
     if not all(is_supported_coordinate(*point) for point in points):
         raise ItineraryNotFeasible("I could not verify every route point in Sri Lanka. Which location should I correct?")
     mode = context.travel_modes[0]
-    metrics = await _matrices(recommendation_groups, points, mode)
+    metrics = await _matrices(points, mode)
     custom_notes = _verify_itinerary_constraints(context, [*choices, *_fixed_base_candidates(context)], metrics, points, _point(origin))
     scheduler = Schedule(candidates, metrics, {point: index for index, point in enumerate(points)})
     routes = None

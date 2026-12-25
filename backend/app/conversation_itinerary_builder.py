@@ -88,7 +88,6 @@ class SelectedRouteOverrun(ItineraryNotFeasible):
 async def build_conversation_itinerary(
     *,
     context: TravelContext,
-    recommendation_groups: list[dict[str, Any]],
     selected_results: dict | None = None,
 ) -> tuple[str, dict[str, Any]]:
     if not context.is_confirmed:
@@ -102,7 +101,7 @@ async def build_conversation_itinerary(
     if context.is_multi_day:
         from app.conversation_multi_day import build_multi_day_itinerary
 
-        return await build_multi_day_itinerary(context, recommendation_groups, selected_results)
+        return await build_multi_day_itinerary(context, selected_results)
 
     if context.daily_start_time is None or context.daily_end_time is None:
         raise ConversationItineraryBuilderError(
@@ -140,14 +139,12 @@ async def build_conversation_itinerary(
         if point not in locations:
             locations.append(point)
     travel_mode = context.travel_modes[0]
-    metrics = _reuse_route_metrics(recommendation_groups, locations, travel_mode=travel_mode)
-    if metrics is None:
-        try:
-            matrix = await get_route_matrix(locations=locations, travel_mode=travel_mode)
-        except HTTPException as error:
-            label = "Wheelchair route" if travel_mode == "wheelchair" else "Route"
-            raise ItineraryNotFeasible(f"{label} durations and distances are unavailable, so I could not verify a schedule.") from error
-        metrics = matrix.get("durationsSeconds"), matrix.get("distancesMeters")
+    try:
+        matrix = await get_route_matrix(locations=locations, travel_mode=travel_mode)
+    except HTTPException as error:
+        label = "Wheelchair route" if travel_mode == "wheelchair" else "Route"
+        raise ItineraryNotFeasible(f"{label} durations and distances are unavailable, so I could not verify a schedule.") from error
+    metrics = matrix.get("durationsSeconds"), matrix.get("distancesMeters")
     if not all(isinstance(value, list) for value in metrics):
         raise ItineraryNotFeasible("Route durations or distances are unavailable, so I could not verify a schedule.")
     custom_notes = _verify_itinerary_constraints(context, [*candidates, *fixed_bases], metrics, locations, locations[0])
@@ -568,38 +565,6 @@ def _route_anchor(
     )
 
 
-def _reuse_route_metrics(
-    recommendation_groups: list[dict[str, Any]], coordinates: list[tuple[float, float]],
-    *, travel_mode: str,
-) -> tuple[list, list] | None:
-    for group in recommendation_groups:
-        matrix = group.get("result", {}).get("_internalRouteMatrix")
-        if not isinstance(matrix, dict):
-            continue
-        stored_mode = matrix.get("travelMode")
-        if stored_mode != travel_mode and (stored_mode is not None or travel_mode == "wheelchair"):
-            continue
-        locations = matrix.get("locations")
-        durations = matrix.get("durationsSeconds")
-        distances = matrix.get("distancesMeters")
-        if not all(isinstance(value, list) for value in (locations, durations, distances)):
-            continue
-        indexes = []
-        for coordinates_pair in coordinates:
-            index = next((
-                i for i, location in enumerate(locations)
-                if isinstance(location, dict)
-                and _number_or_none(location.get("latitude")) is not None
-                and _number_or_none(location.get("longitude")) is not None
-                and _coordinates_match(*coordinates_pair, location["latitude"], location["longitude"])
-            ), None)
-            indexes.append(index)
-        if all(index is not None for index in indexes):
-            return tuple([[matrix_value(metric, i, j) for j in indexes] for i in indexes]
-                         for metric in (durations, distances))
-    return None
-
-
 def _coordinates_match(
     first_latitude: float,
     first_longitude: float,
@@ -740,18 +705,6 @@ def _format_duration(value: int) -> str:
         return f"{hours} hr {minutes} min" if minutes else f"{hours} hr"
     minutes, seconds = divmod(value, 60)
     return f"{minutes} min {seconds} sec" if seconds else f"{minutes} min"
-
-
-def _number_or_none(
-    value: Any,
-) -> float | None:
-    if isinstance(value, bool):
-        return None
-
-    if isinstance(value, (int, float)):
-        return float(value)
-
-    return None
 
 
 def _parse_time(

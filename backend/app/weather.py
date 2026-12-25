@@ -9,14 +9,14 @@ from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from time import monotonic
 from typing import Annotated, Any
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth import get_current_user
+from app.coordinates import is_number, validate_coordinates
+from app.recommendation_models import SRI_LANKA_TIMEZONE
 
-SRI_LANKA_TIMEZONE = ZoneInfo("Asia/Colombo")
 FORECAST_DAYS_AHEAD = 14
 
 _CACHE_SECONDS = 1800
@@ -50,42 +50,6 @@ WMO_CODES = set().union(*_CONDITIONS.values())
 
 def forecast_conditions(codes: set[int]) -> list[str]:
     return [name for name, values in _CONDITIONS.items() if values & codes]
-
-
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(
-        value,
-        bool,
-    )
-
-
-def _validate_coordinates(
-    latitude: float,
-    longitude: float,
-) -> None:
-    if not _is_number(latitude):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Latitude must be a number.",
-        )
-
-    if not _is_number(longitude):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Longitude must be a number.",
-        )
-
-    if not -90 <= latitude <= 90:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Latitude must be between -90 and 90.",
-        )
-
-    if not -180 <= longitude <= 180:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Longitude must be between -180 and 180.",
-        )
 
 
 def _validate_dates(first: date, last: date) -> None:
@@ -200,7 +164,7 @@ async def get_weather_forecast(
     visit_date: date,
     end_date: date | None = None,
 ) -> dict[str, Any]:
-    _validate_coordinates(latitude, longitude)
+    validate_coordinates(latitude, longitude)
     last = end_date or visit_date
     _validate_dates(visit_date, last)
 
@@ -235,7 +199,7 @@ async def get_weather_forecast(
 
 
 def _finite(value: Any) -> int | float | None:
-    return value if _is_number(value) and math.isfinite(value) and abs(value) < 1_000_000 else None
+    return value if is_number(value) and math.isfinite(value) and abs(value) < 1_000_000 else None
 
 
 def _clean_weather(payload: Any, latitude: float, longitude: float, first: date, last: date) -> dict[str, Any] | None:

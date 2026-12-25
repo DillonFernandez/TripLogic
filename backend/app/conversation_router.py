@@ -494,6 +494,15 @@ def _has_current_confirmation_summary(context: TravelContext) -> bool:
     )
 
 
+def _awaiting_confirmation(context: TravelContext) -> TravelContext:
+    return TravelContext.model_validate({
+        **context.model_dump(mode="python"),
+        "stage": TravelContextStage.AWAITING_CONFIRMATION,
+        "is_confirmed": False,
+        "confirmation_summary": build_confirmation_summary(context),
+    })
+
+
 def _leaves_it_open(text: str) -> bool:
     return _is_simple_confirmation(text) or bool(re.fullmatch(
         r"(?:idk[ ,]+)?(?:idk|dunno|i don'?t (?:know|mind|care)|any(?:thing|time|where)?|whatever|whenever|wherever|either|you (?:choose|decide|pick)|"
@@ -1651,8 +1660,7 @@ async def _process_conversation_turn(
                         if authorized(current_user):
                             preference_options["fyp_demo"] = True
                     recommendation_groups = await generate_conversation_recommendations(
-                        updated_context, include_internal_route_matrix=False,
-                        **preference_options,
+                        updated_context, **preference_options,
                     )
                     external_apis_called = True
             except ConversationRecommendationAdapterError as error:
@@ -1684,7 +1692,7 @@ async def _process_conversation_turn(
         active_pages = page_update[1] if page_update is not None else (route_pages or {})
         try:
             itinerary_text, itinerary_data = await build_conversation_itinerary(
-                context=updated_context, recommendation_groups=[],
+                context=updated_context,
                 selected_results=current_route_selections(updated_context, active_pages, route_groups),
             )
             external_apis_called = True
@@ -1779,9 +1787,7 @@ async def _process_conversation_turn(
                        else ConversationNextAction.ASK_QUESTION)
 
     elif confirmation_accepted:
-        assistant_text = (
-            "Your trip details are confirmed. " "Your recommendations are ready."
-        )
+        assistant_text = _ACCEPTED_SUMMARY_TEXT
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.NONE
 
@@ -1861,18 +1867,8 @@ async def _process_conversation_turn(
         confirmation_facts_changed
         and updated_context.is_ready_for_confirmation
     ):
-        confirmation_summary = build_confirmation_summary(updated_context)
-
-        context_data = updated_context.model_dump(
-            mode="python",
-        )
-        context_data["stage"] = TravelContextStage.AWAITING_CONFIRMATION
-        context_data["is_confirmed"] = False
-        context_data["confirmation_summary"] = confirmation_summary
-
-        updated_context = TravelContext.model_validate(context_data)
-
-        assistant_text = confirmation_summary
+        updated_context = _awaiting_confirmation(updated_context)
+        assistant_text = updated_context.confirmation_summary
         message_type = ConversationMessageType.CONFIRMATION
         next_action = ConversationNextAction.REQUEST_CONFIRMATION
 
@@ -1887,17 +1883,8 @@ async def _process_conversation_turn(
         and not updated_context.is_confirmed
     ):
         # When nothing is missing, an optional AI question must not delay the summary.
-        confirmation_summary = build_confirmation_summary(updated_context)
-
-        context_data = updated_context.model_dump(
-            mode="python",
-        )
-        context_data["stage"] = TravelContextStage.AWAITING_CONFIRMATION
-        context_data["confirmation_summary"] = confirmation_summary
-
-        updated_context = TravelContext.model_validate(context_data)
-
-        assistant_text = confirmation_summary
+        updated_context = _awaiting_confirmation(updated_context)
+        assistant_text = updated_context.confirmation_summary
         message_type = ConversationMessageType.CONFIRMATION
         next_action = ConversationNextAction.REQUEST_CONFIRMATION
 
@@ -1916,24 +1903,6 @@ async def _process_conversation_turn(
             if interpretation.requires_user_confirmation
             else ConversationNextAction.NONE
         )
-
-    elif (
-        updated_context.is_ready_for_confirmation
-        and not updated_context.is_confirmed
-    ):
-        confirmation_summary = build_confirmation_summary(updated_context)
-
-        context_data = updated_context.model_dump(
-            mode="python",
-        )
-        context_data["stage"] = TravelContextStage.AWAITING_CONFIRMATION
-        context_data["confirmation_summary"] = confirmation_summary
-
-        updated_context = TravelContext.model_validate(context_data)
-
-        assistant_text = confirmation_summary
-        message_type = ConversationMessageType.CONFIRMATION
-        next_action = ConversationNextAction.REQUEST_CONFIRMATION
 
     else:
         assistant_text = (
