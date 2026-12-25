@@ -9,6 +9,7 @@ from collections import Counter
 from contextlib import closing
 from statistics import median
 from functools import lru_cache
+from threading import Lock
 from typing import Any
 
 from fastapi import HTTPException
@@ -67,13 +68,24 @@ def _beach_key(name):
     return re.sub(r"h\b", "", re.sub(r"(.)\1", r"\1", text))
 
 
+@lru_cache(maxsize=1)
+def _beaches(*indexes):
+    """Finding the few hundred beaches reads every record, so they are found only once."""
+    beaches = []
+    for path in indexes:
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            beaches.append(sorted(db.execute(
+                "SELECT uid,name,lon,lat,locality FROM places WHERE kind='attraction' AND label='Beach'"), key=lambda row: row[0]))
+    return beaches
+
+
 def _mapped_beaches(name):
     wanted, settings, clusters = _beach_key(name), get_settings(), []
-    for path in (settings.osm_index, settings.overture_index):
+    indexes = settings.osm_index, settings.overture_index
+    for path, beaches in zip(indexes, _beaches(*indexes)):
         with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
             db.execute("PRAGMA query_only=ON")
-            for uid,found,lon,lat,locality in db.execute(
-                    "SELECT uid,name,lon,lat,locality FROM places WHERE kind='attraction' AND label='Beach' ORDER BY uid"):
+            for uid,found,lon,lat,locality in beaches:
                 if not wanted or _beach_key(found) != wanted or not is_near_coast(lat,lon,1000):
                     continue
                 # Many unrelated records on one spot mark a default town pin, not the beach.
@@ -187,7 +199,7 @@ def _wrong_pins(overture, osm):
                 elif (len(spots) == 1 and _distance(y, x, *spots[0]) > FAR_PIN_METERS
                         and (_ONE_OF_A_KIND.search(name) or label == "Beach" and towns & set(_key(name).split()))):
                     wrong.add(uid)
-            elif (len(spots := mapped.get(distinct_words(name), ())) == 1 and _ONE_OF_A_KIND.search(name)
+            elif (_ONE_OF_A_KIND.search(name) and len(spots := mapped.get(distinct_words(name), ())) == 1
                     and _distance(y, x, *spots[0]) > FAR_PIN_METERS):
                 wrong.add(uid)
     return frozenset(wrong | _pins_far_from_address(overture, osm))
@@ -223,13 +235,32 @@ def _pinned_twice(*indexes):
     return twice
 
 
+@lru_cache(maxsize=1)
+def _place_types(*indexes):
+    """Every kind and label in each index, with the category IDs they answer to."""
+    types = []
+    for path in indexes:
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            types.append([(kind, label, _parents(kind, label))
+                          for kind, label in db.execute("SELECT DISTINCT kind, label FROM places")])
+    return types
+
+
+_preparing = Lock()
+
+
 def prepare_place_names():
-    indexes = get_settings().overture_index, get_settings().osm_index
-    _town_words(*indexes)
-    _misplaced_copies(*indexes)
-    _wrong_pins(*indexes)
-    _pinned_twice(*indexes)
-    town_names(*indexes)
+    """Searches that arrive during the first preparation wait for it instead of repeating it."""
+    settings = get_settings()
+    indexes = settings.overture_index, settings.osm_index
+    with _preparing:
+        _town_words(*indexes)
+        _misplaced_copies(*indexes)
+        _wrong_pins(*indexes)
+        _pinned_twice(*indexes)
+        town_names(*indexes)
+        _place_types(*indexes)
+        _beaches(settings.osm_index, settings.overture_index)
 
 
 class _KeptPlaces:
@@ -324,6 +355,7 @@ _COMMON_VENUE_WORDS = {"the", "of", "hotel", "resort", "railway", "train", "stat
 
 
 def _venues(name, lat, lon, radius):
+    prepare_place_names()
     settings = get_settings()
     indexes = settings.overture_index, settings.osm_index
     def spoken(text):
@@ -372,6 +404,7 @@ async def named_venues(name, *, latitude=None, longitude=None, radius=10000):
 
 
 def _search(lat, lon, radius, limit, sort, near, query, ids):
+    prepare_place_names()
     settings = get_settings()
     dy = radius/110000
     dx = dy/max(.01, math.cos(math.radians(abs(lat)+dy)))
@@ -381,36 +414,40 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                "churches": "church", "mosques": "mosque", "cafes": "cafe", "mountains": "mountain"}
     terms = {plurals.get(word, word) for word in _key(query).split()} - {"the", "in", "and"}
     rows = []
-    left_out = (_misplaced_copies(settings.overture_index, settings.osm_index)
-                | _wrong_pins(settings.overture_index, settings.osm_index))
-    for priority, path in enumerate((settings.overture_index, settings.osm_index)):
+    indexes = settings.overture_index, settings.osm_index
+    left_out = _misplaced_copies(*indexes) | _wrong_pins(*indexes)
+    for priority, (path, types) in enumerate(zip(indexes, _place_types(*indexes))):
+        # SQLite picks the wanted types itself. Searches for several categories run together, and
+        # handing every nearby row to Python made them hold each other up.
+        wanted = [value for kind, label, parents in types if ids & parents for value in (kind, label)]
+        of_wanted_type = f"AND (p.kind, p.label) IN (VALUES {','.join(['(?,?)'] * (len(wanted) // 2))})" if ids else ""
         with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
             db.execute("PRAGMA query_only=ON")
             if db.execute("PRAGMA user_version").fetchone() != (1,):
                 raise sqlite3.DatabaseError("Invalid index version")
-            for row in db.execute("""
+            if ids and not wanted:
+                continue
+            for row in db.execute(f"""
                 SELECT p.* FROM spatial s JOIN places p ON p.rowid=s.id
-                WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=?
-            """, (lon+dx,lon-dx,lat+dy,lat-dy)):
+                WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=? {of_wanted_type}
+            """, (lon+dx,lon-dx,lat+dy,lat-dy,*wanted)):
                 uid,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
                 if uid in left_out or disputed_place(uid, name, label):
                     continue
                 if (kind == "attraction" and disputed_attraction(uid, name, label)
                         or kind == "restaurant" and disputed_eatery(name, label)):
                     continue
-                if ids and not ids.intersection(_parents(kind,label)):
-                    continue
                 dist = _distance(y,x,lat,lon)
                 if dist > radius:
                     continue
-                if near and _has_conflicting_locality({"locality":locality}, expected_locality=near):
-                    continue
-                identity = _key(name)
                 words = {plurals.get(word, word)
                          for word in _key(" ".join((name,label,kind,cuisine.replace("_"," ")))).split()}
                 matches = len(terms & words)
                 if not ids and (not terms or matches != len(terms)):
                     continue
+                if near and _has_conflicting_locality({"locality":locality}, expected_locality=near):
+                    continue
+                identity = _key(name)
                 relevance = (int(_key(query) != identity), -matches) if sort == "RELEVANCE" else ()
                 rows.append((priority, relevance, dist, uid, identity, row))
 
@@ -435,7 +472,6 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
         nearby.append((y,x))
         same.add(name, label, y, x, True)
         unique.append((relevance, dist, priority, uid, row))
-    indexes = settings.overture_index, settings.osm_index
     results = []
     for _,dist,priority,uid,row in sorted(unique)[:limit]:
         _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row

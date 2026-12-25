@@ -103,6 +103,8 @@ def spelling_key(name):
     return "".join(_fold(word) if len(word) > 3 and word.isalpha() else word for word in words)
 
 
+# One search asks for the same name many times while it looks for duplicates.
+@lru_cache(maxsize=8192)
 def _latin_words(name):
     text = "".join(c for c in unicodedata.normalize("NFKD", name.casefold().replace("&", " and "))
                    if not "\u0300" <= c <= "\u036f")
@@ -110,7 +112,7 @@ def _latin_words(name):
     words = re.findall(r"[a-z0-9]+", text)
     if any(c.isalpha() and not c.isascii() for c in text) and all(word in _GENERIC for word in words):
         return None
-    return words
+    return tuple(words)
 
 
 def _fold(word):
