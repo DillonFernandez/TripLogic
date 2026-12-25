@@ -22,6 +22,71 @@ SystemUiOverlayStyle startupOverlayStyle(ColorScheme colors) =>
       systemNavigationBarContrastEnforced: false,
     );
 
+final emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+PageRouteBuilder<T> noTransitionRoute<T>(Widget page) => PageRouteBuilder<T>(
+  pageBuilder: (_, _, _) => page,
+  transitionDuration: Duration.zero,
+  reverseTransitionDuration: Duration.zero,
+);
+
+/// Places a form panel over the hero, which shrinks while the keyboard is open.
+class AuthFormLayout extends StatelessWidget {
+  const AuthFormLayout({
+    super.key,
+    required this.heroBuilder,
+    required this.panel,
+  });
+
+  final Widget Function(bool compact) heroBuilder;
+  final Widget panel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: startupOverlayStyle(colorScheme),
+      child: Builder(
+        builder: (keyboardContext) {
+          final keyboardVisible =
+              MediaQuery.viewInsetsOf(keyboardContext).bottom > 0;
+          final topPadding = MediaQuery.paddingOf(keyboardContext).top;
+
+          return Scaffold(
+            backgroundColor: AppTheme.card(colorScheme),
+            body: LayoutBuilder(
+              builder: (_, constraints) {
+                final screenHeight = constraints.maxHeight;
+                final preferredHeroHeight = keyboardVisible
+                    ? topPadding + 102
+                    : (screenHeight * 0.38).clamp(250.0, 310.0).toDouble();
+                final heroHeight = preferredHeroHeight
+                    .clamp(0.0, screenHeight)
+                    .toDouble();
+                final panelTop = (heroHeight - 34).clamp(0.0, screenHeight);
+
+                return Stack(
+                  children: [
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: heroHeight,
+                      child: heroBuilder(keyboardVisible),
+                    ),
+                    Positioned.fill(top: panelTop, child: panel),
+                  ],
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class AuthHero extends StatelessWidget {
   const AuthHero({
     super.key,
@@ -33,7 +98,6 @@ class AuthHero extends StatelessWidget {
     required this.titleLead,
     required this.titleAccent,
     required this.subtitle,
-    this.backTooltip = 'Back',
   });
 
   final bool compact;
@@ -44,7 +108,6 @@ class AuthHero extends StatelessWidget {
   final String titleLead;
   final String titleAccent;
   final String subtitle;
-  final String backTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +130,7 @@ class AuthHero extends StatelessWidget {
                       icon: Icons.arrow_back_ios_new_rounded,
                       iconSize: 17,
                       size: 46,
-                      tooltip: backTooltip,
+                      tooltip: 'Back',
                       style: TripCircleStyle.glass,
                       onPressed: onBack,
                     ),
@@ -136,13 +199,11 @@ class AuthSheet extends StatelessWidget {
     required this.child,
     this.maxWidth = 460,
     this.padding = const EdgeInsets.fromLTRB(24, 28, 24, 26),
-    this.scrollKey,
   });
 
   final Widget child;
   final double maxWidth;
   final EdgeInsets padding;
-  final Key? scrollKey;
 
   static const radius = BorderRadius.vertical(top: Radius.circular(34));
 
@@ -170,7 +231,6 @@ class AuthSheet extends StatelessWidget {
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
-            key: scrollKey,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: padding,
             child: Center(

@@ -21,15 +21,6 @@ class LocationServiceException implements Exception {
   final String message;
   final LocationFailureReason reason;
 
-  bool get canOpenAppSettings {
-    return reason == LocationFailureReason.permissionDeniedForever ||
-        reason == LocationFailureReason.approximateUnavailable;
-  }
-
-  bool get canOpenLocationSettings {
-    return reason == LocationFailureReason.serviceDisabled;
-  }
-
   @override
   String toString() => message;
 }

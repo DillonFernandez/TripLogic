@@ -3,12 +3,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:trip_logic/main.dart';
 import 'package:trip_logic/pages/start/login.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
-import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/widgets/auth_shell.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
@@ -20,8 +18,6 @@ class RegisterPage extends StatefulWidget {
 }
 
 class _RegisterPageState extends State<RegisterPage> {
-  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
@@ -59,7 +55,7 @@ class _RegisterPageState extends State<RegisterPage> {
       return;
     }
 
-    if (!_emailPattern.hasMatch(email)) {
+    if (!emailPattern.hasMatch(email)) {
       _showError('Enter a valid email address.');
       return;
     }
@@ -184,22 +180,15 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  static PageRouteBuilder<T> _noTransitionRoute<T>(Widget page) =>
-      PageRouteBuilder<T>(
-        pageBuilder: (_, _, _) => page,
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: Duration.zero,
-      );
-
   void _goBack() {
     Navigator.of(context).pushAndRemoveUntil(
-      _noTransitionRoute(const SplashIntroPage()),
+      noTransitionRoute(const SplashIntroPage()),
       (route) => false,
     );
   }
 
   void _openLogin() {
-    Navigator.of(context).push(_noTransitionRoute(const LoginPage()));
+    Navigator.of(context).push(noTransitionRoute(const LoginPage()));
   }
 
   void _togglePasswordVisibility() {
@@ -216,7 +205,6 @@ class _RegisterPageState extends State<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final panel = _RegisterPanel(
       nameController: _nameController,
       emailController: _emailController,
@@ -232,54 +220,18 @@ class _RegisterPageState extends State<RegisterPage> {
       onLogin: _openLogin,
     );
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: startupOverlayStyle(colorScheme),
-      child: Builder(
-        builder: (keyboardContext) {
-          final keyboardVisible =
-              MediaQuery.viewInsetsOf(keyboardContext).bottom > 0;
-          final topPadding = MediaQuery.paddingOf(keyboardContext).top;
-
-          return Scaffold(
-            backgroundColor: AppTheme.card(colorScheme),
-            body: LayoutBuilder(
-              builder: (_, constraints) {
-                final screenHeight = constraints.maxHeight;
-                final preferredHeroHeight = keyboardVisible
-                    ? topPadding + 102
-                    : (screenHeight * 0.38).clamp(250.0, 310.0).toDouble();
-                final heroHeight = preferredHeroHeight
-                    .clamp(0.0, screenHeight)
-                    .toDouble();
-                final panelTop = (heroHeight - 34).clamp(0.0, screenHeight);
-
-                return Stack(
-                  children: [
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: heroHeight,
-                      child: AuthHero(
-                        compact: keyboardVisible,
-                        onBack: _goBack,
-                        badgeLabel: 'REGISTER',
-                        badgeIcon: Icons.person_add_alt_1_rounded,
-                        badgeSemanticsLabel: 'Trip Logic registration',
-                        titleLead: 'Create your\n',
-                        titleAccent: 'account.',
-                        subtitle:
-                            'Create an account and start planning your next trip.',
-                      ),
-                    ),
-                    Positioned.fill(top: panelTop, child: panel),
-                  ],
-                );
-              },
-            ),
-          );
-        },
+    return AuthFormLayout(
+      heroBuilder: (compact) => AuthHero(
+        compact: compact,
+        onBack: _goBack,
+        badgeLabel: 'REGISTER',
+        badgeIcon: Icons.person_add_alt_1_rounded,
+        badgeSemanticsLabel: 'Trip Logic registration',
+        titleLead: 'Create your\n',
+        titleAccent: 'account.',
+        subtitle: 'Create an account and start planning your next trip.',
       ),
+      panel: panel,
     );
   }
 }

@@ -239,11 +239,10 @@ class AppTheme {
       double size, {
       double letterSpacing = -0.4,
       double height = 1.08,
-      FontWeight weight = FontWeight.w700,
     }) => style?.copyWith(
       fontFamily: displayFont,
       fontSize: size,
-      fontWeight: weight,
+      fontWeight: FontWeight.w700,
       letterSpacing: letterSpacing,
       height: height,
       color: colors.onSurface,

@@ -190,12 +190,9 @@ class ApiService {
 
   Future<Map<String, dynamic>> _getJson(
     String path, {
-    Map<String, dynamic>? queryParameters,
     String? ownerUid,
   }) async {
-    final uri = Uri.parse(
-      '$_baseUrl$path',
-    ).replace(queryParameters: queryParameters);
+    final uri = Uri.parse('$_baseUrl$path');
 
     var idToken = await _getFirebaseIdToken(ownerUid: ownerUid);
     var response = await _sendGet(uri: uri, idToken: idToken);

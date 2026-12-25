@@ -14,6 +14,7 @@ import 'package:trip_logic/services/conversation_store_service.dart';
 import 'package:trip_logic/services/failure_log.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/widgets/auth_shell.dart' show emailPattern;
 import 'package:trip_logic/widgets/change_name_dialog.dart';
 import 'package:trip_logic/widgets/delete_account_dialog.dart';
 import 'package:trip_logic/widgets/profile_header.dart';
@@ -21,11 +22,6 @@ import 'package:trip_logic/widgets/trip_ui.dart';
 
 const _profileDialogShape = RoundedRectangleBorder(
   borderRadius: AppRadii.extraLargeAll,
-);
-
-const _profileDialogInputBorder = OutlineInputBorder(
-  borderRadius: AppRadii.mediumAll,
-  borderSide: BorderSide.none,
 );
 
 const _profileFieldBorder = OutlineInputBorder(
@@ -135,7 +131,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   List<String> _avoidedLabels = const [];
   Stream<List<StoredConversationSummary>>? _recentChats;
 
-  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
   static final _whitespacePattern = RegExp(r'\s+');
 
   final GlobalKey<FormState> _profileFormKey = GlobalKey<FormState>();
@@ -783,7 +778,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
               titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
               contentPadding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
               actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-              title: const _ProfileDialogTitle(
+              title: const TripDialogHeader(
                 icon: Icons.alternate_email_rounded,
                 title: 'Change email',
               ),
@@ -806,8 +801,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                         prefixIcon: const Icon(Icons.mail_outline_rounded),
                         filled: true,
                         fillColor: AppTheme.inputFill(colorScheme),
-                        border: _profileDialogInputBorder,
-                        disabledBorder: _profileDialogInputBorder,
+                        border: _profileFieldBorder,
+                        disabledBorder: _profileFieldBorder,
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -829,7 +824,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                           return 'Enter your new email address.';
                         }
 
-                        if (!_emailPattern.hasMatch(email)) {
+                        if (!emailPattern.hasMatch(email)) {
                           return 'Enter a valid email address.';
                         }
 
@@ -843,7 +838,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                         ),
                         filled: true,
                         fillColor: AppTheme.inputFill(colorScheme),
-                        border: _profileDialogInputBorder,
+                        border: _profileFieldBorder,
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -887,7 +882,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                         ),
                         filled: true,
                         fillColor: AppTheme.inputFill(colorScheme),
-                        border: _profileDialogInputBorder,
+                        border: _profileFieldBorder,
                       ),
                     ),
                     if (requestError != null) ...[
@@ -981,7 +976,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
           contentPadding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
           actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-          title: const _ProfileDialogTitle(
+          title: const TripDialogHeader(
             icon: Icons.lock_reset_rounded,
             title: 'Reset password',
           ),
@@ -1102,7 +1097,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
           contentPadding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
           actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-          title: _ProfileDialogTitle(
+          title: TripDialogHeader(
             icon: Icons.logout_rounded,
             title: 'Log out?',
             accentColor: theme.colorScheme.error,
@@ -1168,7 +1163,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         return AlertDialog(
           scrollable: true,
           shape: _profileDialogShape,
-          title: _ProfileDialogTitle(
+          title: TripDialogHeader(
             icon: Icons.delete_forever_rounded,
             title: 'Delete account?',
             accentColor: colors.error,
@@ -1307,7 +1302,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                     horizontalPadding,
                     32,
                   ),
-                  includeBottom: true,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1497,10 +1491,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                       ),
                                     ),
                                     const SizedBox(height: 10),
-                                    const _ProfileSectionDivider(
-                                      indent: 52,
-                                      endIndent: 0,
-                                    ),
+                                    const Divider(indent: 52, endIndent: 0),
                                     Semantics(
                                       button: true,
                                       enabled: !_isSavingProfile,
@@ -1672,26 +1663,16 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 }
 
 class _ProfileSafePadding extends StatelessWidget {
-  const _ProfileSafePadding({
-    required this.padding,
-    required this.child,
-    this.includeBottom = false,
-  });
+  const _ProfileSafePadding({required this.padding, required this.child});
 
   final EdgeInsets padding;
   final Widget child;
-  final bool includeBottom;
 
   @override
   Widget build(BuildContext context) {
-    final safePadding = MediaQuery.paddingOf(context);
-
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        padding.left,
-        padding.top,
-        padding.right,
-        padding.bottom + (includeBottom ? safePadding.bottom : 0),
+      padding: padding.copyWith(
+        bottom: padding.bottom + MediaQuery.paddingOf(context).bottom,
       ),
       child: child,
     );
@@ -1712,23 +1693,6 @@ class _ProfileBackButton extends StatelessWidget {
       tooltip: 'Back',
       onPressed: onPressed,
     );
-  }
-}
-
-class _ProfileDialogTitle extends StatelessWidget {
-  const _ProfileDialogTitle({
-    required this.icon,
-    required this.title,
-    this.accentColor,
-  });
-
-  final IconData icon;
-  final String title;
-  final Color? accentColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return TripDialogHeader(icon: icon, title: title, accentColor: accentColor);
   }
 }
 
@@ -2237,17 +2201,5 @@ class _ProfileDetailsSkeleton extends StatelessWidget {
         row(110, 150),
       ],
     );
-  }
-}
-
-class _ProfileSectionDivider extends StatelessWidget {
-  const _ProfileSectionDivider({this.indent = 70, this.endIndent = 16});
-
-  final double indent;
-  final double endIndent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Divider(indent: indent, endIndent: endIndent);
   }
 }

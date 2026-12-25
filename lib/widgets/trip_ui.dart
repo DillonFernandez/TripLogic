@@ -217,14 +217,12 @@ class TripAccentHeadline extends StatelessWidget {
     required this.accent,
     this.style,
     this.maxLines,
-    this.accentColor = AppColors.brandTint,
   });
 
   final String lead;
   final String accent;
   final TextStyle? style;
   final int? maxLines;
-  final Color accentColor;
 
   @override
   Widget build(BuildContext context) {
@@ -240,7 +238,7 @@ class TripAccentHeadline extends StatelessWidget {
           TextSpan(text: lead),
           TextSpan(
             text: accent,
-            style: TextStyle(color: accentColor),
+            style: const TextStyle(color: AppColors.brandTint),
           ),
         ],
       ),
@@ -257,7 +255,6 @@ class TripIconTile extends StatelessWidget {
     this.iconSize,
     this.color,
     this.background,
-    this.circle = false,
   });
 
   final IconData icon;
@@ -265,7 +262,6 @@ class TripIconTile extends StatelessWidget {
   final double? iconSize;
   final Color? color;
   final Color? background;
-  final bool circle;
 
   @override
   Widget build(BuildContext context) {
@@ -275,10 +271,7 @@ class TripIconTile extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         color: background ?? AppTheme.iconSurface(colors),
-        shape: circle ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: circle
-            ? null
-            : BorderRadius.all(Radius.circular(size * .34)),
+        borderRadius: BorderRadius.all(Radius.circular(size * .34)),
       ),
       child: Icon(
         icon,
@@ -298,7 +291,6 @@ class TripCard extends StatelessWidget {
     this.onTap,
     this.radius = AppRadii.large,
     this.border = true,
-    this.shadow = false,
   });
 
   final Widget child;
@@ -307,16 +299,14 @@ class TripCard extends StatelessWidget {
   final VoidCallback? onTap;
   final double radius;
   final bool border;
-  final bool shadow;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final borderRadius = BorderRadius.all(Radius.circular(radius));
-    final card = Material(
+    return Material(
       color: color ?? AppTheme.card(colors),
       shape: RoundedRectangleBorder(
-        borderRadius: borderRadius,
+        borderRadius: BorderRadius.all(Radius.circular(radius)),
         side: border
             ? BorderSide(color: AppTheme.subtleBorder(colors))
             : BorderSide.none,
@@ -329,51 +319,23 @@ class TripCard extends StatelessWidget {
               child: Padding(padding: padding, child: child),
             ),
     );
-
-    if (!shadow) return card;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: AppTheme.softShadow(colors),
-      ),
-      child: card,
-    );
   }
 }
 
 class TripSectionTitle extends StatelessWidget {
-  const TripSectionTitle({
-    super.key,
-    required this.title,
-    this.subtitle,
-    this.trailing,
-  });
+  const TripSectionTitle({super.key, required this.title});
 
   final String title;
-  final String? subtitle;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: theme.textTheme.titleLarge),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 4),
-                  Text(subtitle!, style: theme.textTheme.bodySmall),
-                ],
-              ],
-            ),
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
           ),
-          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
         ],
       ),
     );
@@ -471,14 +433,12 @@ class TripSegmentedControl<T> extends StatelessWidget {
     required this.segments,
     required this.selected,
     required this.onSelected,
-    this.minHeight = 56,
     this.trackColor,
   });
 
   final List<TripSegment<T>> segments;
   final T selected;
   final ValueChanged<T> onSelected;
-  final double minHeight;
 
   final Color? trackColor;
 
@@ -493,7 +453,7 @@ class TripSegmentedControl<T> extends StatelessWidget {
     final x = count == 1 ? 0.0 : -1 + 2 * selectedIndex / (count - 1);
 
     return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: minHeight),
+      constraints: const BoxConstraints(minHeight: 56),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: trackColor ?? AppTheme.controlSurface(colors),

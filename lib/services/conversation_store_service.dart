@@ -193,10 +193,7 @@ class ConversationStoreService {
       );
     }
 
-    return _firestore
-        .collection('users')
-        .doc(normalizedUid)
-        .collection('chats')
+    return _chatReferences(normalizedUid)
         .orderBy('updatedAt', descending: true)
         .snapshots()
         .map((snapshot) {
@@ -295,16 +292,11 @@ class ConversationStoreService {
     }
 
     try {
-      await _firestore
-          .collection('users')
-          .doc(normalizedUid)
-          .collection('chats')
-          .doc(normalizedChatId)
-          .update({
-            'title': normalizedTitle,
-            'titleManuallyRenamed': true,
-            'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
-          });
+      await _chatReferences(normalizedUid).doc(normalizedChatId).update({
+        'title': normalizedTitle,
+        'titleManuallyRenamed': true,
+        'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
+      });
     } on FirebaseException catch (error) {
       logFailure('Unable to rename the conversation.', error);
       throw const ConversationStoreException('Unable to rename the conversation.');
@@ -332,15 +324,10 @@ class ConversationStoreService {
     }
 
     try {
-      await _firestore
-          .collection('users')
-          .doc(normalizedUid)
-          .collection('chats')
-          .doc(normalizedChatId)
-          .update({
-            'pinned': pinned,
-            'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
-          });
+      await _chatReferences(normalizedUid).doc(normalizedChatId).update({
+        'pinned': pinned,
+        'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
+      });
     } on FirebaseException catch (error) {
       logFailure('Unable to update the conversation pin.', error);
       throw const ConversationStoreException('Unable to update the conversation pin.');
@@ -380,10 +367,7 @@ class ConversationStoreService {
     final isNewChat =
         createChat || normalizedChatId == null || normalizedChatId.isEmpty;
 
-    final chatsReference = _firestore
-        .collection('users')
-        .doc(normalizedUid)
-        .collection('chats');
+    final chatsReference = _chatReferences(normalizedUid);
 
     final chatReference = normalizedChatId == null || normalizedChatId.isEmpty
         ? chatsReference.doc()

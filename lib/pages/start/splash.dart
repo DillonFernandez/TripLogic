@@ -19,9 +19,7 @@ PageRoute<T> _fadeRoute<T>(Widget page) => PageRouteBuilder<T>(
 );
 
 class SplashIntroPage extends StatefulWidget {
-  const SplashIntroPage({super.key, this.onExplore});
-
-  final VoidCallback? onExplore;
+  const SplashIntroPage({super.key});
 
   @override
   State<SplashIntroPage> createState() => _SplashIntroPageState();
@@ -90,12 +88,6 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
   void _handleExplore() {
     if (!_hasAcceptedLegal.value) {
       _showTermsRequiredDialog();
-      return;
-    }
-
-    widget.onExplore?.call();
-
-    if (!mounted) {
       return;
     }
 
