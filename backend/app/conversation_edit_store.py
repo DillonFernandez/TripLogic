@@ -52,12 +52,13 @@ def reserve_edit(edit: HistoricalEdit) -> HistoricalEdit:
 @firestore.transactional
 def _reserve_edit(transaction: Any, edit: HistoricalEdit, token: str) -> None:
     chat = edit.state.chat_reference
-    data = chat.get(transaction=transaction).to_dict() or {}
+    claim = _claim_reference(chat)
+    chat_snapshot, claim_snapshot = store._read_together(transaction, chat, claim)
+    data = chat_snapshot.to_dict() or {}
     store._validate_chat_owner(chat_data=data, uid=edit.state.uid)
     if data.get("pendingEdit") or store._read_context_revision(data) != edit.state.context_revision:
         raise HTTPException(status_code=409, detail="The conversation changed. Reopen it before editing.")
-    claim = _claim_reference(chat)
-    current = claim.get(transaction=transaction).to_dict() or {}
+    current = claim_snapshot.to_dict() or {}
     now = datetime.now(timezone.utc)
     if current.get("expiresAt", now) > now:
         raise HTTPException(status_code=409, detail="Another edit is already being processed.")
@@ -165,7 +166,7 @@ def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> Hi
     try:
         state = store.load_conversation_state(uid=uid, request=request)
         chat = state.chat_reference
-        target = _message(chat, request).get()
+        target = state.turn_reads[0].result()
         if not target.exists:
             raise HTTPException(status_code=404, detail="The traveller message was not found.")
         message = target.to_dict() or {}
@@ -175,22 +176,28 @@ def prepare_historical_edit(*, uid: str, request: ConversationTurnRequest) -> Hi
         if message.get("text") == request.text:
             raise HTTPException(status_code=422, detail="Enter replacement text to save an edit.")
         sequence = request.traveller_message_sequence
-        for collection, field in (
+        ordering = (
             ("messages", "sequence"),
             ("requests", "travellerMessageSequence"),
             ("turnCheckpoints", "travellerMessageSequence"),
-        ):
+        )
+        # None of these reads depend on each other, so they share one round trip.
+        scans = [store._reads.submit(lambda query: list(query.stream()), chat.collection(collection).select([field]))
+                 for collection, field in ordering]
+        checkpoint_read = (
+            store._reads.submit(chat.collection("turnCheckpoints").document(message["requestId"]).get)
+            if isinstance(message.get("requestId"), str) else None
+        )
+        for (collection, field), scan in zip(ordering, scans):
             # Firestore excludes missing fields from range queries. Validate
             # the ordering keys up front so cleanup cannot silently skip them.
-            for document in chat.collection(collection).select([field]).stream():
+            for document in scan.result():
                 order = (document.to_dict() or {}).get(field)
                 if type(order) is not int or order < 0:
                     raise _unavailable_history()
                 if collection == "messages" and order == sequence and document.id != target.id:
                     raise _unavailable_history()
-        checkpoint = None
-        if isinstance(message.get("requestId"), str):
-            checkpoint = chat.collection("turnCheckpoints").document(message["requestId"]).get().to_dict()
+        checkpoint = checkpoint_read.result().to_dict() if checkpoint_read is not None else None
         if checkpoint is None and message.get("deliveryStatus") != "delivered":
             checkpoint = _undelivered_checkpoint(state, request)
         if checkpoint is None:
@@ -251,20 +258,21 @@ def _begin_edit(transaction: Any, edit: HistoricalEdit, request: ConversationTur
                 ) -> ConversationTurnResponse | None:
     state = edit.state
     chat = state.chat_reference
-    snapshot = chat.get(transaction=transaction)
+    snapshot, receipt, target, claim_snapshot = store._read_together(
+        transaction, chat, chat.collection("requests").document(request.request_id),
+        _message(chat, request), _claim_reference(chat),
+    )
     if not snapshot.exists:
         raise HTTPException(status_code=404, detail="The conversation was not found.")
     data = snapshot.to_dict() or {}
     store._validate_chat_owner(chat_data=data, uid=state.uid)
-    receipt = chat.collection("requests").document(request.request_id).get(transaction=transaction)
     if receipt.exists:
         return store._read_stored_response(request_data=receipt.to_dict(), request=request)
     if data.get("pendingEdit") == request.request_id:
         journal = chat.collection("editJournal").document(request.request_id).get(transaction=transaction)
         _require_same_edit(journal.to_dict() or {}, request)
         return None
-    target = _message(chat, request).get(transaction=transaction)
-    claim = _claim_reference(chat).get(transaction=transaction).to_dict() or {}
+    claim = claim_snapshot.to_dict() or {}
     if (data.get("pendingEdit") or store._read_context_revision(data) != request.expected_context_revision
             or data.get("lastSequence") != state.chat_data.get("lastSequence")
             or data.get("lastTurnId") != state.chat_data.get("lastTurnId")
@@ -331,32 +339,38 @@ def resume_pending_edit(
 
 @firestore.transactional
 def _finish_edit_chunk(transaction: Any, chat: Any, journal: Any, uid: str, chunk: int) -> bool:
-    data = chat.get(transaction=transaction).to_dict() or {}
+    chat_snapshot, plan_snapshot = store._read_together(transaction, chat, journal)
+    data = chat_snapshot.to_dict() or {}
     store._validate_chat_owner(chat_data=data, uid=uid)
     if data.get("pendingEdit") != journal.id:
         return True
-    plan = journal.get(transaction=transaction).to_dict() or {}
+    plan = plan_snapshot.to_dict() or {}
     request = ConversationTurnRequest.model_validate(plan.get("request"))
     cut = request.traveller_message_sequence
-    for name, field, comparison in (
+
+    def replaced(collection: tuple[str, str, str]) -> list[Any]:
+        name, field, comparison = collection
+        query = chat.collection(name).where(filter=FieldFilter(field, comparison, cut)).limit(chunk)
+        return [document.reference for document in query.select([]).stream(transaction=transaction)]
+
+    documents = [reference for found in store._reads.map(replaced, (
         ("messages", "sequence", ">"),
         ("requests", "travellerMessageSequence", ">="),
         ("turnCheckpoints", "travellerMessageSequence", ">="),
-    ):
-        query = chat.collection(name).where(filter=FieldFilter(field, comparison, cut)).limit(chunk)
-        documents = list(query.select([]).stream(transaction=transaction))
-        if documents:
-            for document in documents:
-                transaction.delete(document.reference)
-            return False
+    )) for reference in found]
+    if documents:
+        for reference in documents[:chunk]:
+            transaction.delete(reference)
+        return False
 
     response = ConversationTurnResponse.model_validate(plan.get("response"))
     checkpoint = journal.collection("state").document("checkpoint")
-    saved_checkpoint = checkpoint.get(transaction=transaction).to_dict()
     paging = journal.collection("state").document("pages")
-    saved_pages = paging.get(transaction=transaction).get("value")
     target = _message(chat, request)
-    original = target.get(transaction=transaction).to_dict() or {}
+    checkpoint_snapshot, paging_snapshot, target_snapshot = store._read_together(transaction, checkpoint, paging, target)
+    saved_checkpoint = checkpoint_snapshot.to_dict()
+    saved_pages = paging_snapshot.get("value")
+    original = target_snapshot.to_dict() or {}
     store._validate_traveller_message_data(message_data=original, request=request)
     previous_edits = original.get("editCount", 0)
     transaction.update(target, {

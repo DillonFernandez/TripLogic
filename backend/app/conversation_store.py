@@ -1,6 +1,7 @@
 """Reads and saves chats, messages and replies in Firestore."""
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -49,6 +50,7 @@ class ConversationState:
     recent_messages: tuple[str, ...]
     historical_pages: tuple[dict | None, list[dict]] | None = None
     checkpoint_pages: dict | None = None
+    saved_cards: Future | None = None
     traveller_preferences: dict | None = None
     execution_token: str | None = None
     turn_reads: tuple[Future, Future] | None = None
@@ -233,6 +235,8 @@ def load_conversation_state(
         checkpoint_pages = pages_read.result()
     except GoogleAPICallError as error:
         raise HTTPException(status_code=503, detail="Unable to read saved conversation state.") from error
+    # Most messages after a search need its cards, so they load while the request is being reserved.
+    saved_cards = _reads.submit(messages.document(checkpoint_pages["assistantMessageId"]).get) if checkpoint_pages else None
 
     try:
         traveller_preferences = preferences_read.result()
@@ -248,6 +252,7 @@ def load_conversation_state(
         context=context,
         recent_messages=recent_messages,
         checkpoint_pages=checkpoint_pages,
+        saved_cards=saved_cards,
         traveller_preferences=traveller_preferences,
         turn_reads=turn_reads,
     )
@@ -479,17 +484,14 @@ def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict
     if state.historical_pages is not None:
         paging, groups = state.historical_pages
         return (paging, groups) if paging is not None else None
+    if not state.checkpoint_pages or state.saved_cards is None:
+        return None
+    paging = deepcopy(state.checkpoint_pages)
+    restored = restore_page_context(paging, state.context, state.chat_data.get("travelContext"))
+    if restored is None:
+        return None
     try:
-        paging = _recommendation_pages_reference(state).get().to_dict()
-        if not paging:
-            return None
-        restored = restore_page_context(paging, state.context, state.chat_data.get("travelContext"))
-        if restored is None:
-            return None
-        source = (
-            state.chat_reference.collection("messages")
-            .document(paging["assistantMessageId"]).get().to_dict() or {}
-        )
+        source = state.saved_cards.result().to_dict() or {}
         groups = (source.get("data") or {}).get("recommendationGroups")
         if matches_pool(paging, groups):
             return restored, strip_retired_card_data(groups)
