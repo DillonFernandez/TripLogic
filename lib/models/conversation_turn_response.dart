@@ -1,6 +1,7 @@
 // Describes the backend's reply to a chat message.
 
 import 'package:trip_logic/models/conversation_message.dart';
+import 'package:trip_logic/models/json_values.dart';
 import 'package:trip_logic/models/travel_context.dart';
 
 enum ConversationNextAction {
@@ -37,13 +38,13 @@ class ConversationTurnResponse {
   }
 
   factory ConversationTurnResponse.fromJson(Map<String, dynamic> json) {
-    final requestId = _requiredString(json, 'requestId');
+    final requestId = requiredString(json, 'requestId');
 
-    final chatId = _requiredString(json, 'chatId');
+    final chatId = requiredString(json, 'chatId');
 
-    final turnId = _requiredString(json, 'turnId');
+    final turnId = requiredString(json, 'turnId');
 
-    final acceptedTravellerMessageId = _requiredString(
+    final acceptedTravellerMessageId = requiredString(
       json,
       'acceptedTravellerMessageId',
     );
@@ -52,7 +53,7 @@ class ConversationTurnResponse {
 
     final nextAction = _requiredEnumByName(
       ConversationNextAction.values,
-      _requiredString(json, 'nextAction'),
+      requiredString(json, 'nextAction'),
       fieldName: 'nextAction',
     );
 
@@ -71,7 +72,7 @@ class ConversationTurnResponse {
     final assistantMessages = <ConversationMessage>[];
 
     for (final rawMessage in rawAssistantMessages) {
-      final messageMap = _mapValue(rawMessage);
+      final messageMap = mapValue(rawMessage);
 
       if (messageMap == null) {
         throw const FormatException(
@@ -98,8 +99,8 @@ class ConversationTurnResponse {
       context: TravelContext.fromJson(contextMap),
       assistantMessages: assistantMessages,
       createdAt: createdAt,
-      suggestedChatTitle: _stringValue(json['suggestedChatTitle']),
-      metadata: _mapValue(json['metadata']) ?? const <String, dynamic>{},
+      suggestedChatTitle: stringValue(json['suggestedChatTitle']),
+      metadata: mapValue(json['metadata']) ?? const <String, dynamic>{},
     );
   }
 
@@ -126,13 +127,13 @@ class ConversationTurnResponse {
   final Map<String, dynamic> metadata;
 
   void _validate() {
-    _validateIdentifier(requestId, fieldName: 'requestId');
+    validateIdentifier(requestId, fieldName: 'requestId');
 
-    _validateIdentifier(chatId, fieldName: 'chatId');
+    validateIdentifier(chatId, fieldName: 'chatId');
 
-    _validateIdentifier(turnId, fieldName: 'turnId');
+    validateIdentifier(turnId, fieldName: 'turnId');
 
-    _validateIdentifier(
+    validateIdentifier(
       acceptedTravellerMessageId,
       fieldName: 'acceptedTravellerMessageId',
     );
@@ -201,17 +202,17 @@ ConversationMessage _assistantMessageFromJson(
   required String turnId,
   required DateTime fallbackCreatedAt,
 }) {
-  final messageId = _requiredString(json, 'id');
+  final messageId = requiredString(json, 'id');
 
   final sequence = _requiredInteger(json, 'sequence');
 
   final type = _requiredEnumByName(
     ConversationMessageType.values,
-    _requiredString(json, 'type'),
+    requiredString(json, 'type'),
     fieldName: 'assistantMessages.type',
   );
 
-  final text = _requiredString(json, 'text');
+  final text = requiredString(json, 'text');
 
   final messageCreatedAt =
       _dateTimeValue(json['createdAt']) ?? fallbackCreatedAt;
@@ -223,7 +224,7 @@ ConversationMessage _assistantMessageFromJson(
     type: type,
     text: text,
     createdAt: messageCreatedAt,
-    data: _mapValue(json['data']) ?? const <String, dynamic>{},
+    data: mapValue(json['data']) ?? const <String, dynamic>{},
   );
 }
 
@@ -235,16 +236,6 @@ List<ConversationMessage> _sortedMessages(List<ConversationMessage> messages) {
   );
 
   return sortedMessages;
-}
-
-String _requiredString(Map<String, dynamic> json, String fieldName) {
-  final value = _stringValue(json[fieldName]);
-
-  if (value == null) {
-    throw FormatException('$fieldName must be a non-empty string.');
-  }
-
-  return value;
 }
 
 int _requiredInteger(Map<String, dynamic> json, String fieldName) {
@@ -268,23 +259,13 @@ DateTime _requiredDateTime(Map<String, dynamic> json, String fieldName) {
 }
 
 Map<String, dynamic> _requiredMap(Map<String, dynamic> json, String fieldName) {
-  final value = _mapValue(json[fieldName]);
+  final value = mapValue(json[fieldName]);
 
   if (value == null) {
     throw FormatException('$fieldName must be a JSON object.');
   }
 
   return value;
-}
-
-String? _stringValue(dynamic value) {
-  if (value is! String) {
-    return null;
-  }
-
-  final normalizedValue = value.trim();
-
-  return normalizedValue.isEmpty ? null : normalizedValue;
 }
 
 int? _integerValue(dynamic value) {
@@ -315,18 +296,6 @@ DateTime? _dateTimeValue(dynamic value) {
   return DateTime.tryParse(value.trim());
 }
 
-Map<String, dynamic>? _mapValue(dynamic value) {
-  if (value is Map<String, dynamic>) {
-    return Map<String, dynamic>.from(value);
-  }
-
-  if (value is Map) {
-    return value.map((key, item) => MapEntry(key.toString(), item));
-  }
-
-  return null;
-}
-
 T _requiredEnumByName<T extends Enum>(
   List<T> values,
   String name, {
@@ -339,12 +308,4 @@ T _requiredEnumByName<T extends Enum>(
   }
 
   throw FormatException('$fieldName contains an unsupported value: $name.');
-}
-
-void _validateIdentifier(String value, {required String fieldName}) {
-  final normalizedValue = value.trim();
-
-  if (normalizedValue.isEmpty || normalizedValue.contains('/')) {
-    throw FormatException('$fieldName is invalid.');
-  }
 }

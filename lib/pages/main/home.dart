@@ -37,7 +37,7 @@ bool shouldRenderConversationMessageText(ConversationMessage message) {
 class _ChatEntry {
   _ChatEntry(this.title)
     : id = null,
-      travelContext = TravelContext(),
+      travelContext = const TravelContext(),
       pinned = false,
       messages = <ConversationMessage>[];
 
@@ -68,8 +68,8 @@ class _ChatEntry {
 }
 
 bool _hasSearchArea(TravelContext context) =>
-    context.startingLocation != null ||
-    context.requestGroups.any((group) => group.searchLocation != null);
+    context.hasStartingLocation ||
+    context.requestGroups.any((group) => group.hasSearchLocation);
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -852,7 +852,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Widget _pendingGpsNotice(_ChatEntry entry, ColorScheme colors) {
+  Widget _pendingGpsNotice(_ChatEntry entry) {
     final pending = entry.pendingGps!;
     final failure = pending.failure;
     final message =
@@ -1292,7 +1292,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _showChatActionsPopup(
-    Offset position,
     int index, {
     bool fromDrawer = false,
   }) async {
@@ -1978,12 +1977,8 @@ class _HomePageState extends State<HomePage> {
           clipBehavior: Clip.antiAlias,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onLongPressStart: (details) {
-              _showChatActionsPopup(
-                details.globalPosition,
-                actualIndex,
-                fromDrawer: true,
-              );
+            onLongPressStart: (_) {
+              _showChatActionsPopup(actualIndex, fromDrawer: true);
             },
             child: ListTile(
               selected: selected,
@@ -2017,11 +2012,8 @@ class _HomePageState extends State<HomePage> {
               trailing: IconButton(
                 tooltip: 'Chat actions',
                 icon: Icon(Icons.more_horiz_rounded, color: foreground),
-                onPressed: () => _showChatActionsPopup(
-                  Offset.zero,
-                  actualIndex,
-                  fromDrawer: true,
-                ),
+                onPressed: () =>
+                    _showChatActionsPopup(actualIndex, fromDrawer: true),
               ),
               onTap: () {
                 _openStoredChat(chatEntry, closeDrawer: true);
@@ -2250,7 +2242,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   if (_selectedChat.pendingGps != null)
-                    _pendingGpsNotice(_selectedChat, colorScheme),
+                    _pendingGpsNotice(_selectedChat),
                   if (_pendingTurn(_selectedChat) case final pending?
                       when !_isSendingMessage)
                     _ChatStatusCard(
@@ -2402,10 +2394,8 @@ class _HomePageState extends State<HomePage> {
                         TripCircleButton(
                           icon: Icons.more_vert_rounded,
                           tooltip: 'Chat actions',
-                          onPressed: () => _showChatActionsPopup(
-                            Offset.zero,
-                            _selectedChatIndex,
-                          ),
+                          onPressed: () =>
+                              _showChatActionsPopup(_selectedChatIndex),
                         ),
                       ],
                     ),

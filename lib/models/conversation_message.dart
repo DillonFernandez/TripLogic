@@ -1,6 +1,7 @@
 // Describes a chat message and its saved form.
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:trip_logic/models/json_values.dart';
 import 'package:trip_logic/models/recommendation_group.dart';
 
 enum ConversationMessageAuthor { traveller, assistant }
@@ -67,30 +68,6 @@ class ConversationMessage {
          Map<String, dynamic>.from(data),
        );
 
-  static const Object _unset = Object();
-
-  factory ConversationMessage.travellerText({
-    required String id,
-    required String turnId,
-    required int sequence,
-    required String text,
-    DateTime? createdAt,
-    ConversationMessageDeliveryStatus deliveryStatus =
-        ConversationMessageDeliveryStatus.pending,
-  }) {
-    return ConversationMessage(
-      id: id,
-      turnId: turnId,
-      sequence: sequence,
-      author: ConversationMessageAuthor.traveller,
-      type: ConversationMessageType.text,
-      origin: ConversationMessageOrigin.client,
-      text: text.trim(),
-      createdAt: createdAt ?? DateTime.now(),
-      deliveryStatus: deliveryStatus,
-    );
-  }
-
   factory ConversationMessage.assistant({
     required String id,
     required String turnId,
@@ -98,7 +75,6 @@ class ConversationMessage {
     required ConversationMessageType type,
     required String text,
     DateTime? createdAt,
-    ConversationMessageOrigin origin = ConversationMessageOrigin.backend,
     Map<String, dynamic> data = const <String, dynamic>{},
   }) {
     return ConversationMessage(
@@ -107,30 +83,10 @@ class ConversationMessage {
       sequence: sequence,
       author: ConversationMessageAuthor.assistant,
       type: type,
-      origin: origin,
+      origin: ConversationMessageOrigin.backend,
       text: text.trim(),
       createdAt: createdAt ?? DateTime.now(),
       data: data,
-    );
-  }
-
-  factory ConversationMessage.loading({
-    required String id,
-    required String turnId,
-    required int sequence,
-    String text = 'Thinking...',
-    DateTime? createdAt,
-  }) {
-    return ConversationMessage(
-      id: id,
-      turnId: turnId,
-      sequence: sequence,
-      author: ConversationMessageAuthor.assistant,
-      type: ConversationMessageType.loading,
-      origin: ConversationMessageOrigin.client,
-      text: text.trim(),
-      createdAt: createdAt ?? DateTime.now(),
-      deliveryStatus: ConversationMessageDeliveryStatus.pending,
     );
   }
 
@@ -204,7 +160,7 @@ class ConversationMessage {
         fieldName: 'editedAt',
       ),
       deliveryStatus: deliveryStatus,
-      data: _mapValue(data['data']) ?? const <String, dynamic>{},
+      data: mapValue(data['data']) ?? const <String, dynamic>{},
       requestId: data['requestId'] is String
           ? data['requestId'] as String
           : null,
@@ -295,7 +251,7 @@ class ConversationMessage {
     final groups = <RecommendationGroup>[];
 
     for (final rawGroup in rawGroups) {
-      final groupMap = _mapValue(rawGroup);
+      final groupMap = mapValue(rawGroup);
 
       if (groupMap == null) {
         continue;
@@ -327,50 +283,6 @@ class ConversationMessage {
         sequence >= 0 &&
         text.trim().isNotEmpty;
   }
-
-  ConversationMessage copyWith({
-    String? id,
-    String? turnId,
-    int? sequence,
-    ConversationMessageAuthor? author,
-    ConversationMessageType? type,
-    ConversationMessageOrigin? origin,
-    String? text,
-    DateTime? createdAt,
-    Object? editedAt = _unset,
-    ConversationMessageDeliveryStatus? deliveryStatus,
-    Map<String, dynamic>? data,
-  }) {
-    return ConversationMessage(
-      id: id ?? this.id,
-      turnId: turnId ?? this.turnId,
-      sequence: sequence ?? this.sequence,
-      author: author ?? this.author,
-      type: type ?? this.type,
-      origin: origin ?? this.origin,
-      text: text ?? this.text,
-      createdAt: createdAt ?? this.createdAt,
-      editedAt: identical(editedAt, _unset)
-          ? this.editedAt
-          : editedAt as DateTime?,
-      deliveryStatus: deliveryStatus ?? this.deliveryStatus,
-      requestId: requestId,
-      contextRevision: contextRevision,
-      data: data ?? this.data,
-    );
-  }
-}
-
-Map<String, dynamic>? _mapValue(dynamic value) {
-  if (value is Map<String, dynamic>) {
-    return Map<String, dynamic>.from(value);
-  }
-
-  if (value is Map) {
-    return value.map((key, item) => MapEntry(key.toString(), item));
-  }
-
-  return null;
 }
 
 int? _readStoredInteger(dynamic value) {

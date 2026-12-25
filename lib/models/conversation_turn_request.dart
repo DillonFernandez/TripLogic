@@ -1,5 +1,7 @@
 // Describes a chat message sent to the backend.
 
+import 'package:trip_logic/models/json_values.dart';
+
 enum ConversationTurnOperation { sendMessage, editMessage }
 
 class ConversationDeviceLocation {
@@ -91,8 +93,6 @@ class ConversationTurnRequest {
     required int travellerMessageSequence,
     required String replacementText,
     required int expectedContextRevision,
-    ConversationDeviceLocation? deviceLocation,
-    DateTime? clientCreatedAt,
   }) {
     return ConversationTurnRequest(
       requestId: requestId,
@@ -102,9 +102,8 @@ class ConversationTurnRequest {
       turnId: turnId,
       travellerMessageSequence: travellerMessageSequence,
       text: replacementText,
-      clientCreatedAt: clientCreatedAt ?? DateTime.now(),
+      clientCreatedAt: DateTime.now(),
       expectedContextRevision: expectedContextRevision,
-      deviceLocation: deviceLocation,
     );
   }
 
@@ -135,10 +134,6 @@ class ConversationTurnRequest {
   /// typing a town instead still answers it.
   final String? waitingLocationText;
 
-  bool get isEdit {
-    return operation == ConversationTurnOperation.editMessage;
-  }
-
   bool get isValid {
     try {
       _validate();
@@ -165,13 +160,13 @@ class ConversationTurnRequest {
   }
 
   void _validate() {
-    _validateIdentifier(requestId, fieldName: 'requestId');
+    validateIdentifier(requestId, fieldName: 'requestId');
 
-    _validateIdentifier(travellerMessageId, fieldName: 'travellerMessageId');
+    validateIdentifier(travellerMessageId, fieldName: 'travellerMessageId');
 
-    _validateIdentifier(turnId, fieldName: 'turnId');
+    validateIdentifier(turnId, fieldName: 'turnId');
 
-    _validateIdentifier(chatId, fieldName: 'chatId');
+    validateIdentifier(chatId, fieldName: 'chatId');
 
     if (travellerMessageSequence < 0) {
       throw const FormatException(
@@ -194,13 +189,5 @@ class ConversationTurnRequest {
     if (location != null && !location.isValid) {
       throw const FormatException('deviceLocation is invalid.');
     }
-  }
-}
-
-void _validateIdentifier(String value, {required String fieldName}) {
-  final normalizedValue = value.trim();
-
-  if (normalizedValue.isEmpty || normalizedValue.contains('/')) {
-    throw FormatException('$fieldName is invalid.');
   }
 }
