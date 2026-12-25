@@ -18,10 +18,10 @@ class PhoneWeather {
 
   static const String _current =
       'temperature_2m,apparent_temperature,precipitation,rain,showers,'
-      'weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m';
+      'weather_code,wind_speed_10m,wind_gusts_10m';
   static const String _hourly =
       'temperature_2m,apparent_temperature,precipitation_probability,'
-      'precipitation,rain,showers,weather_code,cloud_cover,visibility,'
+      'precipitation,rain,showers,weather_code,visibility,'
       'wind_speed_10m,wind_gusts_10m';
 
   Future<List<Map<String, dynamic>>> load(List<Object?> lookups) async {
@@ -86,8 +86,19 @@ class PhoneWeather {
       for (final (index, place) in places.indexed)
         {
           'id': place['id'],
-          'weather': weather.length == places.length ? weather[index] : null,
+          'weather': weather.length == places.length
+              ? _usedParts(weather[index])
+              : null,
         },
     ];
   }
+
+  /// The backend reads only these parts, so nothing else is uploaded.
+  static Map<String, Object?>? _usedParts(Object? weather) =>
+      weather is Map<String, dynamic>
+      ? {
+          for (final part in const ['timezone', 'current', 'hourly'])
+            part: weather[part],
+        }
+      : null;
 }

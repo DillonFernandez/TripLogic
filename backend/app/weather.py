@@ -31,11 +31,11 @@ _SEARCH_SECONDS = 1.0
 
 _HOURLY_FIELDS = (
     "temperature_2m", "apparent_temperature", "precipitation_probability", "precipitation",
-    "rain", "showers", "weather_code", "cloud_cover", "visibility", "wind_speed_10m", "wind_gusts_10m",
+    "rain", "showers", "weather_code", "visibility", "wind_speed_10m", "wind_gusts_10m",
 )
 _CURRENT_FIELDS = (
     "temperature_2m", "apparent_temperature", "precipitation", "rain", "showers",
-    "weather_code", "cloud_cover", "wind_speed_10m", "wind_gusts_10m",
+    "weather_code", "wind_speed_10m", "wind_gusts_10m",
 )
 _LOCAL_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 
