@@ -220,50 +220,54 @@ class ConversationStoreService {
   Stream<ConversationTranscriptSnapshot> watchMessages({
     required String uid,
     required String chatId,
-  }) async* {
+  }) {
     final normalizedUid = uid.trim();
     final normalizedChatId = chatId.trim();
 
     if (normalizedUid.isEmpty) {
-      throw const ConversationStoreException(
-        'A signed-in traveller is required.',
+      return Stream.error(
+        const ConversationStoreException('A signed-in traveller is required.'),
       );
     }
 
     if (normalizedChatId.isEmpty || normalizedChatId.contains('/')) {
-      throw const ConversationStoreException(
-        'The conversation identifier is invalid.',
+      return Stream.error(
+        const ConversationStoreException(
+          'The conversation identifier is invalid.',
+        ),
       );
     }
 
-    try {
-      final snapshots = _chatReferences(normalizedUid)
-          .doc(normalizedChatId)
-          .collection('messages')
-          .orderBy('sequence')
-          .snapshots(includeMetadataChanges: true);
-
-      await for (final snapshot in snapshots) {
-        yield ConversationTranscriptSnapshot(
-          messages: [
-            for (final document in snapshot.docs)
-              ConversationMessage.fromFirestore(
-                id: document.id,
-                data: document.data(),
-              ),
-          ],
-          isFromCache: snapshot.metadata.isFromCache,
+    // Not an async* function: after leaving the chat, that would keep the
+    // database connection open until the next change.
+    return _chatReferences(normalizedUid)
+        .doc(normalizedChatId)
+        .collection('messages')
+        .orderBy('sequence')
+        .snapshots(includeMetadataChanges: true)
+        .map(
+          (snapshot) => ConversationTranscriptSnapshot(
+            messages: [
+              for (final document in snapshot.docs)
+                ConversationMessage.fromFirestore(
+                  id: document.id,
+                  data: document.data(),
+                ),
+            ],
+            isFromCache: snapshot.metadata.isFromCache,
+          ),
+        )
+        .handleError(
+          (Object error) => throw switch (error) {
+            FormatException() => const ConversationStoreException(
+              'A saved message could not be read.',
+            ),
+            FirebaseException() => const ConversationStoreException(
+              'Unable to synchronize conversation messages.',
+            ),
+            _ => error,
+          },
         );
-      }
-    } on FormatException {
-      throw const ConversationStoreException(
-        'A saved message could not be read.',
-      );
-    } on FirebaseException {
-      throw const ConversationStoreException(
-        'Unable to synchronize conversation messages.',
-      );
-    }
   }
 
   Future<void> updateChatTitle({
