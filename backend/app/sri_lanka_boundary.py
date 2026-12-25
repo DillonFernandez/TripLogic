@@ -45,10 +45,16 @@ def is_supported_coordinate(
     if not isinstance(uncertainty_metres, (int, float)) or not math.isfinite(uncertainty_metres) or uncertainty_metres < 0:
         return False
     try:
-        polygons = _polygons()
+        _polygons()
     except (OSError, ValueError, KeyError, TypeError):
         return False
-    allowance = COASTAL_ALLOWANCE_METERS - uncertainty_metres
+    return _fits_inside(latitude, longitude, COASTAL_ALLOWANCE_METERS - uncertainty_metres)
+
+
+# One message checks the same few places again and again, and each check walks the whole coastline.
+@lru_cache(maxsize=4096)
+def _fits_inside(latitude: float, longitude: float, allowance: float) -> bool:
+    polygons = _polygons()
     for polygon in polygons:
         if _inside_ring(latitude, longitude, polygon[0]) and not any(
             _inside_ring(latitude, longitude, hole) for hole in polygon[1:]
