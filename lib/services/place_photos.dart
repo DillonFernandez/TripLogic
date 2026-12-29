@@ -333,9 +333,15 @@ class PlacePhotoService {
   Future<PlacePhoto?> _nearPoint(PlaceQuery place) async {
     if (!_inSriLanka(place.latitude!, place.longitude!)) return null;
     var certain = true;
-    for (final step in [_onMap, _namedNearby, _takenNearby, _withName]) {
+    final checked = <String>{};
+    for (final step in [
+      () => _onMap(place, checked),
+      () => _namedNearby(place, checked),
+      () => _takenNearby(place),
+      () => _withName(place),
+    ]) {
       try {
-        final photo = await step(place);
+        final photo = await step();
         if (photo != null) return photo;
       } on _Unavailable {
         certain = false;
@@ -345,7 +351,8 @@ class PlacePhotoService {
   }
 
   /// Compares the place with everything Wikidata knows within a short distance.
-  Future<PlacePhoto?> _onMap(PlaceQuery place) async {
+  /// Entries without a photo are noted in [checked].
+  Future<PlacePhoto?> _onMap(PlaceQuery place, Set<String> checked) async {
     final lat = place.latitude!;
     final lon = place.longitude!;
     final near = await _api('www.wikidata.org', {
@@ -386,12 +393,17 @@ class PlacePhotoService {
     for (final (_, id) in matches.take(2)) {
       final photo = await _ofEntity(id);
       if (photo != null) return photo;
+      checked.add(id);
     }
     return null;
   }
 
-  /// Searches for the name and accepts only an entry that lies at the place.
-  Future<PlacePhoto?> _namedNearby(PlaceQuery place) async {
+  /// Searches for the name and accepts only an entry that lies at the place and
+  /// was not [checked] before.
+  Future<PlacePhoto?> _namedNearby(
+    PlaceQuery place,
+    Set<String> checked,
+  ) async {
     final ids = await _search(place.name, .6);
     if (ids.isEmpty) return null;
     final claims = await _claims(ids);
@@ -407,6 +419,7 @@ class PlacePhotoService {
           lon.toDouble(),
         );
         if (away > (_isWide(place) ? 2500 : 1000)) continue;
+        if (checked.contains(id)) continue;
         final photo = await _ofEntity(id, claims[id]);
         if (photo != null) return photo;
       }
