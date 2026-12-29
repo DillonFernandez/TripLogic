@@ -3,7 +3,6 @@
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
-import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
@@ -213,7 +212,6 @@ Future<bool> confirmTripAction(
   required String title,
   required String message,
   required String actionLabel,
-  bool danger = false,
 }) async =>
     await showDialog<bool>(
       context: context,
@@ -222,7 +220,7 @@ Future<bool> confirmTripAction(
         icon: icon,
         title: title,
         message: message,
-        danger: danger,
+        danger: true,
         actionLabel: actionLabel,
         onCancel: () => Navigator.of(context).pop(false),
         onAction: () => Navigator.of(context).pop(true),
@@ -263,7 +261,7 @@ class TripPopupRow extends StatelessWidget {
             Expanded(
               child: Text(label, style: Theme.of(context).textTheme.titleSmall),
             ),
-            Icon(TripIcons.chevronRight, size: 17, color: colors.secondaryText),
+            const TripChevron(),
           ],
         ),
       ),

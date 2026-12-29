@@ -130,17 +130,12 @@ class _PlaceCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final colors = TripColors.of(context);
     final route = place.route;
-    final weather = place.weatherSuitability;
-    final categories = place.categories
-        .map((category) => category.name)
-        .where((name) => name.trim().isNotEmpty)
-        .join(' · ');
+    final categories = place.categories.join(' · ');
     final (description, fine) = _cardDescription(place, kind);
     final remaining = route?.remainingVisitMinutes;
 
     final details = <(IconData, String)>[
-      if (place.location?.displayAddress case final address?)
-        (TripIcons.place, address),
+      if (place.displayAddress case final address?) (TripIcons.place, address),
       if (_routeKilometres(place) == null)
         (TripIcons.route, _distanceDescription(place, searchedPlace)),
       if (remaining != null)
@@ -152,7 +147,7 @@ class _PlaceCard extends StatelessWidget {
         ),
       if (place.forecast case final forecast?)
         (weatherIcon(forecast), 'Visit forecast: $forecast')
-      else if (weather?.message case final message?)
+      else if (place.weatherMessage case final message?)
         (TripIcons.cloud, message),
     ];
 
@@ -171,7 +166,7 @@ class _PlaceCard extends StatelessWidget {
                     place.name,
                     latitude: place.latitude,
                     longitude: place.longitude,
-                    address: place.location?.displayAddress,
+                    address: place.displayAddress,
                   ),
                   icon: placeIcon(kind, categories),
                   nearbyBeach:

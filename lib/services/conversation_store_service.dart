@@ -5,6 +5,7 @@ import 'package:trip_logic/models/chat_title.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/conversation_turn_request.dart';
 import 'package:trip_logic/models/conversation_turn_response.dart';
+import 'package:trip_logic/models/json_values.dart';
 import 'package:trip_logic/models/travel_context.dart';
 import 'package:trip_logic/services/failure_log.dart';
 
@@ -101,10 +102,10 @@ class StoredConversationSummary {
 
     final storedTitle = data['title'];
     final storedLastMessage = data['lastMessageText'];
-    final revision = _readNonNegativeInteger(
+    final revision = _readInteger(
       data['contextRevision'],
       fieldName: 'contextRevision',
-      fallback: 0,
+      minimum: 0,
     );
     final rawContext = data['travelContext'];
 
@@ -132,7 +133,6 @@ class StoredConversationSummary {
       lastSequence: _readInteger(
         data['lastSequence'],
         fieldName: 'lastSequence',
-        fallback: -1,
         minimum: -1,
       ),
       lastMessageText: storedLastMessage is String
@@ -144,10 +144,7 @@ class StoredConversationSummary {
 }
 
 class ConversationStoreService {
-  ConversationStoreService({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
-
-  final FirebaseFirestore _firestore;
+  final _firestore = FirebaseFirestore.instance;
 
   /// Reserves an ID for a new chat without writing anything yet.
   String allocateChatId(String uid) => _chatReferences(uid).doc().id;
@@ -196,6 +193,29 @@ class ConversationStoreService {
   /// Points to the chats that belong to this account.
   CollectionReference<Map<String, dynamic>> _chatReferences(String uid) =>
       _firestore.collection('users').doc(uid).collection('chats');
+
+  /// Points to one chat, but only for a signed-in traveller and a usable ID.
+  DocumentReference<Map<String, dynamic>> _checkedChat(
+    String uid,
+    String chatId,
+  ) {
+    final normalizedUid = uid.trim();
+    final normalizedChatId = chatId.trim();
+
+    if (normalizedUid.isEmpty) {
+      throw const ConversationStoreException(
+        'A signed-in traveller is required.',
+      );
+    }
+
+    if (normalizedChatId.isEmpty || normalizedChatId.contains('/')) {
+      throw const ConversationStoreException(
+        'The conversation identifier is invalid.',
+      );
+    }
+
+    return _chatReferences(normalizedUid).doc(normalizedChatId);
+  }
 
   /// Follows the chat list, with pinned chats first and then the
   /// most recent ones.
@@ -293,28 +313,15 @@ class ConversationStoreService {
     required String chatId,
     required String title,
   }) async {
-    final normalizedUid = uid.trim();
-    final normalizedChatId = chatId.trim();
+    final chat = _checkedChat(uid, chatId);
     final normalizedTitle = validChatTitle(title);
-
-    if (normalizedUid.isEmpty) {
-      throw const ConversationStoreException(
-        'A signed-in traveller is required.',
-      );
-    }
-
-    if (normalizedChatId.isEmpty || normalizedChatId.contains('/')) {
-      throw const ConversationStoreException(
-        'The conversation identifier is invalid.',
-      );
-    }
 
     if (normalizedTitle == null) {
       throw const ConversationStoreException(chatTitleRule);
     }
 
     try {
-      await _chatReferences(normalizedUid).doc(normalizedChatId).update({
+      await chat.update({
         'title': normalizedTitle,
         'titleManuallyRenamed': true,
         'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
@@ -331,23 +338,10 @@ class ConversationStoreService {
     required String chatId,
     required bool pinned,
   }) async {
-    final normalizedUid = uid.trim();
-    final normalizedChatId = chatId.trim();
-
-    if (normalizedUid.isEmpty) {
-      throw const ConversationStoreException(
-        'A signed-in traveller is required.',
-      );
-    }
-
-    if (normalizedChatId.isEmpty || normalizedChatId.contains('/')) {
-      throw const ConversationStoreException(
-        'The conversation identifier is invalid.',
-      );
-    }
+    final chat = _checkedChat(uid, chatId);
 
     try {
-      await _chatReferences(normalizedUid).doc(normalizedChatId).update({
+      await chat.update({
         'pinned': pinned,
         'updatedAt': Timestamp.fromDate(DateTime.now().toUtc()),
       });
@@ -363,13 +357,13 @@ class ConversationStoreService {
   Future<PreparedConversationTurn> prepareTravellerMessage({
     required String uid,
     required String text,
-    String? chatId,
-    bool createChat = false,
-    String initialTitle = 'New Chat',
+    required String chatId,
+    required bool createChat,
+    required String initialTitle,
   }) async {
     final normalizedUid = uid.trim();
     final normalizedText = text.trim();
-    final normalizedChatId = chatId?.trim();
+    final normalizedChatId = chatId.trim();
     final normalizedTitle = initialTitle.trim();
 
     if (normalizedUid.isEmpty) {
@@ -384,20 +378,13 @@ class ConversationStoreService {
       );
     }
 
-    if (normalizedChatId?.contains('/') == true) {
+    if (normalizedChatId.isEmpty || normalizedChatId.contains('/')) {
       throw const ConversationStoreException(
         'The conversation identifier is invalid.',
       );
     }
 
-    final isNewChat =
-        createChat || normalizedChatId == null || normalizedChatId.isEmpty;
-
-    final chatsReference = _chatReferences(normalizedUid);
-
-    final chatReference = normalizedChatId == null || normalizedChatId.isEmpty
-        ? chatsReference.doc()
-        : chatsReference.doc(normalizedChatId);
+    final chatReference = _chatReferences(normalizedUid).doc(normalizedChatId);
 
     final messageReference = chatReference.collection('messages').doc();
     final loadingReference = chatReference
@@ -421,7 +408,7 @@ class ConversationStoreService {
         var lastSequence = -1;
 
         if (chatSnapshot.exists) {
-          if (isNewChat ||
+          if (createChat ||
               chatSnapshot.data()?.containsKey('deletedAt') == true) {
             throw const ConversationStoreException(
               'The conversation is no longer available.',
@@ -444,19 +431,18 @@ class ConversationStoreService {
             );
           }
 
-          contextRevision = _readNonNegativeInteger(
+          contextRevision = _readInteger(
             chatData['contextRevision'],
             fieldName: 'contextRevision',
-            fallback: 0,
+            minimum: 0,
           );
 
           lastSequence = _readInteger(
             chatData['lastSequence'],
             fieldName: 'lastSequence',
-            fallback: -1,
             minimum: -1,
           );
-        } else if (!isNewChat) {
+        } else if (!createChat) {
           throw const ConversationStoreException(
             'The selected conversation no longer exists.',
           );
@@ -473,7 +459,7 @@ class ConversationStoreService {
           'updatedAt': firestoreCreatedAt,
         };
 
-        if (isNewChat) {
+        if (createChat) {
           transaction.set(chatReference, {
             ...chatUpdate,
             'title': normalizedTitle.isEmpty ? 'New Chat' : normalizedTitle,
@@ -549,42 +535,21 @@ class ConversationTranscriptSnapshot {
   /// The messages in order, without "Thinking..." for turns that already
   /// have a reply.
   List<ConversationMessage> get orderedMessages =>
-      mergeConversationMessages(const [], messages);
+      orderConversationMessages(messages);
 }
 
-/// Reads a whole number that cannot be below zero.
-int _readNonNegativeInteger(
-  dynamic value, {
-  required String fieldName,
-  required int fallback,
-}) {
-  return _readInteger(
-    value,
-    fieldName: fieldName,
-    fallback: fallback,
-    minimum: 0,
-  );
-}
-
-/// Reads a whole number, using the fallback when it is missing and failing when
+/// Reads a whole number, using the minimum when it is missing and failing when
 /// it is too small or not whole.
 int _readInteger(
   dynamic value, {
   required String fieldName,
-  required int fallback,
   required int minimum,
 }) {
   if (value == null) {
-    return fallback;
+    return minimum;
   }
 
-  int? result;
-
-  if (value is int) {
-    result = value;
-  } else if (value is num && value.isFinite && value == value.toInt()) {
-    result = value.toInt();
-  }
+  final result = integerValue(value);
 
   if (result == null || result < minimum) {
     throw ConversationStoreException('The stored $fieldName value is invalid.');

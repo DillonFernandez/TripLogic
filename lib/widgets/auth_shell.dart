@@ -11,7 +11,20 @@ import 'package:trip_logic/widgets/trip_ui.dart';
 
 final emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-/// Opens a page without a transition, so the sign-in pages feel like one.
+/// Explains what is wrong with a typed email address, or returns null when it
+/// is usable.
+String? emailProblem(
+  String? value, {
+  String empty = 'Enter your email address.',
+}) {
+  final email = value?.trim() ?? '';
+
+  if (email.isEmpty) return empty;
+  return emailPattern.hasMatch(email) ? null : 'Enter a valid email address.';
+}
+
+/// Opens a page without a transition, for example between pages that show the
+/// same photo.
 PageRouteBuilder<T> noTransitionRoute<T>(Widget page) => PageRouteBuilder<T>(
   pageBuilder: (_, _, _) => page,
   transitionDuration: Duration.zero,

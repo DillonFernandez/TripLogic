@@ -28,12 +28,6 @@ class ApiException implements Exception {
 }
 
 class ApiService {
-  ApiService({FirebaseAuth? firebaseAuth, http.Client? client, String? baseUrl})
-    : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
-      _client = client ?? http.Client(),
-      _ownsClient = client == null,
-      _baseUrl = _normalizeBaseUrl(baseUrl ?? _configuredBaseUrl);
-
   static const String _configuredBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'https://triplogic.onrender.com',
@@ -59,22 +53,14 @@ class ApiService {
     statusCode: statusCode,
   );
 
-  final FirebaseAuth _firebaseAuth;
-  final http.Client _client;
-  final bool _ownsClient;
-  final String _baseUrl;
+  final _firebaseAuth = FirebaseAuth.instance;
+  final _client = http.Client();
+  final _baseUrl = _normalizeBaseUrl(_configuredBaseUrl);
 
   /// Checks the server address and removes any slash at the end, so paths can
   /// be added safely.
   static String _normalizeBaseUrl(String value) {
-    var normalizedValue = value.trim();
-
-    while (normalizedValue.endsWith('/')) {
-      normalizedValue = normalizedValue.substring(
-        0,
-        normalizedValue.length - 1,
-      );
-    }
+    final normalizedValue = value.trim().replaceFirst(RegExp(r'/+$'), '');
 
     final uri = Uri.tryParse(normalizedValue);
 
@@ -94,7 +80,7 @@ class ApiService {
 
   /// Deletes a chat with all its messages on the server.
   Future<void> deleteConversation(String chatId) async {
-    await _postJson(
+    await _requestJson(
       '/conversation/chats/${Uri.encodeComponent(chatId)}/delete',
       body: const {},
     );
@@ -102,7 +88,7 @@ class ApiService {
 
   /// Asks the server to finish an edit that was interrupted.
   Future<void> resumeConversationEdit(String chatId) async {
-    await _postJson(
+    await _requestJson(
       '/conversation/chats/${Uri.encodeComponent(chatId)}/resume-edit',
       body: const {},
     );
@@ -114,11 +100,7 @@ class ApiService {
   Future<ConversationTurnResponse> processConversationTurn(
     ConversationTurnRequest request,
   ) async {
-    if (!request.isValid) {
-      throw const ApiException('This message could not be sent. Please try again.');
-    }
-
-    final turn = _postJson(
+    final turn = _requestJson(
       '/conversation/turn',
       body: request.toJson(),
       headers: const {'X-Weather-Relay': '1'},
@@ -180,7 +162,7 @@ class ApiService {
     var failures = 0;
     while (!finished && failures < 5) {
       try {
-        final next = await _postJson(
+        final next = await _requestJson(
           '/weather/relay',
           body: {'requestId': requestId, 'results': results},
         );
@@ -198,53 +180,18 @@ class ApiService {
     }
   }
 
-  /// Reads JSON from the server. The saved sign-in token may have expired, so a
-  /// 401 is retried once with a new one.
-  Future<Map<String, dynamic>> _getJson(
+  /// Exchanges JSON with the server. The saved sign-in token may have expired,
+  /// so a 401 is retried once with a new one.
+  Future<Map<String, dynamic>> _requestJson(
     String path, {
-    String? ownerUid,
-  }) async {
-    final uri = Uri.parse('$_baseUrl$path');
-
-    var idToken = await _getFirebaseIdToken(ownerUid: ownerUid);
-    var response = await _sendGet(uri: uri, idToken: idToken);
-
-    if (response.statusCode == 401) {
-      idToken = await _getFirebaseIdToken(
-        forceRefresh: true,
-        ownerUid: ownerUid,
-      );
-
-      response = await _sendGet(uri: uri, idToken: idToken);
-    }
-
-    final responseData = _decodeResponse(response);
-
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw _failure(response.statusCode, responseData['detail']);
-    }
-
-    return responseData;
-  }
-
-  /// Sends JSON to the server, with the same single retry for an
-  /// expired sign-in token.
-  Future<Map<String, dynamic>> _postJson(
-    String path, {
-    required Map<String, dynamic> body,
+    Map<String, dynamic>? body,
     String? ownerUid,
     Map<String, String> headers = const {},
   }) async {
     final uri = Uri.parse('$_baseUrl$path');
 
     var idToken = await _getFirebaseIdToken(ownerUid: ownerUid);
-
-    var response = await _sendPost(
-      uri: uri,
-      idToken: idToken,
-      body: body,
-      headers: headers,
-    );
+    var response = await _send(uri, idToken, body, headers);
 
     if (response.statusCode == 401) {
       idToken = await _getFirebaseIdToken(
@@ -252,12 +199,7 @@ class ApiService {
         ownerUid: ownerUid,
       );
 
-      response = await _sendPost(
-        uri: uri,
-        idToken: idToken,
-        body: body,
-        headers: headers,
-      );
+      response = await _send(uri, idToken, body, headers);
     }
 
     final responseData = _decodeResponse(response);
@@ -269,48 +211,25 @@ class ApiService {
     return responseData;
   }
 
-  /// Sends one GET request and turns connection problems into clear messages.
-  Future<http.Response> _sendGet({
-    required Uri uri,
-    required String idToken,
-  }) async {
-    try {
-      return await _client
-          .get(
-            uri,
-            headers: {
-              'Accept': 'application/json',
-              'Authorization': 'Bearer $idToken',
-            },
-          )
-          .timeout(_requestTimeout);
-    } on TimeoutException {
-      throw const ApiException('This is taking too long. Please try again.');
-    } on Exception catch (error) {
-      logFailure('Unable to reach the server', error);
-      throw const ApiException(_offline);
-    }
-  }
+  /// Sends one request, a GET without a body and a POST with one, and turns
+  /// connection problems into clear messages.
+  Future<http.Response> _send(
+    Uri uri,
+    String idToken,
+    Map<String, dynamic>? body,
+    Map<String, String> headers,
+  ) async {
+    final allHeaders = {
+      ...headers,
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $idToken',
+      if (body != null) 'Content-Type': 'application/json',
+    };
 
-  /// Sends one POST request and turns connection problems into clear messages.
-  Future<http.Response> _sendPost({
-    required Uri uri,
-    required String idToken,
-    required Map<String, dynamic> body,
-    required Map<String, String> headers,
-  }) async {
     try {
-      return await _client
-          .post(
-            uri,
-            headers: {
-              ...headers,
-              'Accept': 'application/json',
-              'Authorization': 'Bearer $idToken',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode(body),
-          )
+      return await (body == null
+              ? _client.get(uri, headers: allHeaders)
+              : _client.post(uri, headers: allHeaders, body: jsonEncode(body)))
           .timeout(_requestTimeout);
     } on TimeoutException {
       throw const ApiException('This is taking too long. Please try again.');
@@ -323,17 +242,17 @@ class ApiService {
   /// Loads the saved travel preferences. The account ID makes sure that a
   /// switch to another account cannot mix them up.
   Future<Map<String, dynamic>> loadTravelPreferences(String uid) =>
-      _getJson('/traveller-preferences', ownerUid: uid);
+      _requestJson('/traveller-preferences', ownerUid: uid);
 
   /// Saves one change to the travel preferences and returns the updated ones.
   Future<Map<String, dynamic>> changeTravelPreferences(
     String uid,
     Map<String, dynamic> change,
-  ) => _postJson('/traveller-preferences', body: change, ownerUid: uid);
+  ) => _requestJson('/traveller-preferences', body: change, ownerUid: uid);
 
   /// Deletes the account and everything stored for it on the server.
   Future<void> deleteAccount(String uid) async {
-    await _postJson('/account/delete', body: const {}, ownerUid: uid);
+    await _requestJson('/account/delete', body: const {}, ownerUid: uid);
   }
 
   /// Gets the sign-in token and refuses if a different account is signed in
@@ -399,10 +318,6 @@ class ApiService {
     }
   }
 
-  /// Closes the connections, unless the client was supplied from outside.
-  void close() {
-    if (_ownsClient) {
-      _client.close();
-    }
-  }
+  /// Closes the connections.
+  void close() => _client.close();
 }

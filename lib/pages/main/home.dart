@@ -24,6 +24,7 @@ import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/assistant_message.dart';
+import 'package:trip_logic/widgets/auth_shell.dart' show noTransitionRoute;
 import 'package:trip_logic/widgets/edit_conversation_message_dialog.dart';
 import 'package:trip_logic/widgets/location_request_view.dart';
 import 'package:trip_logic/widgets/place_photo.dart';
@@ -297,13 +298,9 @@ class _HomePageState extends State<HomePage> {
 
   /// Opens the profile, then the recent chat that was tapped there, if any.
   Future<void> _openProfile() async {
-    final id = await Navigator.of(context).push<String>(
-      PageRouteBuilder<String>(
-        pageBuilder: (_, _, _) => const ProfilePage(),
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: Duration.zero,
-        opaque: true,
-      ),
+    final id = await Navigator.push<String>(
+      context,
+      noTransitionRoute<String>(const ProfilePage()),
     );
     if (!mounted) return;
     setState(() {});
@@ -520,13 +517,7 @@ class _HomePageState extends State<HomePage> {
         entry,
         uid,
         pending.text,
-        deviceLocation: ConversationDeviceLocation(
-          latitude: fix.latitude,
-          longitude: fix.longitude,
-          accuracyMetres: fix.accuracyMeters,
-          capturedAt: fix.timestamp,
-          approximate: fix.approximate,
-        ),
+        deviceLocation: fix,
       );
     } on LocationServiceException catch (error) {
       final reason =
@@ -793,14 +784,7 @@ class _HomePageState extends State<HomePage> {
     try {
       ConversationDeviceLocation? location;
       if (requestsCurrentGps(traveller.text, hasArea: entry.hasSearchArea)) {
-        final fix = await _deviceLocation.getCurrentLocation();
-        location = ConversationDeviceLocation(
-          latitude: fix.latitude,
-          longitude: fix.longitude,
-          capturedAt: fix.timestamp,
-          accuracyMetres: fix.accuracyMeters,
-          approximate: fix.approximate,
-        );
+        location = await _deviceLocation.getCurrentLocation();
       }
       if (!mounted ||
           FirebaseAuth.instance.currentUser?.uid != uid ||
@@ -1206,7 +1190,6 @@ class _HomePageState extends State<HomePage> {
       title: 'Delete chat',
       message: 'Are you sure you want to delete this chat?',
       actionLabel: 'Delete',
-      danger: true,
     );
   }
 
@@ -1524,27 +1507,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// One or two letters for the avatar, taken from the name or else from
-  /// the email address.
-  String get _profileInitials {
-    final user = FirebaseAuth.instance.currentUser;
-    final name = user?.displayName?.trim();
-    if (name != null && name.isNotEmpty) {
-      final parts = name.split(RegExp(r'\s+')).where((part) => part.isNotEmpty);
-      if (parts.length >= 2) {
-        return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-      }
-      return parts.first.substring(0, 1).toUpperCase();
-    }
-
-    final email = user?.email?.trim() ?? '';
-    if (email.isNotEmpty) {
-      return email[0].toUpperCase();
-    }
-
-    return 'U';
-  }
-
   /// The traveller's first name for the greeting, if the account has a name.
   String? get _firstName {
     final name = FirebaseAuth.instance.currentUser?.displayName?.trim();
@@ -1554,13 +1516,14 @@ class _HomePageState extends State<HomePage> {
 
   /// Draws the round avatar with the traveller's initials and chosen colour.
   Widget _buildAvatar(ThemeData theme, double size) {
+    final user = FirebaseAuth.instance.currentUser;
     return SizedBox.square(
       dimension: size,
       child: ProfileAvatarBackground(
-        uid: FirebaseAuth.instance.currentUser?.uid,
+        uid: user?.uid,
         child: Center(
           child: Text(
-            _profileInitials,
+            profileInitials(user?.displayName, user?.email),
             style: theme.textTheme.labelLarge?.copyWith(
               fontWeight: FontWeight.w600,
               fontSize: size * .34,
@@ -1955,11 +1918,7 @@ class _HomePageState extends State<HomePage> {
                           ],
                         ),
                       ),
-                      Icon(
-                        TripIcons.chevronRight,
-                        size: 17,
-                        color: TripColors.of(context).secondaryText,
-                      ),
+                      const TripChevron(),
                     ],
                   ),
                 ),
@@ -2758,15 +2717,16 @@ class _EmptyChatWelcome extends StatelessWidget {
                           separatorBuilder: (_, _) => const SizedBox(width: 10),
                           itemBuilder: (context, index) {
                             final (photo, title, rest) = _ideas[index];
-                            return _IdeaCard(
-                              photo: switch (photo) {
+                            return TripPhotoTile(
+                              photo: TripPhotoView(switch (photo) {
                                 TripPhoto.ruins when dark =>
                                   TripPhoto.stupaDusk,
                                 TripPhoto.palms when dark => TripPhoto.beach,
                                 _ => photo,
-                              },
+                              }),
+                              width: 152,
                               title: title,
-                              text: rest,
+                              subtitle: rest,
                               onTap: () => onIdea('$title $rest'),
                             );
                           },
@@ -2783,30 +2743,6 @@ class _EmptyChatWelcome extends StatelessWidget {
       },
     );
   }
-}
-
-class _IdeaCard extends StatelessWidget {
-  const _IdeaCard({
-    required this.photo,
-    required this.title,
-    required this.text,
-    required this.onTap,
-  });
-
-  final TripPhoto photo;
-  final String title;
-  final String text;
-  final VoidCallback onTap;
-
-  /// Builds a photo card that puts its words into the message box.
-  @override
-  Widget build(BuildContext context) => TripPhotoTile(
-    photo: TripPhotoView(photo),
-    width: 152,
-    title: title,
-    subtitle: text,
-    onTap: onTap,
-  );
 }
 
 class _DialogActionTile extends StatelessWidget {
@@ -3062,11 +2998,7 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
             : Text(details, maxLines: 2, overflow: TextOverflow.ellipsis),
         trailing: selected
             ? const Icon(TripIcons.check, size: 18, color: AppColors.primary)
-            : Icon(
-                TripIcons.chevronRight,
-                size: 17,
-                color: TripColors.of(context).secondaryText,
-              ),
+            : const TripChevron(),
         onTap: () => Navigator.of(context).pop(chat.id),
       );
     },

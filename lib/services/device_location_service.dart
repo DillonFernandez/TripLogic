@@ -2,9 +2,9 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:trip_logic/models/conversation_turn_request.dart';
 
 enum LocationFailureReason {
   serviceDisabled,
@@ -27,34 +27,6 @@ class LocationServiceException implements Exception {
   String toString() => message;
 }
 
-class DeviceLocationResult {
-  const DeviceLocationResult({
-    required this.latitude,
-    required this.longitude,
-    required this.accuracyMeters,
-    required this.timestamp,
-    required this.approximate,
-  });
-
-  final double latitude;
-  final double longitude;
-  final double accuracyMeters;
-  final DateTime timestamp;
-  final bool approximate;
-
-  /// Whether the coordinates and the accuracy are within possible limits.
-  bool get isValid {
-    return latitude.isFinite &&
-        latitude >= -90 &&
-        latitude <= 90 &&
-        longitude.isFinite &&
-        longitude >= -180 &&
-        longitude <= 180 &&
-        accuracyMeters.isFinite &&
-        accuracyMeters >= 0;
-  }
-}
-
 class DeviceLocationService {
   const DeviceLocationService();
 
@@ -63,18 +35,13 @@ class DeviceLocationService {
 
   /// Checks Android's main location switch, because Google's location service
   /// can look unavailable while location is on.
-  Future<bool> _locationEnabled() async {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return await _androidLocation.invokeMethod<bool>('isLocationEnabled') ??
-          false;
-    }
-    return Geolocator.isLocationServiceEnabled();
-  }
+  Future<bool> _locationEnabled() async =>
+      await _androidLocation.invokeMethod<bool>('isLocationEnabled') ?? false;
 
   /// Gets a position measured after this request, with a clear reason when that
   /// fails. With approximate access Android can return an old, rough position
   /// first, so this waits for a fresh one within the same time limit.
-  Future<DeviceLocationResult> getCurrentLocation({
+  Future<ConversationDeviceLocation> getCurrentLocation({
     bool requestPermission = true,
   }) async {
     try {
@@ -127,9 +94,7 @@ class DeviceLocationService {
       );
 
       final Position position;
-      if (!kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android &&
-          approximate) {
+      if (approximate) {
         try {
           position =
               await Geolocator.getPositionStream(
@@ -157,20 +122,20 @@ class DeviceLocationService {
         );
       }
 
-      final result = DeviceLocationResult(
+      final result = ConversationDeviceLocation(
         latitude: position.latitude,
         longitude: position.longitude,
-        accuracyMeters: position.accuracy,
-        timestamp: position.timestamp,
+        accuracyMetres: position.accuracy,
+        capturedAt: position.timestamp,
         approximate: approximate,
       );
 
       if (!result.isValid ||
-          result.timestamp.millisecondsSinceEpoch <
+          result.capturedAt.millisecondsSinceEpoch <
               requestedAt.millisecondsSinceEpoch) {
         throw LocationServiceException(
           'Your current location could not be found. Please try again.',
-          reason: result.approximate
+          reason: approximate
               ? LocationFailureReason.approximateUnavailable
               : LocationFailureReason.unavailable,
         );

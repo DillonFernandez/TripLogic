@@ -17,11 +17,13 @@ import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
-import 'package:trip_logic/widgets/auth_shell.dart' show emailPattern;
+import 'package:trip_logic/widgets/auth_shell.dart' show emailProblem;
 import 'package:trip_logic/widgets/change_name_dialog.dart';
 import 'package:trip_logic/widgets/date_of_birth_dialog.dart';
 import 'package:trip_logic/widgets/delete_account_dialog.dart';
 import 'package:trip_logic/widgets/phone_number_field.dart';
+import 'package:trip_logic/widgets/profile_avatar_background.dart'
+    show profileInitials;
 import 'package:trip_logic/widgets/profile_header.dart';
 import 'package:trip_logic/widgets/trip_dialog.dart';
 import 'package:trip_logic/widgets/trip_fields.dart';
@@ -109,8 +111,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   List<String> _avoidedLabels = const [];
   Stream<List<StoredConversationSummary>>? _recentChats;
 
-  static final _whitespacePattern = RegExp(r'\s+');
-
   final GlobalKey<FormState> _profileFormKey = GlobalKey<FormState>();
   final ScrollController _scrollController = ScrollController();
 
@@ -136,7 +136,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   bool _isCheckingEmailChange = false;
   bool _isLoadingProfile = true;
   bool _isSavingProfile = false;
-  ThemeMode _selectedThemeMode = ThemeMode.system;
 
   /// Guesses the phone field's country from the phone's region, or uses the
   /// United States when it is not known.
@@ -148,18 +147,10 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         .countryCode
         ?.toUpperCase();
 
-    if (countryCode == null || countryCode.isEmpty) {
-      return IsoCode.US;
-    }
-
-    return IsoCode.values.firstWhere(
-      (isoCode) => isoCode.name == countryCode,
-      orElse: () => IsoCode.US,
-    );
+    return IsoCode.values.asNameMap()[countryCode] ?? IsoCode.US;
   }
 
-  /// Loads the saved details, recent chats and preferences, and follows theme
-  /// changes made elsewhere.
+  /// Loads the saved details, recent chats and preferences.
   @override
   void initState() {
     super.initState();
@@ -168,9 +159,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     _phoneController = PhoneController(
       initialValue: PhoneNumber(isoCode: _deviceIsoCode(), nsn: ''),
     );
-
-    _selectedThemeMode = appThemeModeNotifier.value;
-    appThemeModeNotifier.addListener(_handleThemeModeChanged);
 
     unawaited(_loadProfileDetails());
 
@@ -474,7 +462,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _phoneController.dispose();
     _scrollController.dispose();
-    appThemeModeNotifier.removeListener(_handleThemeModeChanged);
     _stopEmailChangeWatcher();
     super.dispose();
   }
@@ -489,36 +476,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     }
   }
 
-  /// Keeps the theme switch on this page in step with the app's theme.
-  void _handleThemeModeChanged() {
-    final mode = appThemeModeNotifier.value;
-    if (!mounted || mode == _selectedThemeMode) return;
-
-    setState(() {
-      _selectedThemeMode = mode;
-    });
-  }
-
-  /// One or two letters for the avatar, taken from the name or else from
-  /// the email address.
-  String get _profileInitials {
-    final name = _fullName.trim();
-    if (name.isNotEmpty) {
-      final parts = name.split(_whitespacePattern);
-      if (parts.length >= 2) {
-        return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-      }
-      return parts.first.substring(0, 1).toUpperCase();
-    }
-
-    final email = _profileEmail.trim();
-    if (email.isNotEmpty) {
-      return email[0].toUpperCase();
-    }
-
-    return 'U';
-  }
-
   /// How complete the profile is, with a quarter each for name, email, phone
   /// and date of birth. It counts what is stored, so it only changes once the
   /// form is saved.
@@ -531,11 +488,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
   /// Applies the chosen theme at once and remembers it for the next start.
   Future<void> _setThemeMode(ThemeMode mode) async {
-    if (mode == _selectedThemeMode) return;
-
-    setState(() {
-      _selectedThemeMode = mode;
-    });
+    if (mode == appThemeModeNotifier.value) return;
 
     appThemeModeNotifier.value = mode;
     await saveThemeModePreference(mode);
@@ -785,19 +738,10 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                           textInputAction: TextInputAction.next,
                           autofillHints: const [AutofillHints.email],
                           onChanged: (value) => newEmail = value,
-                          validator: (value) {
-                            final email = value?.trim() ?? '';
-
-                            if (email.isEmpty) {
-                              return 'Enter your new email address.';
-                            }
-
-                            if (!emailPattern.hasMatch(email)) {
-                              return 'Enter a valid email address.';
-                            }
-
-                            return null;
-                          },
+                          validator: (value) => emailProblem(
+                            value,
+                            empty: 'Enter your new email address.',
+                          ),
                         ),
                         TripField(
                           label: 'Current password',
@@ -948,7 +892,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       title: 'Log out?',
       message: 'You will need to log in again to access your account.',
       actionLabel: 'Log out',
-      danger: true,
     );
 
     if (!shouldLogout || !mounted) return;
@@ -995,7 +938,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           'Your account, profile, chats and travel preferences will be '
           'permanently deleted. This cannot be undone.',
       actionLabel: 'Continue',
-      danger: true,
     );
 
     if (!confirmed || !mounted) return;
@@ -1048,7 +990,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                 children: [
                   ProfileHeaderArt(
                     uid: FirebaseAuth.instance.currentUser?.uid,
-                    initials: _profileInitials,
+                    initials: profileInitials(_fullName, _profileEmail),
                     loading: _isLoadingProfile,
                     completion: _profileCompletionPercent / 100,
                   ),
@@ -1111,9 +1053,12 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                                     'Use your device setting or choose a mode.',
                               ),
                               const SizedBox(height: 12),
-                              ProfileThemeChoice(
-                                selected: _selectedThemeMode,
-                                onSelected: _setThemeMode,
+                              ValueListenableBuilder<ThemeMode>(
+                                valueListenable: appThemeModeNotifier,
+                                builder: (_, mode, _) => ProfileThemeChoice(
+                                  selected: mode,
+                                  onSelected: _setThemeMode,
+                                ),
                               ),
                             ],
                           ),
@@ -1219,7 +1164,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                             ],
                           ),
                         ),
-                        const _ProfileChevron(),
+                        const TripChevron(),
                       ],
                     ),
                   ),
@@ -1374,18 +1319,6 @@ class _ProfileSectionLabel extends StatelessWidget {
   );
 }
 
-class _ProfileChevron extends StatelessWidget {
-  const _ProfileChevron();
-
-  /// Builds the arrow that marks a row which opens something.
-  @override
-  Widget build(BuildContext context) => Icon(
-    TripIcons.chevronRight,
-    size: 17,
-    color: TripColors.of(context).secondaryText,
-  );
-}
-
 class _ProfileSummary extends StatelessWidget {
   const _ProfileSummary({
     required this.loading,
@@ -1509,7 +1442,7 @@ class _ProfileActionRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                isLoading ? const TripSpinner() : const _ProfileChevron(),
+                isLoading ? const TripSpinner() : const TripChevron(),
               ],
             ),
           ),

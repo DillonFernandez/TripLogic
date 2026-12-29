@@ -42,13 +42,9 @@ class _LoginPageState extends State<LoginPage> {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
-    if (email.isEmpty) {
-      _showMessage('Enter your email address.');
-      return;
-    }
-
-    if (!emailPattern.hasMatch(email)) {
-      _showMessage('Enter a valid email address.');
+    final problem = emailProblem(email);
+    if (problem != null) {
+      _showMessage(problem);
       return;
     }
 
@@ -182,19 +178,7 @@ class _LoginPageState extends State<LoginPage> {
                           textInputAction: TextInputAction.done,
                           onChanged: (value) => resetEmail = value.trim(),
                           onSubmitted: (_) => sendResetEmail(),
-                          validator: (value) {
-                            final email = value?.trim() ?? '';
-
-                            if (email.isEmpty) {
-                              return 'Enter your email address.';
-                            }
-
-                            if (!emailPattern.hasMatch(email)) {
-                              return 'Enter a valid email address.';
-                            }
-
-                            return null;
-                          },
+                          validator: emailProblem,
                         ),
                       ],
                     ),

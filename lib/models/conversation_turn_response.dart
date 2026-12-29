@@ -27,14 +27,9 @@ class ConversationTurnResponse {
     required this.nextAction,
     required this.context,
     required List<ConversationMessage> assistantMessages,
-    required this.createdAt,
-    this.suggestedChatTitle,
-    Map<String, dynamic> metadata = const <String, dynamic>{},
   }) : assistantMessages = List<ConversationMessage>.unmodifiable(
-         _sortedMessages(assistantMessages),
-       ),
-       metadata = Map<String, dynamic>.unmodifiable(
-         Map<String, dynamic>.from(metadata),
+         [...assistantMessages]
+           ..sort((first, second) => first.sequence.compareTo(second.sequence)),
        ) {
     _validate();
   }
@@ -61,9 +56,15 @@ class ConversationTurnResponse {
       fieldName: 'nextAction',
     );
 
-    final createdAt = _requiredDateTime(json, 'createdAt');
+    final createdAt =
+        _dateTimeValue(json['createdAt']) ??
+        (throw const FormatException(
+          'createdAt must be a valid ISO-8601 date and time.',
+        ));
 
-    final contextMap = _requiredMap(json, 'context');
+    final contextMap =
+        mapValue(json['context']) ??
+        (throw const FormatException('context must be a JSON object.'));
 
     final rawAssistantMessages = json['assistantMessages'];
 
@@ -102,9 +103,6 @@ class ConversationTurnResponse {
       nextAction: nextAction,
       context: TravelContext.fromJson(contextMap),
       assistantMessages: assistantMessages,
-      createdAt: createdAt,
-      suggestedChatTitle: stringValue(json['suggestedChatTitle']),
-      metadata: mapValue(json['metadata']) ?? const <String, dynamic>{},
     );
   }
 
@@ -122,14 +120,8 @@ class ConversationTurnResponse {
 
   final List<ConversationMessage> assistantMessages;
 
-  final String? suggestedChatTitle;
-
-  final DateTime createdAt;
-
-  final Map<String, dynamic> metadata;
-
-  /// Checks that the messages are unique, come from the backend and belong to
-  /// this turn, and that the context has the same revision.
+  /// Checks the IDs, that the context has the same revision and that no message
+  /// is damaged or repeated.
   void _validate() {
     validateIdentifier(requestId, fieldName: 'requestId');
 
@@ -152,30 +144,12 @@ class ConversationTurnResponse {
       );
     }
 
-    if (assistantMessages.isEmpty) {
-      throw const FormatException(
-        'At least one assistant message is required.',
-      );
-    }
-
     final messageIds = <String>{};
     final sequences = <int>{};
 
     for (final message in assistantMessages) {
       if (!message.isValid) {
         throw const FormatException('An assistant message is invalid.');
-      }
-
-      if (!message.isFromAssistant || !message.isTrustedBackendMessage) {
-        throw const FormatException(
-          'All returned messages must be trusted assistant messages.',
-        );
-      }
-
-      if (message.turnId != turnId) {
-        throw const FormatException(
-          'Every assistant message must use the response turnId.',
-        );
       }
 
       if (!messageIds.add(message.id)) {
@@ -189,14 +163,6 @@ class ConversationTurnResponse {
           'Assistant message sequence values must be unique.',
         );
       }
-    }
-
-    final title = suggestedChatTitle;
-
-    if (title != null && (title.trim().isEmpty || title.trim().length > 100)) {
-      throw const FormatException(
-        'suggestedChatTitle must contain 1 to 100 characters.',
-      );
     }
   }
 }
@@ -234,67 +200,15 @@ ConversationMessage _assistantMessageFromJson(
   );
 }
 
-/// Returns a copy in sequence order, because the server's order
-/// is not guaranteed.
-List<ConversationMessage> _sortedMessages(List<ConversationMessage> messages) {
-  final sortedMessages = List<ConversationMessage>.from(messages);
-
-  sortedMessages.sort(
-    (first, second) => first.sequence.compareTo(second.sequence),
-  );
-
-  return sortedMessages;
-}
-
 /// Reads a whole number that must be present.
 int _requiredInteger(Map<String, dynamic> json, String fieldName) {
-  final value = _integerValue(json[fieldName]);
+  final value = integerValue(json[fieldName]);
 
   if (value == null) {
     throw FormatException('$fieldName must be an integer.');
   }
 
   return value;
-}
-
-/// Reads a date and time that must be present.
-DateTime _requiredDateTime(Map<String, dynamic> json, String fieldName) {
-  final value = _dateTimeValue(json[fieldName]);
-
-  if (value == null) {
-    throw FormatException('$fieldName must be a valid ISO-8601 date and time.');
-  }
-
-  return value;
-}
-
-/// Reads a JSON object that must be present.
-Map<String, dynamic> _requiredMap(Map<String, dynamic> json, String fieldName) {
-  final value = mapValue(json[fieldName]);
-
-  if (value == null) {
-    throw FormatException('$fieldName must be a JSON object.');
-  }
-
-  return value;
-}
-
-/// Returns a whole number, or null when the value has a fractional part or is
-/// not a number.
-int? _integerValue(dynamic value) {
-  if (value is int) {
-    return value;
-  }
-
-  if (value is num && value.isFinite) {
-    final integerValue = value.toInt();
-
-    if (value == integerValue) {
-      return integerValue;
-    }
-  }
-
-  return null;
 }
 
 /// Returns the date for ISO text, or null when it cannot be read.
@@ -317,11 +231,8 @@ T _requiredEnumByName<T extends Enum>(
   String name, {
   required String fieldName,
 }) {
-  for (final value in values) {
-    if (value.name == name) {
-      return value;
-    }
-  }
-
-  throw FormatException('$fieldName contains an unsupported value: $name.');
+  return values.asNameMap()[name] ??
+      (throw FormatException(
+        '$fieldName contains an unsupported value: $name.',
+      ));
 }

@@ -116,8 +116,14 @@ class AssistantMessageView extends StatelessWidget {
   /// Builds ordinary text. Numbered choices below it become a card.
   List<Widget> _plain(String text) {
     final Widget? label = switch (message.type) {
-      ConversationMessageType.error => const _ErrorLabel(),
-      ConversationMessageType.warning => const TripWarningLabel(),
+      ConversationMessageType.error => const TripStatusLabel(
+        AppStatus.error,
+        'Error',
+      ),
+      ConversationMessageType.warning => const TripStatusLabel(
+        AppStatus.warning,
+        'Warning',
+      ),
       _ => null,
     };
     final lines = text.split('\n');
@@ -203,21 +209,6 @@ class AssistantRow extends StatelessWidget {
       Expanded(
         child: Padding(padding: const EdgeInsets.only(top: 2), child: child),
       ),
-    ],
-  );
-}
-
-class _ErrorLabel extends StatelessWidget {
-  const _ErrorLabel();
-
-  /// Builds the word "Error" behind its red mark.
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      const TripStatusMark(AppStatus.error, size: 17),
-      const SizedBox(width: 9),
-      Text('Error', style: Theme.of(context).textTheme.titleSmall),
     ],
   );
 }

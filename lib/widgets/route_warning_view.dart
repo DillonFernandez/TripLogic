@@ -139,7 +139,7 @@ class RouteWarningView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const TripWarningLabel(),
+              const TripStatusLabel(AppStatus.warning, 'Warning'),
               const SizedBox(height: 18),
               Center(
                 child: ConstrainedBox(
@@ -261,20 +261,4 @@ class RouteWarningView extends StatelessWidget {
       child: Icon(TripIcons.place, color: colors.secondaryText),
     );
   }
-}
-
-/// The word "Warning" behind its amber mark.
-class TripWarningLabel extends StatelessWidget {
-  const TripWarningLabel({super.key});
-
-  /// Builds the label at the start of a warning.
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      const TripStatusMark(AppStatus.warning, size: 17),
-      const SizedBox(width: 9),
-      Text('Warning', style: Theme.of(context).textTheme.titleSmall),
-    ],
-  );
 }

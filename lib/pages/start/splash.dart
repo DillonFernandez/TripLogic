@@ -11,15 +11,9 @@ import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/auth_shell.dart' show noTransitionRoute;
 import 'package:trip_logic/widgets/trip_dialog.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
-
-/// Opens a page without a transition, because both pages show the same photo.
-PageRoute<T> _fadeRoute<T>(Widget page) => PageRouteBuilder<T>(
-  pageBuilder: (_, _, _) => page,
-  transitionDuration: Duration.zero,
-  reverseTransitionDuration: Duration.zero,
-);
 
 class SplashIntroPage extends StatefulWidget {
   const SplashIntroPage({super.key});
@@ -36,12 +30,8 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
   Future<void> _openLegalPage({required String initialDocument}) async {
     final accepted = await Navigator.push<bool>(
       context,
-      _fadeRoute<bool>(
-        TermsPrivacyPage(
-          initialDocument: initialDocument,
-          onAgree: () => Navigator.pop(context, true),
-          onDecline: () => Navigator.pop(context, false),
-        ),
+      noTransitionRoute<bool>(
+        TermsPrivacyPage(initialDocument: initialDocument),
       ),
     );
 
@@ -82,7 +72,7 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     }
 
     unawaited(
-      Navigator.push<void>(context, _fadeRoute<void>(const LoginPage())),
+      Navigator.push<void>(context, noTransitionRoute<void>(const LoginPage())),
     );
   }
 
@@ -106,7 +96,9 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            const WelcomePhoto(),
+            // The top of the photo fades into the sky, which leaves a calm area
+            // for the headline.
+            const TripSkyPhoto(TripPhoto.bridgeTall, sky: Color(0xFFD9E3EC)),
             SafeArea(
               child: LayoutBuilder(
                 builder: (_, constraints) => SingleChildScrollView(
@@ -172,17 +164,6 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
       ),
     );
   }
-}
-
-/// The bridge photo of the welcome screen. Its top fades into the sky, which
-/// leaves a calm area for the headline.
-class WelcomePhoto extends StatelessWidget {
-  const WelcomePhoto({super.key});
-
-  /// Builds the photo below an open sky.
-  @override
-  Widget build(BuildContext context) =>
-      const TripSkyPhoto(TripPhoto.bridgeTall, sky: Color(0xFFD9E3EC));
 }
 
 class _SplashPanel extends StatelessWidget {

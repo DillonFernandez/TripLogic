@@ -16,10 +16,8 @@ class TravelRequestGroup {
   /// a complete request.
   static TravelRequestGroup? fromJson(Map<String, dynamic> json) {
     final id = stringValue(json['id']);
-    final kind = enumByName(
-      TravelRequestKind.values,
-      stringValue(json['kind']),
-    );
+    final kind = TravelRequestKind.values
+        .asNameMap()[stringValue(json['kind'])];
     final requestedCount = switch (json['requestedCount']) {
       final num count => count.toInt(),
       _ => null,
@@ -63,19 +61,13 @@ class TravelContext {
   /// Reads the trip details the app needs. A later group with the same ID
   /// replaces the earlier one.
   factory TravelContext.fromJson(Map<String, dynamic> json) {
-    final rawRequestGroups = json['requestGroups'];
     final requestGroups = <String, TravelRequestGroup>{};
 
-    if (rawRequestGroups is List) {
-      for (final rawGroup in rawRequestGroups) {
-        final groupMap = mapValue(rawGroup);
-        final group = groupMap == null
-            ? null
-            : TravelRequestGroup.fromJson(groupMap);
+    for (final groupMap in mapList(json['requestGroups'])) {
+      final group = TravelRequestGroup.fromJson(groupMap);
 
-        if (group != null) {
-          requestGroups[group.id] = group;
-        }
+      if (group != null) {
+        requestGroups[group.id] = group;
       }
     }
 

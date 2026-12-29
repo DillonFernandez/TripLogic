@@ -27,13 +27,12 @@ class RecommendationGroup {
     return RecommendationGroup(
       requestGroupId: requiredString(json, 'requestGroupId'),
       recommendationType:
-          enumByName(
-            TravelRequestKind.values,
-            stringValue(json['recommendationType']),
-          ) ??
+          TravelRequestKind.values.asNameMap()[stringValue(
+            json['recommendationType'],
+          )] ??
           TravelRequestKind.unknown,
       travellerQuery: stringValue(json['travellerQuery']),
-      requestedCount: _integerValue(json['requestedCount']),
+      requestedCount: integerValue(json['requestedCount']),
       paged: json['paged'] == true,
       result: RecommendationResult.fromJson(resultMap),
     );
@@ -124,12 +123,11 @@ class PlaceRecommendation {
   PlaceRecommendation({
     required this.id,
     required this.name,
-    List<RecommendationPlaceCategory> categories =
-        const <RecommendationPlaceCategory>[],
-    this.location,
+    List<String> categories = const <String>[],
+    this.displayAddress,
     this.distanceMeters,
     this.route,
-    this.weatherSuitability,
+    this.weatherMessage,
     this.forecast,
     this.score,
     this.explanation,
@@ -139,7 +137,7 @@ class PlaceRecommendation {
     this.rank,
     this.latitude,
     this.longitude,
-  }) : categories = List<RecommendationPlaceCategory>.unmodifiable(categories);
+  }) : categories = List<String>.unmodifiable(categories);
 
   /// Reads one place card. Old cards with a 24-digit ID come from a retired
   /// place provider, so they only show a note to search again.
@@ -151,44 +149,23 @@ class PlaceRecommendation {
         name: 'Archived place — search again to refresh',
       );
     }
-    final rawCategories = json['categories'];
-
-    final categories = <RecommendationPlaceCategory>[];
-
-    if (rawCategories is List) {
-      for (final rawCategory in rawCategories) {
-        final categoryMap = mapValue(rawCategory);
-
-        if (categoryMap == null) {
-          continue;
-        }
-
-        final category = RecommendationPlaceCategory.fromJson(categoryMap);
-
-        if (category.isValid) {
-          categories.add(category);
-        }
-      }
-    }
-
-    final locationMap = mapValue(json['location']);
-
     final routeMap = mapValue(json['route']);
-
-    final weatherSuitabilityMap = mapValue(json['weatherSuitability']);
 
     return PlaceRecommendation(
       id: stringValue(json['id']) ?? '',
       name: stringValue(json['name']) ?? '',
-      categories: categories,
-      location: locationMap == null
-          ? null
-          : RecommendationPlaceLocation.fromJson(locationMap),
-      distanceMeters: _integerValue(json['distanceMeters']),
+      categories: [
+        for (final category in mapList(json['categories']))
+          ?stringValue(category['name']),
+      ],
+      displayAddress: stringValue(
+        mapValue(json['location'])?['displayAddress'],
+      ),
+      distanceMeters: integerValue(json['distanceMeters']),
       route: routeMap == null ? null : RecommendationRoute.fromJson(routeMap),
-      weatherSuitability: weatherSuitabilityMap == null
-          ? null
-          : RecommendationWeatherSuitability.fromJson(weatherSuitabilityMap),
+      weatherMessage: stringValue(
+        mapValue(json['weatherSuitability'])?['message'],
+      ),
       forecast: forecastDescription(json['weather']),
       score: _doubleValue(json['score']),
       explanation: stringValue(json['explanation']),
@@ -196,19 +173,12 @@ class PlaceRecommendation {
         mapValue(json['venueAccessibility'])?['status'],
       ),
       constraintChecks: List.unmodifiable(
-        (json['constraintEvidence'] is List
-                ? json['constraintEvidence'] as List
-                : const [])
-            .map(mapValue)
-            .whereType<Map<String, dynamic>>()
-            .map(RecommendationConstraintCheck.fromJson),
+        mapList(
+          json['constraintEvidence'],
+        ).map(RecommendationConstraintCheck.fromJson),
       ),
       suitabilityWarnings: List.unmodifiable(
-        (json['suitabilityWarnings'] is List
-                ? json['suitabilityWarnings'] as List
-                : const [])
-            .map(mapValue)
-            .whereType<Map<String, dynamic>>()
+        mapList(json['suitabilityWarnings'])
             .map(RecommendationWarning.fromJson)
             .where(
               (warning) =>
@@ -216,7 +186,7 @@ class PlaceRecommendation {
                   !_isRetiredHours(warning.message),
             ),
       ),
-      rank: _integerValue(json['rank']),
+      rank: integerValue(json['rank']),
       latitude: _doubleValue(json['latitude']),
       longitude: _doubleValue(json['longitude']),
     );
@@ -224,14 +194,14 @@ class PlaceRecommendation {
 
   final String id;
   final String name;
-  final List<RecommendationPlaceCategory> categories;
-  final RecommendationPlaceLocation? location;
+  final List<String> categories;
+  final String? displayAddress;
 
   final int? distanceMeters;
 
   final RecommendationRoute? route;
 
-  final RecommendationWeatherSuitability? weatherSuitability;
+  final String? weatherMessage;
   final String? forecast;
 
   final double? score;
@@ -282,35 +252,6 @@ class RecommendationConstraintCheck {
   final String? kind;
   final String? strength;
   final String? status;
-}
-
-class RecommendationPlaceCategory {
-  const RecommendationPlaceCategory({required this.name});
-
-  /// Reads the name of a place type.
-  factory RecommendationPlaceCategory.fromJson(Map<String, dynamic> json) {
-    return RecommendationPlaceCategory(name: stringValue(json['name']) ?? '');
-  }
-
-  final String name;
-
-  /// Whether the place type has a name to show.
-  bool get isValid {
-    return name.trim().isNotEmpty;
-  }
-}
-
-class RecommendationPlaceLocation {
-  const RecommendationPlaceLocation({this.displayAddress});
-
-  /// Reads the address, which many places do not have.
-  factory RecommendationPlaceLocation.fromJson(Map<String, dynamic> json) {
-    return RecommendationPlaceLocation(
-      displayAddress: stringValue(json['displayAddress']),
-    );
-  }
-
-  final String? displayAddress;
 }
 
 class RecommendationRoute {
@@ -412,63 +353,10 @@ String? forecastDescription(Object? value) {
   return parts.isEmpty ? null : parts.join(' · ');
 }
 
-class RecommendationWeatherSuitability {
-  const RecommendationWeatherSuitability({this.status, this.message});
-
-  /// Reads the note about whether the weather suits this place.
-  factory RecommendationWeatherSuitability.fromJson(Map<String, dynamic> json) {
-    return RecommendationWeatherSuitability(
-      status: stringValue(json['status']),
-      message: stringValue(json['message']),
-    );
-  }
-
-  final String? status;
-  final String? message;
-}
-
 /// Reads a list of place cards and leaves out the ones that cannot be shown.
-List<PlaceRecommendation> _placeRecommendationList(dynamic value) {
-  if (value is! List) {
-    return const <PlaceRecommendation>[];
-  }
-
-  final recommendations = <PlaceRecommendation>[];
-
-  for (final rawRecommendation in value) {
-    final recommendationMap = mapValue(rawRecommendation);
-
-    if (recommendationMap == null) {
-      continue;
-    }
-
-    final recommendation = PlaceRecommendation.fromJson(recommendationMap);
-
-    if (recommendation.isValid) {
-      recommendations.add(recommendation);
-    }
-  }
-
-  return recommendations;
-}
-
-/// Returns a whole number, or null when the value has a fractional part or is
-/// not a number.
-int? _integerValue(dynamic value) {
-  if (value is int) {
-    return value;
-  }
-
-  if (value is num && value.isFinite) {
-    final integerValue = value.toInt();
-
-    if (value == integerValue) {
-      return integerValue;
-    }
-  }
-
-  return null;
-}
+List<PlaceRecommendation> _placeRecommendationList(dynamic value) => mapList(
+  value,
+).map(PlaceRecommendation.fromJson).where((place) => place.isValid).toList();
 
 /// Returns a decimal number, or null when the value is not a normal number.
 double? _doubleValue(dynamic value) {

@@ -64,10 +64,7 @@ class PendingGpsRequest {
 }
 
 class GpsChatIntentStore {
-  GpsChatIntentStore({SharedPreferencesAsync? preferences})
-    : _preferences = preferences ?? SharedPreferencesAsync();
-
-  final SharedPreferencesAsync _preferences;
+  final _preferences = SharedPreferencesAsync();
 
   /// The storage key, which keeps requests of different accounts
   /// and chats apart.

@@ -75,7 +75,7 @@ class ConversationTurnRequest {
     required String chatId,
     ConversationDeviceLocation? deviceLocation,
     String? waitingLocationText,
-    DateTime? clientCreatedAt,
+    required DateTime clientCreatedAt,
   }) {
     return ConversationTurnRequest(
       requestId: requestId,
@@ -86,7 +86,7 @@ class ConversationTurnRequest {
       turnId: turnId,
       travellerMessageSequence: travellerMessageSequence,
       text: text,
-      clientCreatedAt: clientCreatedAt ?? DateTime.now(),
+      clientCreatedAt: clientCreatedAt,
       expectedContextRevision: expectedContextRevision,
       deviceLocation: deviceLocation,
     );
@@ -136,16 +136,6 @@ class ConversationTurnRequest {
   final ConversationDeviceLocation? deviceLocation;
 
   final String? waitingLocationText;
-
-  /// Whether every field passes the same checks as in the constructor.
-  bool get isValid {
-    try {
-      _validate();
-      return true;
-    } on FormatException {
-      return false;
-    }
-  }
 
   /// Prepares the request for the server. The expected context revision lets
   /// the backend reject an update that is based on older trip details.

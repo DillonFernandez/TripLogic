@@ -12,16 +12,9 @@ import 'package:trip_logic/widgets/trip_ui.dart';
 enum _LegalDocument { terms, privacy }
 
 class TermsPrivacyPage extends StatefulWidget {
-  const TermsPrivacyPage({
-    super.key,
-    this.onAgree,
-    this.onDecline,
-    this.initialDocument,
-  });
+  const TermsPrivacyPage({super.key, required this.initialDocument});
 
-  final VoidCallback? onAgree;
-  final VoidCallback? onDecline;
-  final String? initialDocument;
+  final String initialDocument;
 
   /// Creates the state that holds the selected document and the agreement.
   @override
@@ -81,22 +74,7 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
       return;
     }
 
-    if (widget.onAgree != null) {
-      widget.onAgree!();
-      return;
-    }
-
-    Navigator.maybePop(context, true);
-  }
-
-  /// Reports that the traveller did not agree.
-  void _decline() {
-    if (widget.onDecline != null) {
-      widget.onDecline!();
-      return;
-    }
-
-    Navigator.maybePop(context, false);
+    Navigator.pop(context, true);
   }
 
   /// Releases the notifiers.
@@ -254,7 +232,7 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
                 value: hasAccepted,
                 onChanged: (value) => _hasAccepted.value = value,
                 onAgree: _agreeAndContinue,
-                onDecline: _decline,
+                onDecline: () => Navigator.pop(context, false),
               ),
             ),
           ],

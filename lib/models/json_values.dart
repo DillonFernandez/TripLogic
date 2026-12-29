@@ -35,12 +35,22 @@ String requiredString(Map<String, dynamic> json, String fieldName) {
   return value;
 }
 
-/// Finds an enum value by its name, or null when the name is unknown.
-T? enumByName<T extends Enum>(List<T> values, String? name) {
-  for (final value in values) {
-    if (value.name == name) {
-      return value;
-    }
+/// Returns the JSON objects of a list. Anything else is skipped, and a value
+/// that is not a list counts as empty.
+Iterable<Map<String, dynamic>> mapList(dynamic value) =>
+    (value is List ? value : const [])
+        .map(mapValue)
+        .whereType<Map<String, dynamic>>();
+
+/// Returns a whole number, or null when the value has a fractional part or is
+/// not a number.
+int? integerValue(dynamic value) {
+  if (value is int) {
+    return value;
+  }
+
+  if (value is num && value.isFinite && value == value.toInt()) {
+    return value.toInt();
   }
 
   return null;

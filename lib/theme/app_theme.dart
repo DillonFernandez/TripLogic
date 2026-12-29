@@ -12,34 +12,14 @@ final ValueNotifier<ThemeMode> appThemeModeNotifier = ValueNotifier(
 /// Reads the saved theme and follows the phone's setting when none was chosen.
 Future<ThemeMode> loadThemeModePreference() async {
   final prefs = await SharedPreferences.getInstance();
-  final savedValue = prefs.getString('app_theme_mode');
-
-  switch (savedValue) {
-    case 'light':
-      return ThemeMode.light;
-    case 'dark':
-      return ThemeMode.dark;
-    case 'system':
-    default:
-      return ThemeMode.system;
-  }
+  return ThemeMode.values.asNameMap()[prefs.getString('app_theme_mode')] ??
+      ThemeMode.system;
 }
 
 /// Saves the theme choice for the next start.
 Future<void> saveThemeModePreference(ThemeMode mode) async {
   final prefs = await SharedPreferences.getInstance();
-
-  switch (mode) {
-    case ThemeMode.light:
-      await prefs.setString('app_theme_mode', 'light');
-      break;
-    case ThemeMode.dark:
-      await prefs.setString('app_theme_mode', 'dark');
-      break;
-    case ThemeMode.system:
-      await prefs.setString('app_theme_mode', 'system');
-      break;
-  }
+  await prefs.setString('app_theme_mode', mode.name);
 }
 
 class AppRadii {
@@ -57,17 +37,6 @@ class AppTheme {
   const AppTheme._();
 
   static const String font = 'Inter';
-
-  /// The soft shadow of parts that float above the page.
-  static List<BoxShadow> floatShadow(BuildContext context) => [
-    BoxShadow(
-      color: AppColors.black.withValues(
-        alpha: Theme.of(context).brightness == Brightness.dark ? .32 : .10,
-      ),
-      blurRadius: 24,
-      offset: const Offset(0, 8),
-    ),
-  ];
 
   static final ThemeData lightTheme = _build(
     Brightness.light,

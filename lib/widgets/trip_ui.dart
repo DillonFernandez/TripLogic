@@ -177,12 +177,9 @@ class TripTextScrim extends StatelessWidget {
 
 /// Keeps the phone's status bar readable while the page scrolls below it.
 class TripStatusVeil extends StatefulWidget {
-  const TripStatusVeil({super.key, required this.child, this.from = 150});
+  const TripStatusVeil({super.key, required this.child});
 
   final Widget child;
-
-  /// How far the page scrolls before the photo at its top has passed.
-  final double from;
 
   /// Creates the state that knows whether the page has been scrolled.
   @override
@@ -190,12 +187,15 @@ class TripStatusVeil extends StatefulWidget {
 }
 
 class _TripStatusVeilState extends State<TripStatusVeil> {
+  /// How far the page scrolls before the photo at its top has passed.
+  static const _from = 150;
+
   bool _scrolled = false;
 
   /// Notes when the page passes the point where the bar needs a background.
   bool _onScroll(ScrollNotification notice) {
     if (notice.depth != 0 || notice.metrics.axis != Axis.vertical) return false;
-    final scrolled = notice.metrics.pixels > widget.from;
+    final scrolled = notice.metrics.pixels > _from;
     if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
     return false;
   }
@@ -464,6 +464,38 @@ class _StatusPainter extends CustomPainter {
   @override
   bool shouldRepaint(_StatusPainter oldDelegate) =>
       oldDelegate.status != status;
+}
+
+/// A word such as "Error" or "Warning" behind the mark of its status.
+class TripStatusLabel extends StatelessWidget {
+  const TripStatusLabel(this.status, this.text, {super.key});
+
+  final AppStatus status;
+  final String text;
+
+  /// Builds the label at the start of a message.
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      TripStatusMark(status, size: 17),
+      const SizedBox(width: 9),
+      Text(text, style: Theme.of(context).textTheme.titleSmall),
+    ],
+  );
+}
+
+/// The arrow of a row that opens something.
+class TripChevron extends StatelessWidget {
+  const TripChevron({super.key});
+
+  /// Builds the arrow in the colour of quiet text.
+  @override
+  Widget build(BuildContext context) => Icon(
+    TripIcons.chevronRight,
+    size: 17,
+    color: TripColors.of(context).secondaryText,
+  );
 }
 
 /// The number of a stop or choice in a dark circle.
@@ -904,29 +936,6 @@ class TripStatusBanner extends StatelessWidget {
   );
 }
 
-/// Creates the message at the bottom of a page with the mark of its status.
-SnackBar tripStatusSnackBar(
-  BuildContext context, {
-  required String message,
-  required AppStatus status,
-  Duration duration = const Duration(seconds: 4),
-  SnackBarAction? action,
-}) => SnackBar(
-  duration: duration,
-  action: action,
-  padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-  content: Padding(
-    padding: const EdgeInsets.symmetric(vertical: 14),
-    child: Row(
-      children: [
-        TripStatusMark(status, size: 22),
-        const SizedBox(width: 14),
-        Expanded(child: Text(message)),
-      ],
-    ),
-  ),
-);
-
 /// Shows a message at the bottom and replaces the previous one.
 void showTripMessage(
   BuildContext context,
@@ -937,12 +946,20 @@ void showTripMessage(
 }) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(
-    tripStatusSnackBar(
-      context,
-      message: message,
-      status: status,
+    SnackBar(
       duration: duration,
       action: action,
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+      content: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            TripStatusMark(status, size: 22),
+            const SizedBox(width: 14),
+            Expanded(child: Text(message)),
+          ],
+        ),
+      ),
     ),
   );
 

@@ -84,7 +84,6 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
       message:
           'This clears your manual and learned preferences. Your chats and learning setting are kept.',
       actionLabel: 'Reset preferences',
-      danger: true,
     );
     if (mounted && confirmed) {
       await _save({'action': 'reset', 'confirmed': true});

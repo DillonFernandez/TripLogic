@@ -20,30 +20,18 @@ enum ConversationMessageOrigin { client, backend }
 
 enum ConversationMessageDeliveryStatus { pending, delivered, failed }
 
-/// Combines the messages on screen with newly received ones. A delivered
-/// message never goes back to pending, and "Thinking..." disappears once its
-/// turn has a reply.
-List<ConversationMessage> mergeConversationMessages(
-  Iterable<ConversationMessage> current,
-  Iterable<ConversationMessage> incoming,
+/// Puts the messages in order. "Thinking..." disappears once its turn has
+/// a reply.
+List<ConversationMessage> orderConversationMessages(
+  List<ConversationMessage> messages,
 ) {
-  final byId = {for (final message in current) message.id: message};
-  for (final message in incoming) {
-    final existing = byId[message.id];
-    if (existing != null &&
-        existing.deliveryStatus != ConversationMessageDeliveryStatus.pending &&
-        message.deliveryStatus == ConversationMessageDeliveryStatus.pending) {
-      continue;
-    }
-    byId[message.id] = message;
-  }
   final completedTurns = {
-    for (final message in byId.values)
+    for (final message in messages)
       if (message.type != ConversationMessageType.loading &&
           message.isFromTraveller == false)
         message.turnId,
   };
-  return byId.values.where((message) {
+  return messages.where((message) {
     return message.type != ConversationMessageType.loading ||
         !completedTurns.contains(message.turnId);
   }).toList()..sort((a, b) {
@@ -78,8 +66,8 @@ class ConversationMessage {
     required int sequence,
     required ConversationMessageType type,
     required String text,
-    DateTime? createdAt,
-    Map<String, dynamic> data = const <String, dynamic>{},
+    required DateTime createdAt,
+    required Map<String, dynamic> data,
   }) {
     return ConversationMessage(
       id: id,
@@ -89,7 +77,7 @@ class ConversationMessage {
       type: type,
       origin: ConversationMessageOrigin.backend,
       text: text.trim(),
-      createdAt: createdAt ?? DateTime.now(),
+      createdAt: createdAt,
       data: data,
     );
   }
@@ -114,7 +102,7 @@ class ConversationMessage {
       throw const FormatException('The stored turn identifier is invalid.');
     }
 
-    final sequence = _readStoredInteger(sequenceValue);
+    final sequence = integerValue(sequenceValue);
 
     if (sequence == null || sequence < 0) {
       throw const FormatException('The stored message sequence is invalid.');
@@ -161,16 +149,15 @@ class ConversationMessage {
       origin: origin,
       text: textValue.trim(),
       createdAt: _readStoredDateTime(data['createdAt'], fieldName: 'createdAt'),
-      editedAt: _readOptionalStoredDateTime(
-        data['editedAt'],
-        fieldName: 'editedAt',
-      ),
+      editedAt: data['editedAt'] == null
+          ? null
+          : _readStoredDateTime(data['editedAt'], fieldName: 'editedAt'),
       deliveryStatus: deliveryStatus,
       data: mapValue(data['data']) ?? const <String, dynamic>{},
       requestId: data['requestId'] is String
           ? data['requestId'] as String
           : null,
-      contextRevision: _readStoredInteger(data['contextRevision']),
+      contextRevision: integerValue(data['contextRevision']),
     );
 
     if (!message.isValid) {
@@ -245,12 +232,6 @@ class ConversationMessage {
     return deliveryStatus == ConversationMessageDeliveryStatus.failed;
   }
 
-  /// Whether the message came from the backend, which is the only accepted
-  /// source of replies.
-  bool get isTrustedBackendMessage {
-    return origin == ConversationMessageOrigin.backend;
-  }
-
   /// Only the traveller's own text messages can be edited.
   bool get canEdit {
     return isFromTraveller && type == ConversationMessageType.text;
@@ -259,21 +240,9 @@ class ConversationMessage {
   /// The place cards saved with this message. A damaged group is skipped so the
   /// others still appear.
   List<RecommendationGroup> get recommendationGroups {
-    final rawGroups = data['recommendationGroups'];
-
-    if (rawGroups is! List) {
-      return const <RecommendationGroup>[];
-    }
-
     final groups = <RecommendationGroup>[];
 
-    for (final rawGroup in rawGroups) {
-      final groupMap = mapValue(rawGroup);
-
-      if (groupMap == null) {
-        continue;
-      }
-
+    for (final groupMap in mapList(data['recommendationGroups'])) {
       try {
         final group = RecommendationGroup.fromJson(groupMap);
 
@@ -305,19 +274,6 @@ class ConversationMessage {
   }
 }
 
-/// Reads a whole number, including one that was saved as a decimal such as 3.0.
-int? _readStoredInteger(dynamic value) {
-  if (value is int) {
-    return value;
-  }
-
-  if (value is num && value.isFinite && value == value.toInt()) {
-    return value.toInt();
-  }
-
-  return null;
-}
-
 /// Finds the enum value with the saved name, or uses the fallback for unknown
 /// names from other versions.
 T _readStoredEnum<T extends Enum>(
@@ -325,17 +281,9 @@ T _readStoredEnum<T extends Enum>(
   List<T> supportedValues,
   T fallback,
 ) {
-  if (value is! String) {
-    return fallback;
-  }
-
-  for (final supportedValue in supportedValues) {
-    if (supportedValue.name == value.trim()) {
-      return supportedValue;
-    }
-  }
-
-  return fallback;
+  return value is String
+      ? supportedValues.asNameMap()[value.trim()] ?? fallback
+      : fallback;
 }
 
 /// Accepts a Firestore timestamp, a date or ISO text, because messages reach
@@ -358,16 +306,4 @@ DateTime _readStoredDateTime(dynamic value, {required String fieldName}) {
   }
 
   throw FormatException('The stored $fieldName value is invalid.');
-}
-
-/// Reads a date that may be missing, such as the time of an edit.
-DateTime? _readOptionalStoredDateTime(
-  dynamic value, {
-  required String fieldName,
-}) {
-  if (value == null) {
-    return null;
-  }
-
-  return _readStoredDateTime(value, fieldName: fieldName);
 }

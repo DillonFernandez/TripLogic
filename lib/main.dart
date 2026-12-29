@@ -9,6 +9,7 @@ import 'package:trip_logic/pages/main/home.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/auth_shell.dart' show noTransitionRoute;
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 import 'firebase_options.dart';
@@ -82,11 +83,7 @@ class AuthGate extends StatelessWidget {
   /// Removing the old stack also prevents Back from reopening private screens.
   static void resetNavigation(BuildContext context) {
     Navigator.of(context).pushAndRemoveUntil<void>(
-      PageRouteBuilder<void>(
-        pageBuilder: (_, _, _) => const AuthGate(),
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: Duration.zero,
-      ),
+      noTransitionRoute<void>(const AuthGate()),
       (_) => false,
     );
   }
