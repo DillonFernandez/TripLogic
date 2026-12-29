@@ -38,8 +38,8 @@ def sri_lanka_now() -> datetime:
 
 # Finds a problem with the dates or times, such as a start in the past or beyond the forecast
 # period, and words it as a question.
-def window_problem(data: Mapping[str, Any], *, now: datetime | None = None) -> str | None:
-    current = (now or sri_lanka_now()).astimezone(SRI_LANKA_TIMEZONE)
+def window_problem(data: Mapping[str, Any]) -> str | None:
+    current = sri_lanka_now().astimezone(SRI_LANKA_TIMEZONE)
     first, last = current.date(), current.date() + timedelta(days=MAXIMUM_RECOMMENDATION_DAYS)
     start, end = data.get("trip_start_date"), data.get("trip_end_date")
     for label, value in (("start", start), ("end", end)):

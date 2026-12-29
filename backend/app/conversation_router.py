@@ -143,7 +143,7 @@ from app.conversation_alternatives import AlternativeRequest, alternative_reques
 from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
 from app.conversation_time_parser import QUANTITY_PATTERN, parse_duration_seconds
 from app.conversation_decisions import (
-    MODE_QUESTION, TRIP_DECISION_QUESTION, trip_decision, validate_requested_action,
+    ANSWERING_INTENTS, MODE_QUESTION, TRIP_DECISION_QUESTION, trip_decision, validate_requested_action,
 )
 from app.conversation_store import (
     ConversationInProgress,
@@ -166,7 +166,6 @@ from app.firebase import firestore_db
 from app.weather import weather_relay
 
 logger = logging.getLogger(__name__)
-_ANSWERING_INTENTS = frozenset({"requestAdvice", "askTravelQuestion", "socialChat"})
 
 router = APIRouter(
     prefix="/conversation",
@@ -558,7 +557,7 @@ def _asks_question_only(interpretation: ConversationInterpretation) -> bool:
         not interpretation.context_patch.model_dump(exclude_none=True)
         and (interpretation.weather_query is not None or bool(interpretation.memory_updates)
              or interpretation.assistant_reply is not None
-             and interpretation.response_intent.value in _ANSWERING_INTENTS)
+             and interpretation.response_intent.value in ANSWERING_INTENTS)
     )
 
 
@@ -1429,7 +1428,7 @@ async def _process_conversation_turn(
                 and not updated_context.is_confirmed
                 and re.search(r"\b(?:build|make|create|plan|show|give)\b.*\b(?:itinerary|route|schedule|plan)\b", planning_text, re.I)):
             reply = None
-        answers_message = reply is not None and interpretation.response_intent.value in _ANSWERING_INTENTS
+        answers_message = reply is not None and interpretation.response_intent.value in ANSWERING_INTENTS
         if reply is None and unverified_notice is not None:
             reply, answers_message = unverified_notice, True
         elif (answers_message and updated_context.request_groups and build_next_question(updated_context) is not None
@@ -1857,24 +1856,9 @@ async def _process_conversation_turn(
         next_action = (ConversationNextAction.ASK_QUESTION if interpretation.requires_user_confirmation
                        else ConversationNextAction.NONE)
 
-    elif (
+    elif updated_context.is_ready_for_confirmation and (
         confirmation_facts_changed
-        and updated_context.is_ready_for_confirmation
-    ):
-        updated_context = _awaiting_confirmation(updated_context)
-        assistant_text = updated_context.confirmation_summary
-        message_type = ConversationMessageType.CONFIRMATION
-        next_action = ConversationNextAction.REQUEST_CONFIRMATION
-
-    elif confirmation_facts_changed and next_question is not None:
-        assistant_text = next_question
-        message_type = ConversationMessageType.TEXT
-        next_action = ConversationNextAction.ASK_QUESTION
-
-    elif (
-        updated_context.is_ready_for_confirmation
-        and next_question is None
-        and not updated_context.is_confirmed
+        or (next_question is None and not updated_context.is_confirmed)
     ):
         updated_context = _awaiting_confirmation(updated_context)
         assistant_text = updated_context.confirmation_summary

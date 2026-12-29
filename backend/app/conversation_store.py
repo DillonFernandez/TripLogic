@@ -56,6 +56,14 @@ class ConversationState:
     turn_reads: tuple[Future, Future] | None = None
 
 
+# Creates the error for data that Firestore cannot deliver right now.
+def _unavailable(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=detail,
+    )
+
+
 # Reads several documents in one step and returns them in the order asked for.
 def _read_together(transaction: Any, *references: Any) -> list[Any]:
     found = {snapshot.reference.path: snapshot for snapshot in transaction.get_all(list(references))}
@@ -145,23 +153,9 @@ def get_processed_response(
         chat_snapshot = chat_reference.get()
         request_snapshot = request_read.result()
     except GoogleAPICallError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to read the conversation at this time.",
-        ) from error
+        raise _unavailable("Unable to read the conversation at this time.") from error
 
-    if not chat_snapshot.exists:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="The conversation was not found.",
-        )
-
-    _validate_chat_owner(
-        chat_data=chat_snapshot.to_dict() or {},
-        uid=uid,
-    )
-    if (chat_snapshot.to_dict() or {}).get("pendingEdit"):
-        raise HTTPException(status_code=409, detail="A conversation edit is being saved.")
+    _usable_chat(chat_snapshot, uid)
 
     if not request_snapshot.exists:
         return None
@@ -202,25 +196,9 @@ def load_conversation_state(
     try:
         chat_snapshot = chat_reference.get()
     except GoogleAPICallError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to read the conversation at this time.",
-        ) from error
+        raise _unavailable("Unable to read the conversation at this time.") from error
 
-    if not chat_snapshot.exists:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="The conversation was not found.",
-        )
-
-    chat_data = chat_snapshot.to_dict() or {}
-
-    _validate_chat_owner(
-        chat_data=chat_data,
-        uid=uid,
-    )
-    if chat_data.get("pendingEdit"):
-        raise HTTPException(status_code=409, detail="A conversation edit is being saved.")
+    chat_data = _usable_chat(chat_snapshot, uid)
 
     context_revision = _read_context_revision(chat_data)
 
@@ -285,10 +263,7 @@ def _load_recent_messages(
             .stream()
         )
     except GoogleAPICallError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to load recent conversation messages.",
-        ) from error
+        raise _unavailable("Unable to load recent conversation messages.") from error
 
     collected_messages: list[tuple[int, str]] = []
 
@@ -323,10 +298,7 @@ def _load_recent_messages(
                 )
             )
     except GoogleAPICallError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to load recent conversation messages.",
-        ) from error
+        raise _unavailable("Unable to load recent conversation messages.") from error
 
     collected_messages.sort(key=lambda item: item[0])
 
@@ -349,10 +321,7 @@ def validate_traveller_message(
     try:
         message_snapshot = message_read.result() if message_read else message_reference.get()
     except GoogleAPICallError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to read the traveller message at this time.",
-        ) from error
+        raise _unavailable("Unable to read the traveller message at this time.") from error
 
     if not message_snapshot.exists:
         raise HTTPException(
@@ -495,11 +464,6 @@ def _retire_chat(transaction: Any, chat: Any, uid: str) -> bool:
     return True
 
 
-# Loads the saved cards directly from Firestore.
-def load_saved_pages(state: ConversationState) -> dict | None:
-    return _recommendation_pages_reference(state).get().to_dict()
-
-
 # Returns the saved cards if they still fit the trip and are unchanged.
 def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict]] | None:
     if state.historical_pages is not None:
@@ -517,10 +481,7 @@ def load_recommendation_pages(state: ConversationState) -> tuple[dict, list[dict
         if matches_pool(paging, groups):
             return restored, strip_retired_card_data(groups)
     except GoogleAPICallError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to read saved recommendations at this time.",
-        ) from error
+        raise _unavailable("Unable to read saved recommendations at this time.") from error
     return None
 
 
@@ -560,10 +521,7 @@ def persist_conversation_response(
             ),
         ) from error
     except GoogleAPICallError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to save the conversation at this time.",
-        ) from error
+        raise _unavailable("Unable to save the conversation at this time.") from error
 
 
 # Saves the reply, the trip and the cards in one step, so a chat never holds only half of them.
@@ -595,20 +553,7 @@ def _persist_response_transaction(
         transaction, chat_reference, message_reference, request_reference, loading_reference, pages_reference,
     )
 
-    if not chat_snapshot.exists:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="The conversation was not found.",
-        )
-
-    chat_data = chat_snapshot.to_dict() or {}
-
-    _validate_chat_owner(
-        chat_data=chat_data,
-        uid=state.uid,
-    )
-    if chat_data.get("pendingEdit"):
-        raise HTTPException(status_code=409, detail="A conversation edit is being saved.")
+    chat_data = _usable_chat(chat_snapshot, state.uid)
 
     if request_snapshot.exists:
         return _read_stored_response(
@@ -701,7 +646,6 @@ def _persist_response_transaction(
             turn_checkpoint(state, request, strip_retired_card_data(current_pages)),
         )
 
-    response = response.model_copy(update={"suggested_chat_title": None})
     response_payload = response.model_dump(
         by_alias=True,
         mode="json",
@@ -909,6 +853,27 @@ def _validate_chat_owner(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this conversation.",
         )
+
+
+# Returns the data of a chat that may be used now. The chat must exist, belong to the traveller
+# and have no edit that is still being saved.
+def _usable_chat(chat_snapshot: Any, uid: str) -> dict[str, Any]:
+    if not chat_snapshot.exists:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The conversation was not found.",
+        )
+
+    chat_data = chat_snapshot.to_dict() or {}
+
+    _validate_chat_owner(
+        chat_data=chat_data,
+        uid=uid,
+    )
+    if chat_data.get("pendingEdit"):
+        raise HTTPException(status_code=409, detail="A conversation edit is being saved.")
+
+    return chat_data
 
 
 # Checks that the saved message is the one the app sent, including its position and text.

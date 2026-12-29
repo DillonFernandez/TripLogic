@@ -168,7 +168,7 @@ def _undelivered_checkpoint(
             return None
     else:
         saved = {"context": state.context.model_dump(mode="json", by_alias=True),
-                 "pages": strip_retired_card_data(store.load_saved_pages(state))}
+                 "pages": strip_retired_card_data(state.checkpoint_pages)}
     return {**saved, "travellerMessageId": request.traveller_message_id,
             "travellerMessageSequence": request.traveller_message_sequence}
 
@@ -251,7 +251,6 @@ def persist_historical_edit(
     store._validate_response_matches_request(request=request, response=response)
     if response.context_revision != edit.state.context_revision + 1:
         raise ValueError("An edit must advance the conversation revision.")
-    response = response.model_copy(update={"suggested_chat_title": None})
     try:
         previous = _begin_edit(store.firestore_db.transaction(), edit, request, response, pages)
         if previous is not None:

@@ -9,10 +9,11 @@ from typing import Any
 
 from app.conversation_models import TravelContext
 from app.conversation_itinerary_builder import MAXIMUM_ITINERARY_STOPS
-from app.conversation_recommendation_pages import _normalize, _terms
+from app.conversation_recommendation_pages import _terms
 from app.recommendation_models import SRI_LANKA_TIMEZONE
 from app.recommendation_warnings import suitability_warnings
 from app.sri_lanka_boundary import is_supported_coordinate
+from app.traveller_preferences import _normalize
 from app.venue_accessibility import assess_venue_accessibility
 
 _COMMAND = re.compile(r"^(?:please\s+)?(choose|select|pick|include|add|remove|drop|replace|swap|keep)\s+(.+)$", re.I)

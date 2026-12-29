@@ -33,12 +33,10 @@ def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value) and value >= 0
 
 
-# Works out the weather risk for every hour. Open-Meteo gives rain and gusts for the hour that has
-# just ended, so they belong to the hour before their time stamp.
-def _hourly_risk(payload: dict) -> dict[datetime, str]:
+# Returns each full hour of a forecast in Sri Lankan time with its values.
+def _hour_rows(payload: dict) -> Iterable[tuple[datetime, dict]]:
     if payload.get("timezone") != "Asia/Colombo":
-        return {}
-    hours: dict[datetime, dict] = {}
+        return
     for row in payload.get("hourly", []):
         try:
             stamp = datetime.fromisoformat(row["time"])
@@ -48,6 +46,14 @@ def _hourly_risk(payload: dict) -> dict[datetime, str]:
             stamp = stamp.astimezone(SRI_LANKA_TIMEZONE).replace(tzinfo=None)
         if stamp.minute or stamp.second or stamp.microsecond:
             continue
+        yield stamp, row
+
+
+# Works out the weather risk for every hour. Open-Meteo gives rain and gusts for the hour that has
+# just ended, so they belong to the hour before their time stamp.
+def _hourly_risk(payload: dict) -> dict[datetime, str]:
+    hours: dict[datetime, dict] = {}
+    for stamp, row in _hour_rows(payload):
         instant = hours.setdefault(stamp, {})
         for source, target in (("wind_speed_10m", "windSpeedMaxKmh"), ("visibility", "visibilityMinMeters")):
             if _number(row.get(source)):
@@ -69,18 +75,8 @@ def _hourly_risk(payload: dict) -> dict[datetime, str]:
 # Returns the risk, conditions, temperature and chance of rain for every hour. The chance of rain
 # also belongs to the hour before its time stamp.
 def _hourly_forecast(payload: dict) -> dict[datetime, ForecastHour]:
-    if payload.get("timezone") != "Asia/Colombo":
-        return {}
     values = {stamp: {"risk": risk} for stamp, risk in _hourly_risk(payload).items()}
-    for row in payload.get("hourly", []):
-        try:
-            stamp = datetime.fromisoformat(row["time"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if stamp.tzinfo is not None:
-            stamp = stamp.astimezone(SRI_LANKA_TIMEZONE).replace(tzinfo=None)
-        if stamp.minute or stamp.second or stamp.microsecond:
-            continue
+    for stamp, row in _hour_rows(payload):
         code, temperature, probability = (row.get(key) for key in (
             "weather_code", "temperature_2m", "precipitation_probability",
         ))

@@ -5,10 +5,9 @@ from __future__ import annotations
 import re
 
 from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS
-from app.conversation_decisions import MODE_SUPPORT
+from app.conversation_decisions import ANSWERING_INTENTS, MODE_SUPPORT
 
 UNCLEAR_DETAIL = "Which trip detail should I use?"
-_ANSWER_INTENTS = {"requestAdvice", "askTravelQuestion", "socialChat"}
 
 _UNSUPPORTED_CLAIMS = re.compile(
     r"[$€£]\s*\d|\b(?:lkr|usd|eur|gbp|rs\.?)\s*\d|\d[\d,.]*\s*(?:lkr|usd|eur|gbp|rupees?|dollars?|euros?)\b"
@@ -105,7 +104,7 @@ def grounded_reply(message: str, proposed: str | None, intent: str, evidence: st
         kept = supported_prose(proposed, f"{evidence} {message}")
         if kept and (kept == proposed.strip() or len(kept) >= max(40, len(proposed) * 0.4)):
             return kept
-    if intent not in _ANSWER_INTENTS:
+    if intent not in ANSWERING_INTENTS:
         return None
     text = message.casefold()
     if intent == "socialChat":

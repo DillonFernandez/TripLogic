@@ -26,19 +26,9 @@ _GENERIC_ACTIVITIES = {
 _EXCLUSION = re.compile(r"\b(?:avoid|avoiding|no|not|without|exclude)\b", re.I)
 
 
-# Reduces a reply to plain lower-case words, so quotes, dashes and punctuation do not matter.
-def _normalize_reply_text(text: str) -> str:
-    normalized = text.casefold().replace("’", "'").replace("“", '"').replace("”", '"')
-    normalized = normalized.replace("—", " ").replace("–", " ")
-    normalized = normalized.replace("'", "")
-    normalized = re.sub(r"[^a-z0-9\s]", " ", normalized)
-    normalized = re.sub(r"\s+", " ", normalized)
-    return normalized.strip()
-
-
 # Tells whether the traveller says that anything is fine.
 def is_no_specific_preference_reply(text: str) -> bool:
-    normalized = _normalize_reply_text(text)
+    normalized = normalize_attraction_intent_text(text)
     if not normalized:
         return False
 
@@ -166,7 +156,7 @@ def provider_preferences(
 
 # Shortens a cuisine to its name, so "Indian food" equals "Indian".
 def food_cuisine_key(value: str) -> str:
-    return re.sub(r" (?:cuisine|food|restaurants?)$", "", _normalize_reply_text(value))
+    return re.sub(r" (?:cuisine|food|restaurants?)$", "", normalize_attraction_intent_text(value))
 
 
 # Returns the cuisine or food that an exclusion such as "no seafood" is about.
@@ -191,8 +181,8 @@ def activity_interests(group: TravelRequestGroup) -> list[str]:
         values = [group.query]
     return [
         value for value in values
-        if _normalize_reply_text(strip_generic_attraction_signals(value)) not in _GENERIC_ACTIVITIES
-        and (activity_presets((value,)) or not _MOOD_ONLY.fullmatch(_normalize_reply_text(value)))
+        if normalize_attraction_intent_text(strip_generic_attraction_signals(value)) not in _GENERIC_ACTIVITIES
+        and (activity_presets((value,)) or not _MOOD_ONLY.fullmatch(normalize_attraction_intent_text(value)))
     ]
 
 

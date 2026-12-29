@@ -9,6 +9,7 @@ from typing import Any
 
 from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS, TravelContext
 from app.conversation_legacy_fields import strip_retired_card_data
+from app.traveller_preferences import _normalize
 
 PAGE_SIZE = 3
 GROUP_QUESTION = "Which recommendation group would you like to see more of?"
@@ -32,11 +33,6 @@ _REJECTION = re.compile(
     r"|none of (?:these|those)(?: (.+?))? (?:suits?|works? for) me"
     r"|reject (?:these|those)(?: (.+))?)"
 )
-
-
-# Reduces text to lower-case words.
-def _normalize(value: str) -> str:
-    return " ".join(re.findall(r"[\w]+", value.casefold()))
 
 
 # Returns the meaningful words in singular form, so "temple" and "temples" match.

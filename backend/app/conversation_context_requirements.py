@@ -64,7 +64,7 @@ def compute_missing_fields(
             missing_fields.append(MISSING_DAILY_END_TIME)
 
     simple_route_independent_discovery = (
-        _is_simple_route_independent_discovery(context)
+        is_simple_route_independent_discovery(context)
     )
 
     if (
@@ -82,7 +82,7 @@ def compute_missing_fields(
 
 # Tells whether the trip only asks for places to be listed. Such a search needs no travel mode
 # or traveller type.
-def _is_simple_route_independent_discovery(
+def is_simple_route_independent_discovery(
     context: TravelContext,
 ) -> bool:
     return (

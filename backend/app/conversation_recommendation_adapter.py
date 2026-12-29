@@ -15,6 +15,7 @@ from app.conversation_models import (
     TravelRequestGroup,
     TravelRequestKind,
 )
+from app.conversation_context_requirements import is_simple_route_independent_discovery
 from app.conversation_itinerary_timing import overall_allowance_seconds
 from app.conversation_preference_rules import (
     activity_interests,
@@ -109,19 +110,7 @@ def build_recommendation_tasks(
         if route_location is not None
         else None
     )
-    simple_route_independent_discovery = (
-        not context.requires_complete_itinerary
-        and bool(context.request_groups)
-        and all(
-            group.kind
-            in {
-                TravelRequestKind.ATTRACTION,
-                TravelRequestKind.HOTEL,
-                TravelRequestKind.RESTAURANT,
-            }
-            for group in context.request_groups
-        )
-    )
+    simple_route_independent_discovery = is_simple_route_independent_discovery(context)
     travel_mode = _resolve_travel_mode(
         context,
         required=not simple_route_independent_discovery,

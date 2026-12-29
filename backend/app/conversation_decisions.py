@@ -11,6 +11,7 @@ from app.conversation_extraction_models import (
 )
 from app.conversation_models import ConversationDeviceLocation, TravelContext
 
+ANSWERING_INTENTS = frozenset({"requestAdvice", "askTravelQuestion", "socialChat"})
 TRIP_DECISION_QUESTION = "Would you like to modify the current trip or start a new trip?"
 MODE_SUPPORT = "Trip Logic supports driving, walking and cycling, as well as wheelchair routing."
 MODE_QUESTION = (
@@ -144,7 +145,7 @@ def validate_requested_action(
             "I could not match that to a place on a current displayed card. "
             "Which place name or card number do you mean? Your trip details are unchanged."
         )
-    if action is Action.UNKNOWN and interpretation.weather_query is None and not interpretation.memory_updates and interpretation.response_intent.value not in {"requestAdvice", "askTravelQuestion", "socialChat"}:
+    if action is Action.UNKNOWN and interpretation.weather_query is None and not interpretation.memory_updates and interpretation.response_intent.value not in ANSWERING_INTENTS:
         return ActionValidation("Sorry, I didn't quite catch that. What would you like to plan or know about Sri Lanka?")
     if (action is Action.START_NEW_TRIP and (context.request_groups or context.booked_planning_base)
             and not context.awaiting_trip_decision and traveller_message is not None
