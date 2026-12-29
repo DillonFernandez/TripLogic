@@ -140,47 +140,23 @@ def _number_or_none(
     return float(value)
 
 
-# Joins several texts in lower case for a keyword search.
-def _normalized_text(
-    values: list[str],
-) -> str:
-    return " ".join(value.strip().lower() for value in values if value.strip())
-
-
-# Collects the recorded and matched types of a place as one text.
+# Collects the recorded and matched types of a place as one lower-case text for a keyword search.
 def _candidate_category_text(
     candidate: dict[str, Any],
 ) -> str:
     category_names: list[str] = []
 
-    raw_categories = candidate.get("categories")
+    for field in ("categories", "matchedCategories"):
+        raw_categories = candidate.get(field)
 
-    if isinstance(raw_categories, list):
-        for category in raw_categories:
-            if not isinstance(category, dict):
-                continue
+        if isinstance(raw_categories, list):
+            category_names.extend(
+                category["name"]
+                for category in raw_categories
+                if isinstance(category, dict) and isinstance(category.get("name"), str)
+            )
 
-            category_name = category.get("name")
-
-            if isinstance(category_name, str):
-                category_names.append(category_name)
-
-    raw_matched_categories = candidate.get("matchedCategories")
-
-    if isinstance(
-        raw_matched_categories,
-        list,
-    ):
-        for category in raw_matched_categories:
-            if not isinstance(category, dict):
-                continue
-
-            category_name = category.get("name")
-
-            if isinstance(category_name, str):
-                category_names.append(category_name)
-
-    return _normalized_text(category_names)
+    return " ".join(name.strip().lower() for name in category_names if name.strip())
 
 
 # Decides from its types whether a place is indoors, outdoors, both or unknown.
@@ -336,19 +312,23 @@ def _weather_entries_for_window(
     ]
 
 
+# Collects the numbers recorded in one field.
+def _field_values(
+    entries: list[dict[str, Any]],
+    field_name: str,
+) -> list[float]:
+    return [
+        float(value) for entry in entries if is_number(value := entry.get(field_name))
+    ]
+
+
 # Returns the highest value of a field and ignores missing ones.
 def _maximum_value(
     entries: list[dict[str, Any]],
     field_name: str,
 ) -> float | None:
-    values = [
-        float(value) for entry in entries if is_number(value := entry.get(field_name))
-    ]
-
-    if not values:
-        return None
-
-    return max(values)
+    values = _field_values(entries, field_name)
+    return max(values) if values else None
 
 
 # Returns the lowest value of a field and ignores missing ones.
@@ -356,14 +336,8 @@ def _minimum_value(
     entries: list[dict[str, Any]],
     field_name: str,
 ) -> float | None:
-    values = [
-        float(value) for entry in entries if is_number(value := entry.get(field_name))
-    ]
-
-    if not values:
-        return None
-
-    return min(values)
+    values = _field_values(entries, field_name)
+    return min(values) if values else None
 
 
 # Returns the average of a field and ignores missing values.
@@ -371,14 +345,8 @@ def _average_value(
     entries: list[dict[str, Any]],
     field_name: str,
 ) -> float | None:
-    values = [
-        float(value) for entry in entries if is_number(value := entry.get(field_name))
-    ]
-
-    if not values:
-        return None
-
-    return sum(values) / len(values)
+    values = _field_values(entries, field_name)
+    return sum(values) / len(values) if values else None
 
 
 # Adds up a field and ignores missing values.
@@ -386,14 +354,8 @@ def _sum_values(
     entries: list[dict[str, Any]],
     field_name: str,
 ) -> float | None:
-    values = [
-        float(value) for entry in entries if is_number(value := entry.get(field_name))
-    ]
-
-    if not values:
-        return None
-
-    return sum(values)
+    values = _field_values(entries, field_name)
+    return sum(values) if values else None
 
 
 # Sums up the forecast for the visit. Returns None when there is no usable data.
@@ -878,16 +840,7 @@ def _minutes_text(minutes: float) -> str:
 def _travel_mode_label(
     travel_mode: str,
 ) -> str:
-    labels = {
-        "driving": "car",
-        "walking": "walking",
-        "cycling": "cycling",
-    }
-
-    return labels.get(
-        travel_mode,
-        travel_mode,
-    )
+    return "car" if travel_mode == "driving" else travel_mode
 
 
 # Explains why a place is recommended and names everything that could not be checked.
@@ -1061,28 +1014,6 @@ def _uses_generic_attraction_discovery(
     )
 
 
-# Identifies a search, so an equal one is sent only once.
-def _provider_search_identity(
-    provider_filter: PlaceFilter,
-    *,
-    latitude: float,
-    longitude: float,
-    near: str | None,
-    radius: int,
-    limit: int,
-) -> tuple[Any, ...]:
-    return (
-        provider_filter.query,
-        tuple(sorted(provider_filter.category_ids)),
-        latitude,
-        longitude,
-        near,
-        radius,
-        limit,
-        "RELEVANCE",
-    )
-
-
 # Takes places from each search in turn, so every interest is represented.
 def _fair_candidate_ids(
     search_place_ids: list[list[str]],
@@ -1128,19 +1059,13 @@ async def _collect_candidates(
             else locality_name
         )
 
+    # An equal search is sent only once. Only the words and the types can differ here.
     unique_provider_filters: list[PlaceFilter] = []
     unique_search_index_by_identity: dict[tuple[Any, ...], int] = {}
     logical_to_unique_search_indexes: list[int] = []
 
     for provider_filter, _ in provider_searches:
-        search_identity = _provider_search_identity(
-            provider_filter,
-            latitude=request.location.latitude,
-            longitude=request.location.longitude,
-            near=near,
-            radius=radius,
-            limit=provider_result_limit,
-        )
+        search_identity = (provider_filter.query, tuple(sorted(provider_filter.category_ids)))
         unique_search_index = unique_search_index_by_identity.get(search_identity)
 
         if unique_search_index is None:
@@ -1632,17 +1557,6 @@ async def _load_weather_summary_for_coordinates(
     )
 
 
-# Loads the forecast for the search area.
-async def _load_location_weather_summary(
-    request: RecommendationRequest,
-) -> dict[str, Any] | None:
-    return await _load_weather_summary_for_coordinates(
-        request,
-        latitude=request.location.latitude,
-        longitude=request.location.longitude,
-    )
-
-
 # Loads the forecast of all places at the same time.
 async def _load_candidate_weather_information(
     request: RecommendationRequest,
@@ -1886,7 +1800,11 @@ async def generate_recommendations(
         candidates,
     )
 
-    location_weather_task = _load_location_weather_summary(request)
+    location_weather_task = _load_weather_summary_for_coordinates(
+        request,
+        latitude=request.location.latitude,
+        longitude=request.location.longitude,
+    )
 
     candidate_weather_task = _load_candidate_weather_information(
         request,

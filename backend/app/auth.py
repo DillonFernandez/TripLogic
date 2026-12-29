@@ -16,6 +16,15 @@ bearer_security = HTTPBearer(
 )
 
 
+# Creates the error for a request without a valid sign-in.
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 # Checks the sign-in token and returns its data. The revocation check calls Google, so it runs
 # in a thread and does not hold up other requests. Ten seconds of tolerance cover a clock
 # slightly behind Google's.
@@ -26,11 +35,7 @@ async def get_current_user(
     ],
 ) -> dict[str, Any]:
     if credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing authentication token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _unauthorized("Missing authentication token.")
 
     try:
         decoded_token = await run_in_threadpool(
@@ -42,48 +47,24 @@ async def get_current_user(
         )
 
     except auth.ExpiredIdTokenError as error:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication token has expired.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from error
+        raise _unauthorized("Authentication token has expired.") from error
 
     except auth.RevokedIdTokenError as error:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication token has been revoked.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from error
+        raise _unauthorized("Authentication token has been revoked.") from error
 
     except auth.UserDisabledError as error:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="This user account has been disabled.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from error
+        raise _unauthorized("This user account has been disabled.") from error
 
     except auth.InvalidIdTokenError as error:
         logging.getLogger(__name__).warning("Rejected ID token: %s", error)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from error
+        raise _unauthorized("Invalid authentication token.") from error
 
     except Exception as error:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Unable to verify authentication token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from error
+        raise _unauthorized("Unable to verify authentication token.") from error
 
     uid = decoded_token.get("uid")
 
     if not isinstance(uid, str) or not uid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication token does not contain a user ID.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _unauthorized("Authentication token does not contain a user ID.")
 
     return decoded_token

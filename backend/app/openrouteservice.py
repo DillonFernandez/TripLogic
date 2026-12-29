@@ -72,29 +72,10 @@ def _extract_error_message(
         return None
 
     error = payload.get("error")
-
-    if isinstance(error, str):
-        normalized_error = error.strip()
-
-        if normalized_error:
-            return normalized_error
-
-    if isinstance(error, dict):
-        message = error.get("message")
-
-        if isinstance(message, str):
-            normalized_message = message.strip()
-
-            if normalized_message:
-                return normalized_message
-
-    message = payload.get("message")
-
-    if isinstance(message, str):
-        normalized_message = message.strip()
-
-        if normalized_message:
-            return normalized_message
+    nested = error.get("message") if isinstance(error, dict) else None
+    for text in (error, nested, payload.get("message")):
+        if isinstance(text, str) and text.strip():
+            return text.strip()
 
     return None
 

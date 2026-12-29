@@ -1,7 +1,6 @@
 """Assesses recorded accessibility information for a venue."""
 
 import json
-import math
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
@@ -10,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
+from app.coordinates import distance_metres
 from app.sri_lanka_boundary import is_supported_coordinate
 
 Status = Literal["supported", "limited", "unsuitable", "unknown"]
@@ -97,12 +97,7 @@ class Venue:
             or not is_supported_coordinate(lat, lon)
         ):
             return False
-        dlat = math.radians(lat - self.latitude)
-        dlon = math.radians(lon - self.longitude)
-        h = math.sin(dlat / 2) ** 2 + (
-            math.cos(math.radians(lat)) * math.cos(math.radians(self.latitude)) * math.sin(dlon / 2) ** 2
-        )
-        return 12_742_000 * math.asin(math.sqrt(min(h, 1))) <= self.radius_metres
+        return distance_metres(lat, lon, self.latitude, self.longitude) <= self.radius_metres
 
 
 # Loads the access records once.

@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.config import get_settings
+from app.coordinates import distance_metres
 from app.place_address import display_address, town_names
 from app.place_quality import (
     confirmed_metres, confirmed_names, disputed_attraction, disputed_eatery, disputed_place, distinct_words,
@@ -30,6 +31,7 @@ FAR_PIN_METERS = 25000
 _ONE_OF_A_KIND = re.compile(r"\b(?:national park|elephant orphanage)\b", re.IGNORECASE)
 MAXIMUM_SEARCH_RADIUS_METERS = 100000
 MAXIMUM_SEARCH_RESULTS = 50
+NAMED_VENUE_RADIUS_METERS = 10000
 ATTRIBUTION = ("Overture Maps Foundation · © OpenStreetMap contributors · "
                "https://www.openstreetmap.org/copyright · "
                "https://github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222")
@@ -43,13 +45,6 @@ def _key(value):
 # Turns a type name into its ID.
 def _category(label):
     return re.sub("[^a-z0-9]", "", label.lower())
-
-
-# Returns the distance between two points in metres.
-def _distance(y, x, lat, lon):
-    dy, dx = math.radians(y-lat), math.radians(x-lon)
-    a = math.sin(dy/2)**2 + math.cos(math.radians(y))*math.cos(math.radians(lat))*math.sin(dx/2)**2
-    return 12742000 * math.asin(min(1, math.sqrt(a)))
 
 
 # Returns all type IDs a record answers to, so a Buddhist temple is also found as
@@ -102,7 +97,7 @@ def _mapped_beaches(name):
                         (lon+1e-4,lon-1e-4,lat+1e-4,lat-1e-4,lon,lat)).fetchone()[0] > 10:
                     continue
                 record = dict(id=uid,name=found,latitude=lat,longitude=lon,locality=locality or None)
-                near = next((c for c in clusters if _distance(lat,lon,c[0]["latitude"],c[0]["longitude"]) <= 3000), None)
+                near = next((c for c in clusters if distance_metres(lat,lon,c[0]["latitude"],c[0]["longitude"]) <= 3000), None)
                 if near is None:
                     clusters.append([record])
                 else:
@@ -148,7 +143,7 @@ def _misplaced_copies(*indexes):
     for pair in names.values():
         if len(pair) == 2:
             rounded = [spots[round(y,5), round(x,5)] >= 5 for _,y,x in pair]
-            if rounded[0] != rounded[1] and _distance(*pair[0][1:], *pair[1][1:]) <= MISPLACED_COPY_METERS:
+            if rounded[0] != rounded[1] and distance_metres(*pair[0][1:], *pair[1][1:]) <= MISPLACED_COPY_METERS:
                 copies.add(pair[rounded.index(True)][0])
     return frozenset(copies)
 
@@ -178,15 +173,15 @@ def _pins_far_from_address(overture, osm):
     wrong = set()
     for uid, name, label, y, x, locality, address in sights:
         if (label == "Mountain" and (spots := peaks.get(_peak_key(name)))
-                and min(_distance(y, x, *spot) for spot in spots) > 10_000):
+                and min(distance_metres(y, x, *spot) for spot in spots) > 10_000):
             wrong.add(uid)
             continue
         pins = towns.get(address, ())
         if len(pins) < 20 or address in {locality, "new town"}:
             continue
         centre = median(pin[0] for pin in pins), median(pin[1] for pin in pins)
-        if (sum(_distance(*centre, *pin) < 12_000 for pin in pins) >= len(pins) * 0.7
-                and min(_distance(y, x, *pin) for pin in pins) > 15_000):
+        if (sum(distance_metres(*centre, *pin) < 12_000 for pin in pins) >= len(pins) * 0.7
+                and min(distance_metres(y, x, *pin) for pin in pins) > 15_000):
             wrong.add(uid)
     return wrong
 
@@ -213,13 +208,13 @@ def _wrong_pins(overture, osm):
                 wrong.add(uid)
             elif kind == "attraction" and label not in {"National Park", "Nature Preserve"}:
                 spots = mapped.get(distinct_words(name), ())
-                if len(spots) == 1 and 150 < _distance(y, x, *spots[0]) <= MISPLACED_COPY_METERS:
+                if len(spots) == 1 and 150 < distance_metres(y, x, *spots[0]) <= MISPLACED_COPY_METERS:
                     wrong.add(uid)
-                elif (len(spots) == 1 and _distance(y, x, *spots[0]) > FAR_PIN_METERS
+                elif (len(spots) == 1 and distance_metres(y, x, *spots[0]) > FAR_PIN_METERS
                         and (_ONE_OF_A_KIND.search(name) or label == "Beach" and towns & set(_key(name).split()))):
                     wrong.add(uid)
             elif (_ONE_OF_A_KIND.search(name) and len(spots := mapped.get(distinct_words(name), ())) == 1
-                    and _distance(y, x, *spots[0]) > FAR_PIN_METERS):
+                    and distance_metres(y, x, *spots[0]) > FAR_PIN_METERS):
                 wrong.add(uid)
     return frozenset(wrong | _pins_far_from_address(overture, osm))
 
@@ -251,7 +246,7 @@ def _pinned_twice(*indexes):
             continue
         else:
             metres = {"restaurant": 500, "hotel": 10_000}.get(kind, 5000)
-        if _distance(*pair[0][2:], *pair[1][2:]) <= metres:
+        if distance_metres(*pair[0][2:], *pair[1][2:]) <= metres:
             twice[key, kind] = metres
     return twice
 
@@ -301,11 +296,11 @@ class _KeptPlaces:
                  **dict.fromkeys(confirmed_names(name), confirmed_metres(label))}
         for other, metres in reach.items():
             for a,b,value in self._names.get(other, ()):
-                if _distance(y,x,a,b) <= metres:
+                if distance_metres(y,x,a,b) <= metres:
                     return value
         if bare := without_town(name, self._towns):
             for a,b,metres,record,value,town in self._bare.get(bare[0], ()):
-                if (_distance(y,x,a,b) <= min(repeated_name_metres(name, label), metres)
+                if (distance_metres(y,x,a,b) <= min(repeated_name_metres(name, label), metres)
                         and (not town or not bare[1] or town == bare[1]) and not kept_apart(name, record[0])):
                     return value
         return None
@@ -317,11 +312,11 @@ class _KeptPlaces:
         if (value := self._named_alike(name, label, y, x)) is not None:
             return value
         for a,b,metres,record,value in self._spelled.get(spelling_key(name) or (), ()):
-            if _distance(y,x,a,b) <= min(same_place_metres(label), metres) and not kept_apart(name, record[0]):
+            if distance_metres(y,x,a,b) <= min(same_place_metres(label), metres) and not kept_apart(name, record[0]):
                 return value
         for cell in self._around(label, y, x):
             for a,b,_,record,value in self._cells.get(cell, ()):
-                if same_place((name,label), record, _distance(y,x,a,b), self._towns):
+                if same_place((name,label), record, distance_metres(y,x,a,b), self._towns):
                     return value
         return None
 
@@ -416,7 +411,7 @@ def _venues(name, lat, lon, radius):
                 if (not wanted <= set(key.split()) or uid in left_out or disputed_place(uid, found, label)
                         or station and "station" not in key):
                     continue
-                if lat is not None and _distance(y, x, lat, lon) > radius:
+                if lat is not None and distance_metres(y, x, lat, lon) > radius:
                     continue
                 rows.append((len(key), -priority, uid, row))
     groups = {}
@@ -431,12 +426,12 @@ def _venues(name, lat, lon, radius):
 
 # Finds places whose names hold every distinct word asked for, anywhere in Sri Lanka or
 # around one point.
-async def named_venues(name, *, latitude=None, longitude=None, radius=10000):
+async def named_venues(name, *, latitude=None, longitude=None):
     """Places whose names hold every distinct word asked for, anywhere in Sri Lanka
     or around one point.
     """
     try:
-        return await asyncio.to_thread(_venues, name, latitude, longitude, radius)
+        return await asyncio.to_thread(_venues, name, latitude, longitude, NAMED_VENUE_RADIUS_METERS)
     except (sqlite3.Error,OSError) as exc:
         raise HTTPException(503, "Places are unavailable right now. Please try again.") from exc
 
@@ -478,7 +473,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 if (kind == "attraction" and disputed_attraction(uid, name, label)
                         or kind == "restaurant" and disputed_eatery(name, label)):
                     continue
-                dist = _distance(y,x,lat,lon)
+                dist = distance_metres(y,x,lat,lon)
                 if dist > radius:
                     continue
                 words = {plurals.get(word, word)
@@ -500,7 +495,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                                 r[5][3] != true_label(r[5][1], r[5][3]), *r)):
         _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
         nearby = seen.setdefault((identity,kind), [])
-        if any(_distance(y,x,a,b) <= 35 for a,b in nearby):
+        if any(distance_metres(y,x,a,b) <= 35 for a,b in nearby):
             continue
         sort = "attraction" if kind == "other" else kind
         same = places.get(sort) or places.setdefault(sort, _KeptPlaces(sort))

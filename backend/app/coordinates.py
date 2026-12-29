@@ -1,5 +1,6 @@
 """Checks numbers and coordinates received from requests and providers."""
 
+import math
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -19,3 +20,11 @@ def validate_coordinates(latitude: float, longitude: float) -> None:
                                for label, value, limit in checks if not -limit <= value <= limit), None)
     if problem is not None:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=problem)
+
+
+# Returns the distance between two points in metres.
+def distance_metres(latitude: float, longitude: float, other_latitude: float, other_longitude: float) -> float:
+    dy, dx = math.radians(latitude-other_latitude), math.radians(longitude-other_longitude)
+    a = (math.sin(dy/2)**2
+         + math.cos(math.radians(latitude))*math.cos(math.radians(other_latitude))*math.sin(dx/2)**2)
+    return 12742000 * math.asin(min(1, math.sqrt(a)))

@@ -422,19 +422,19 @@ class RecommendationRequest(BaseModel):
     def validate_request_type(
         self,
     ) -> "RecommendationRequest":
-        if self.recommendation_type == "attraction":
-            if self.visit_date is not None:
-                self._validate_supported_date(
-                    self.visit_date,
-                    field_name="visitDate",
-                )
+        if self.recommendation_type in {"attraction", "restaurant"} and self.visit_date is not None:
+            self._validate_supported_date(
+                self.visit_date,
+                field_name="visitDate",
+            )
 
-            if self.visit_date is not None and self.start_time is not None:
+            if self.start_time is not None:
                 self._validate_future_visit_time(
                     self.visit_date,
                     self.start_time,
                 )
 
+        if self.recommendation_type == "attraction":
             if (
                 self.check_in_date is not None
                 or self.check_out_date is not None
@@ -447,18 +447,6 @@ class RecommendationRequest(BaseModel):
             return self
 
         if self.recommendation_type == "restaurant":
-            if self.visit_date is not None:
-                self._validate_supported_date(
-                    self.visit_date,
-                    field_name="visitDate",
-                )
-
-            if self.visit_date is not None and self.start_time is not None:
-                self._validate_future_visit_time(
-                    self.visit_date,
-                    self.start_time,
-                )
-
             if (
                 self.check_in_date is not None
                 or self.check_out_date is not None
