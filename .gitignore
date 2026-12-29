@@ -19,7 +19,7 @@ app.*.map.json
 .kotlin/
 .firebase/
 
-# Python caches, virtual environments and coverage data of the backend.
+# Python and notebook caches, virtual environments and coverage data.
 __pycache__/
 *.pyc
 .venv/
@@ -27,6 +27,7 @@ venv/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.ipynb_checkpoints/
 .coverage
 
 # Editor settings, which differ on every computer.
@@ -37,14 +38,16 @@ venv/
 .vscode/
 .history
 
-# Log files and temporary copies.
+# Log files, memory dumps of the Android build and temporary copies.
 *.log
+*.hprof
 *.swp
 *.bak
 *.tmp
 
-# Compiled Java files and leftovers from macOS and Flutter tools.
+# Compiled Java files and leftovers from Windows, macOS and Flutter tools.
 *.class
+Thumbs.db
 .DS_Store
 migrate_working_dir/
 
