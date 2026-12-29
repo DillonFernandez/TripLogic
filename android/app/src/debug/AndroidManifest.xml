@@ -1,7 +1,5 @@
-<!-- Lets debug builds use the internet and reach a local backend. -->
+<!-- Lets debug builds reach a local backend. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-    <uses-permission android:name="android.permission.INTERNET" />
 
     <application android:networkSecurityConfig="@xml/network_security_config" />
 
