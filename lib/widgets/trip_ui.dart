@@ -1,22 +1,231 @@
-// Provides the shared buttons, cards and labels used across the app.
+// Provides the shared buttons, cards, fields and labels used across the app.
 
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/theme/trip_icons.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
 
 const String tripAppIconAsset = 'lib/assets/images/startup/app_icon.png';
 
-enum TripCircleStyle {
-  surface,
+/// Shows one of the bundled photos, darker in the dark theme. Screen readers
+/// skip it, because it only decorates.
+class TripPhotoView extends StatelessWidget {
+  const TripPhotoView(
+    this.photo, {
+    super.key,
+    this.alignment = Alignment.center,
+    this.shade = true,
+  });
 
-  glass,
+  final TripPhoto photo;
+  final Alignment alignment;
+  final bool shade;
 
-  accent,
-
-  primary,
+  /// Draws the photo no larger than the space it fills, which saves memory.
+  @override
+  Widget build(BuildContext context) {
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => Image.asset(
+        photo.asset,
+        fit: BoxFit.cover,
+        width: constraints.maxWidth,
+        height: constraints.maxHeight,
+        alignment: alignment,
+        cacheWidth: constraints.maxWidth <= 200
+            ? (constraints.maxWidth * ratio * 1.6).round().clamp(1, 1280)
+            : null,
+        excludeFromSemantics: true,
+        gaplessPlayback: true,
+        frameBuilder: (_, child, frame, synchronous) => synchronous
+            ? child
+            : AnimatedOpacity(
+                opacity: frame == null ? 0 : 1,
+                duration: const Duration(milliseconds: 220),
+                child: child,
+              ),
+        color: shade && Theme.of(context).brightness == Brightness.dark
+            ? TripColors.of(context).photoShade
+            : null,
+        colorBlendMode: BlendMode.srcATop,
+      ),
+    );
+  }
 }
+
+/// A photo that stands on the bottom of its space below an open sky, which
+/// leaves a calm area for a headline.
+class TripSkyPhoto extends StatelessWidget {
+  const TripSkyPhoto(
+    this.photo, {
+    super.key,
+    required this.sky,
+    this.horizon = .14,
+    this.blend = .24,
+    this.alignment = Alignment.topCenter,
+  });
+
+  final TripPhoto photo;
+  final Color sky;
+
+  /// Where the photo starts, as a share of the height.
+  final double horizon;
+
+  /// How much of the height the sky needs to turn into the photo.
+  final double blend;
+  final Alignment alignment;
+
+  /// Builds the sky with the photo in front of it. The dark theme uses the
+  /// same night sky everywhere.
+  @override
+  Widget build(BuildContext context) {
+    final colour = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF1B2038)
+        : sky;
+    return ColoredBox(
+      color: colour,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Stack(
+          children: [
+            Positioned.fill(
+              top: constraints.maxHeight * horizon,
+              child: TripPhotoView(photo, alignment: alignment),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: constraints.maxHeight * horizon - 1,
+              height: constraints.maxHeight * blend,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const [0, .45, 1],
+                    colors: [
+                      colour,
+                      colour.withValues(alpha: .72),
+                      colour.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Fades whatever is behind it into the page, from clear to the page colour.
+class TripPhotoFade extends StatelessWidget {
+  const TripPhotoFade({super.key, this.from = .5, this.veil = 0});
+
+  final double from;
+
+  /// How strongly the top is softened so that text on the photo is readable.
+  final double veil;
+
+  /// Builds the fade over the full size of the photo.
+  @override
+  Widget build(BuildContext context) {
+    final page = TripColors.of(context).background;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0, from * .75, from, from + (1 - from) * .55, 1],
+            colors: [
+              page.withValues(alpha: veil),
+              page.withValues(alpha: veil * .45),
+              page.withValues(alpha: .06),
+              page.withValues(alpha: .62),
+              page,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Darkens the lower part of a photo so that white text on it is readable.
+class TripTextScrim extends StatelessWidget {
+  const TripTextScrim({super.key});
+
+  /// Builds the shade over the full size of the photo.
+  @override
+  Widget build(BuildContext context) => const IgnorePointer(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: [.15, .55, 1],
+          colors: [Color(0x00000000), Color(0x66000000), Color(0xBF000000)],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Keeps the phone's status bar readable while the page scrolls below it.
+class TripStatusVeil extends StatefulWidget {
+  const TripStatusVeil({super.key, required this.child, this.from = 150});
+
+  final Widget child;
+
+  /// How far the page scrolls before the photo at its top has passed.
+  final double from;
+
+  /// Creates the state that knows whether the page has been scrolled.
+  @override
+  State<TripStatusVeil> createState() => _TripStatusVeilState();
+}
+
+class _TripStatusVeilState extends State<TripStatusVeil> {
+  bool _scrolled = false;
+
+  /// Notes when the page passes the point where the bar needs a background.
+  bool _onScroll(ScrollNotification notice) {
+    if (notice.depth != 0 || notice.metrics.axis != Axis.vertical) return false;
+    final scrolled = notice.metrics.pixels > widget.from;
+    if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
+    return false;
+  }
+
+  /// Builds the page with a strip behind the status bar.
+  @override
+  Widget build(BuildContext context) => NotificationListener(
+    onNotification: _onScroll,
+    child: Stack(
+      children: [
+        widget.child,
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: MediaQuery.paddingOf(context).top,
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _scrolled ? .94 : 0,
+              duration: const Duration(milliseconds: 160),
+              child: ColoredBox(color: TripColors.of(context).background),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+enum TripCircleStyle { surface, glass }
 
 class TripCircleButton extends StatelessWidget {
   const TripCircleButton({
@@ -25,8 +234,8 @@ class TripCircleButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.style = TripCircleStyle.surface,
-    this.size = 48,
-    this.iconSize = 22,
+    this.size = 44,
+    this.iconSize = 21,
     this.child,
   });
 
@@ -40,252 +249,246 @@ class TripCircleButton extends StatelessWidget {
   final Widget? child;
 
   /// Builds a round icon button. The label also serves screen readers, and the
-  /// glass style blurs the photo behind it.
+  /// touch area is never smaller than 48.
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final (Color background, Color foreground) = switch (style) {
-      TripCircleStyle.surface => (AppTheme.card(colors), colors.onSurface),
-      TripCircleStyle.glass => (
-        AppColors.white.withValues(alpha: .16),
-        AppColors.white,
-      ),
-      TripCircleStyle.accent => (AppTheme.accent, AppTheme.onAccent),
-      TripCircleStyle.primary => (colors.primary, colors.onPrimary),
-    };
-
-    Widget button = Material(
-      color: background,
-      shape: CircleBorder(
-        side: style == TripCircleStyle.glass
-            ? BorderSide(color: AppColors.white.withValues(alpha: .24))
-            : style == TripCircleStyle.surface
-            ? BorderSide(color: AppTheme.subtleBorder(colors))
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        customBorder: const CircleBorder(),
-        child: SizedBox.square(
-          dimension: size,
-          child: Center(
-            child: child ?? Icon(icon, size: iconSize, color: foreground),
+    final colors = TripColors.of(context);
+    final glass = style == TripCircleStyle.glass;
+    final button = TripGlass(
+      enabled: glass,
+      shape: BoxShape.circle,
+      child: Material(
+        color: glass ? AppColors.transparent : colors.surface2,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          child: SizedBox.square(
+            dimension: size,
+            child: Center(
+              child: child ?? Icon(icon, size: iconSize, color: colors.text),
+            ),
           ),
         ),
       ),
     );
 
-    if (style == TripCircleStyle.glass) {
-      button = ClipOval(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onPressed,
+        child: Padding(
+          padding: EdgeInsets.all(size < 48 ? (48 - size) / 2 : 0),
           child: button,
         ),
-      );
-    } else if (style == TripCircleStyle.surface) {
-      button = DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: AppTheme.softShadow(colors, strength: .7),
-        ),
-        child: button,
-      );
-    }
+      ),
+    );
+  }
+}
 
-    return Tooltip(message: tooltip, child: button);
+/// A see-through surface for controls that lie on a photo.
+class TripGlass extends StatelessWidget {
+  const TripGlass({
+    super.key,
+    required this.child,
+    this.shape = BoxShape.rectangle,
+    this.enabled = true,
+  });
+
+  final Widget child;
+  final BoxShape shape;
+  final bool enabled;
+
+  /// Blurs the photo behind the child. Without a photo it only shows the child.
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    final colors = TripColors.of(context);
+    final circle = shape == BoxShape.circle;
+    final surface = BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.glass,
+          shape: shape,
+          borderRadius: circle ? null : AppRadii.pillAll,
+          border: Border.all(color: colors.glassBorder),
+        ),
+        child: child,
+      ),
+    );
+    return circle
+        ? ClipOval(child: surface)
+        : ClipRRect(borderRadius: AppRadii.pillAll, child: surface);
   }
 }
 
 class TripBrandMark extends StatelessWidget {
-  const TripBrandMark({super.key, this.size = 40, this.ring = true});
+  const TripBrandMark({super.key, this.size = 40});
 
   final double size;
-  final bool ring;
 
-  /// Draws the app icon in a circle. Screen readers skip it, because the
+  /// Draws the app logo in a circle. Screen readers skip it, because the
   /// name is nearby.
   @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: Container(
-        width: size,
-        height: size,
-        padding: EdgeInsets.all(size * .16),
-        decoration: BoxDecoration(
-          color: AppColors.primary,
-          shape: BoxShape.circle,
-          border: ring
-              ? Border.all(color: AppColors.brandTint, width: size * .05)
-              : null,
-        ),
-        child: Image.asset(
-          tripAppIconAsset,
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.medium,
-        ),
-      ),
-    );
-  }
-}
-
-class TripGlassPill extends StatelessWidget {
-  const TripGlassPill({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.fromLTRB(5, 5, 16, 5),
-    this.semanticsLabel,
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final String? semanticsLabel;
-
-  /// Builds a see-through pill for use on photos.
-  @override
-  Widget build(BuildContext context) {
-    final pill = ClipRRect(
-      borderRadius: AppRadii.pillAll,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: AppColors.white.withValues(alpha: .14),
-            borderRadius: AppRadii.pillAll,
-            border: Border.all(color: AppColors.white.withValues(alpha: .22)),
-          ),
-          child: Padding(padding: padding, child: child),
-        ),
-      ),
-    );
-
-    if (semanticsLabel == null) return pill;
-    return Semantics(
-      label: semanticsLabel,
-      child: ExcludeSemantics(child: pill),
-    );
-  }
-}
-
-class TripBrandBadge extends StatelessWidget {
-  const TripBrandBadge({
-    super.key,
-    required this.label,
-    required this.semanticsLabel,
-    this.icon,
-  });
-
-  final String label;
-  final String semanticsLabel;
-
-  final IconData? icon;
-
-  /// Builds a pill with the page name, using the app icon when no other
-  /// icon is given.
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return TripGlassPill(
-      semanticsLabel: semanticsLabel,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon == null)
-            const TripBrandMark(size: 32, ring: false)
-          else
-            Container(
-              width: 32,
-              height: 32,
-              decoration: const BoxDecoration(
-                color: AppColors.primary,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 17, color: AppColors.white),
-            ),
-          const SizedBox(width: 10),
-          Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: AppColors.white,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class TripAccentHeadline extends StatelessWidget {
-  const TripAccentHeadline({
-    super.key,
-    required this.lead,
-    required this.accent,
-    this.style,
-    this.maxLines,
-  });
-
-  final String lead;
-  final String accent;
-  final TextStyle? style;
-  final int? maxLines;
-
-  /// Builds a headline whose second part has the accent colour.
-  @override
-  Widget build(BuildContext context) {
-    final base =
-        style ??
-        Theme.of(
-          context,
-        ).textTheme.displaySmall?.copyWith(color: AppColors.white);
-    return Text.rich(
-      TextSpan(
-        style: base,
-        children: [
-          TextSpan(text: lead),
-          TextSpan(
-            text: accent,
-            style: const TextStyle(color: AppColors.brandTint),
-          ),
-        ],
-      ),
-      maxLines: maxLines,
-    );
-  }
-}
-
-class TripIconTile extends StatelessWidget {
-  const TripIconTile({
-    super.key,
-    required this.icon,
-    this.size = 42,
-    this.iconSize,
-    this.color,
-    this.background,
-  });
-
-  final IconData icon;
-  final double size;
-  final double? iconSize;
-  final Color? color;
-  final Color? background;
-
-  /// Builds a small square behind an icon.
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: background ?? AppTheme.iconSurface(colors),
-        borderRadius: BorderRadius.all(Radius.circular(size * .34)),
+      padding: EdgeInsets.all(size * .1),
+      decoration: const BoxDecoration(
+        color: AppColors.primary,
+        shape: BoxShape.circle,
       ),
-      child: Icon(
-        icon,
-        size: iconSize ?? size * .5,
-        color: color ?? colors.onSurfaceVariant,
+      child: Image.asset(
+        tripAppIconAsset,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+      ),
+    ),
+  );
+}
+
+/// The quiet style of buttons next to a main action, such as Cancel.
+ButtonStyle tripQuietButton(
+  BuildContext context, {
+  bool onPopup = false,
+  double height = 54,
+}) {
+  final colors = TripColors.of(context);
+  return FilledButton.styleFrom(
+    backgroundColor: onPopup ? colors.popupField : colors.surface2,
+    foregroundColor: colors.text,
+    disabledBackgroundColor: onPopup ? colors.popupField : colors.surface2,
+    disabledForegroundColor: colors.secondaryText,
+    minimumSize: Size(64, height),
+  );
+}
+
+/// The style of buttons that delete something.
+ButtonStyle tripDangerButton() => FilledButton.styleFrom(
+  backgroundColor: AppColors.error,
+  foregroundColor: AppColors.white,
+);
+
+class TripSpinner extends StatelessWidget {
+  const TripSpinner({super.key, this.size = 20});
+
+  final double size;
+
+  /// Builds the small progress ring used in buttons and status cards.
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CircularProgressIndicator(strokeWidth: size < 24 ? 2.2 : 2.6),
+  );
+}
+
+/// The round or triangular mark of a message that something worked or failed.
+class TripStatusMark extends StatelessWidget {
+  const TripStatusMark(this.status, {super.key, this.size = 20});
+
+  final AppStatus status;
+  final double size;
+
+  /// Draws the mark. The text next to it already says what happened.
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: CustomPaint(
+      size: Size.square(size),
+      painter: _StatusPainter(status),
+    ),
+  );
+}
+
+class _StatusPainter extends CustomPainter {
+  const _StatusPainter(this.status);
+
+  final AppStatus status;
+
+  /// Draws a tick on green, or an exclamation mark on red or amber. The mark
+  /// on amber is dark, because white would be hard to see.
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final fill = Paint()..color = status.color;
+    final mark = Paint()
+      ..color = status == AppStatus.warning ? AppColors.ink : AppColors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s * .1
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    if (status == AppStatus.warning) {
+      final triangle = Path()
+        ..moveTo(s * .5, s * .13)
+        ..lineTo(s * .92, s * .86)
+        ..lineTo(s * .08, s * .86)
+        ..close();
+      canvas
+        ..drawPath(triangle, fill)
+        ..drawPath(
+          triangle,
+          Paint()
+            ..color = status.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = s * .13
+            ..strokeJoin = StrokeJoin.round,
+        )
+        ..drawLine(Offset(s * .5, s * .39), Offset(s * .5, s * .59), mark)
+        ..drawLine(Offset(s * .5, s * .74), Offset(s * .5, s * .741), mark);
+      return;
+    }
+
+    canvas.drawCircle(size.center(Offset.zero), s / 2, fill);
+    if (status == AppStatus.success) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(s * .3, s * .52)
+          ..lineTo(s * .44, s * .65)
+          ..lineTo(s * .7, s * .37),
+        mark,
+      );
+    } else {
+      canvas
+        ..drawLine(Offset(s * .5, s * .27), Offset(s * .5, s * .54), mark)
+        ..drawLine(Offset(s * .5, s * .72), Offset(s * .5, s * .721), mark);
+    }
+  }
+
+  /// Draws again only when the status has changed.
+  @override
+  bool shouldRepaint(_StatusPainter oldDelegate) =>
+      oldDelegate.status != status;
+}
+
+/// The number of a stop or choice in a dark circle.
+class TripNumberMark extends StatelessWidget {
+  const TripNumberMark(this.number, {super.key});
+
+  final String number;
+
+  /// Builds the circle, which keeps its size when the text is enlarged.
+  @override
+  Widget build(BuildContext context) {
+    final colors = TripColors.of(context);
+    return Container(
+      width: 26,
+      height: 26,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: colors.text, shape: BoxShape.circle),
+      child: Text(
+        number,
+        textScaler: TextScaler.noScaling,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: colors.background,
+          fontWeight: FontWeight.w600,
+          height: 1,
+        ),
       ),
     );
   }
@@ -298,145 +501,205 @@ class TripCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(18),
     this.color,
     this.onTap,
-    this.radius = AppRadii.large,
-    this.border = true,
+    this.radius = AppRadii.cardAll,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final Color? color;
   final VoidCallback? onTap;
-  final double radius;
-  final bool border;
+  final BorderRadius radius;
 
   /// Builds the standard card. It reacts to taps only when an action is given.
   @override
+  Widget build(BuildContext context) => Material(
+    color: color ?? TripColors.of(context).surface1,
+    borderRadius: radius,
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(padding: padding, child: child),
+    ),
+  );
+}
+
+/// A photo with a title on it, used for chats and trip ideas.
+class TripPhotoTile extends StatelessWidget {
+  const TripPhotoTile({
+    super.key,
+    required this.photo,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+    this.width,
+    this.selected = false,
+  });
+
+  final Widget photo;
+  final String title;
+  final String? subtitle;
+  final double? width;
+  final bool selected;
+  final VoidCallback onTap;
+
+  /// Builds the tile. The selected one has an outline and a tick.
+  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: color ?? AppTheme.card(colors),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(radius)),
-        side: border
-            ? BorderSide(color: AppTheme.subtleBorder(colors))
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: onTap == null
-          ? Padding(padding: padding, child: child)
-          : InkWell(
-              onTap: onTap,
-              child: Padding(padding: padding, child: child),
+    final text = Theme.of(context).textTheme;
+    final tile = ClipRRect(
+      borderRadius: AppRadii.cardAll,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          photo,
+          const TripTextScrim(),
+          Padding(
+            padding: const EdgeInsets.all(15),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleSmall?.copyWith(color: AppColors.white),
+                  ),
+                ),
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(
+                      color: AppColors.white,
+                      height: 1.25,
+                    ),
+                  ),
+              ],
             ),
+          ),
+          if (selected)
+            const Positioned(
+              top: 12,
+              right: 12,
+              child: CircleAvatar(
+                radius: 12.5,
+                backgroundColor: AppColors.primary,
+                child: Icon(TripIcons.check, size: 14, color: AppColors.white),
+              ),
+            ),
+          Material(
+            color: AppColors.transparent,
+            child: InkWell(onTap: onTap),
+          ),
+        ],
+      ),
+    );
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: SizedBox(
+        width: width,
+        child: selected
+            ? Stack(
+                clipBehavior: Clip.none,
+                fit: StackFit.expand,
+                children: [
+                  tile,
+                  Positioned(
+                    left: -4,
+                    right: -4,
+                    top: -4,
+                    bottom: -4,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: const BorderRadius.all(
+                            Radius.circular(26),
+                          ),
+                          border: Border.all(
+                            color: TripColors.of(context).link,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : tile,
+      ),
     );
   }
 }
 
 class TripSectionTitle extends StatelessWidget {
-  const TripSectionTitle({super.key, required this.title});
+  const TripSectionTitle(this.title, {super.key, this.subtitle});
 
   final String title;
+  final String? subtitle;
 
   /// Builds a section title that screen readers announce as a heading.
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-          ),
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(title, style: text.titleLarge?.copyWith(fontSize: 21.5)),
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 3),
+          Text(subtitle!, style: text.bodySmall),
         ],
-      ),
+      ],
     );
   }
 }
 
-enum TripTagTone { neutral, accent, primary, success, warning, error }
-
-class TripTag extends StatelessWidget {
-  const TripTag({
+/// A line of text behind a small status mark, such as a form error.
+class TripStatusLine extends StatelessWidget {
+  const TripStatusLine(
+    this.text, {
     super.key,
-    required this.label,
-    this.icon,
-    this.tone = TripTagTone.neutral,
-    this.dense = false,
+    this.status = AppStatus.error,
+    this.markSize = 17,
   });
 
-  final String label;
-  final IconData? icon;
-  final TripTagTone tone;
-  final bool dense;
+  final String text;
+  final AppStatus status;
+  final double markSize;
 
-  /// Builds a small label in the colours of its meaning.
+  /// Builds the line and lets screen readers announce it when it appears.
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final brightness = theme.brightness;
-    final (Color background, Color foreground) = switch (tone) {
-      TripTagTone.neutral => (colors.surfaceContainerHigh, colors.onSurface),
-      TripTagTone.accent => (AppTheme.accent, AppTheme.onAccent),
-      TripTagTone.primary => (colors.primary, colors.onPrimary),
-      TripTagTone.success => _status(AppStatus.success, brightness, colors),
-      TripTagTone.warning => _status(AppStatus.warning, brightness, colors),
-      TripTagTone.error => _status(AppStatus.error, brightness, colors),
-    };
-
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: dense ? 9 : 11,
-        vertical: dense ? 4 : 6,
-      ),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: AppRadii.pillAll,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: dense ? 13 : 15, color: foreground),
-            SizedBox(width: dense ? 4 : 6),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: foreground,
-                fontSize: dense ? 11.5 : 12.5,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Blends the status colour into the card colour, so the label stays
-  /// soft but readable.
-  static (Color, Color) _status(
-    AppStatus status,
-    Brightness brightness,
-    ColorScheme colors,
-  ) {
-    final color = status.background(brightness);
-    return (
-      Color.alphaBlend(color.withValues(alpha: .14), AppTheme.card(colors)),
-      color,
-    );
-  }
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: TripStatusMark(status, size: markSize),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.labelMedium),
+        ),
+      ],
+    ),
+  );
 }
 
 class TripSegment<T> {
-  const TripSegment({required this.value, required this.label, this.icon});
+  const TripSegment({required this.value, required this.label});
 
   final T value;
   final String label;
-  final IconData? icon;
 }
 
 class TripSegmentedControl<T> extends StatelessWidget {
@@ -445,21 +708,17 @@ class TripSegmentedControl<T> extends StatelessWidget {
     required this.segments,
     required this.selected,
     required this.onSelected,
-    this.trackColor,
   });
 
   final List<TripSegment<T>> segments;
   final T selected;
   final ValueChanged<T> onSelected;
 
-  final Color? trackColor;
-
   /// Builds the sliding switch between options. Taps on the selected segment
   /// are reported too, so the caller decides what they do.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final colors = TripColors.of(context);
     final count = segments.length;
     final selectedIndex = segments
         .indexWhere((segment) => segment.value == selected)
@@ -467,30 +726,38 @@ class TripSegmentedControl<T> extends StatelessWidget {
     final x = count == 1 ? 0.0 : -1 + 2 * selectedIndex / (count - 1);
 
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 56),
+      constraints: const BoxConstraints(minHeight: 48),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: trackColor ?? AppTheme.controlSurface(colors),
+          color: colors.surface2,
           borderRadius: AppRadii.pillAll,
         ),
         child: Padding(
-          padding: const EdgeInsets.all(5),
+          padding: const EdgeInsets.all(4),
           child: Stack(
             alignment: Alignment.center,
             children: [
               Positioned.fill(
                 child: AnimatedAlign(
-                  duration: const Duration(milliseconds: 280),
-                  curve: Curves.easeInOutCubic,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
                   alignment: Alignment(x, 0),
                   child: FractionallySizedBox(
                     widthFactor: 1 / count,
                     heightFactor: 1,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: colors.primary,
+                        color: colors.selectedTab,
                         borderRadius: AppRadii.pillAll,
-                        boxShadow: AppTheme.softShadow(colors, strength: .8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.black.withValues(alpha: .08),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -500,11 +767,35 @@ class TripSegmentedControl<T> extends StatelessWidget {
                 children: [
                   for (final segment in segments)
                     Expanded(
-                      child: _SegmentButton(
-                        label: segment.label,
-                        icon: segment.icon,
+                      child: Semantics(
+                        button: true,
                         selected: segment.value == selected,
+                        label: segment.label,
                         onTap: () => onSelected(segment.value),
+                        excludeSemantics: true,
+                        child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: () => onSelected(segment.value),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            child: Center(
+                              child: Text(
+                                segment.label,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(
+                                      fontWeight: segment.value == selected
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: segment.value == selected
+                                          ? colors.text
+                                          : colors.secondaryText,
+                                    ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                 ],
@@ -517,108 +808,36 @@ class TripSegmentedControl<T> extends StatelessWidget {
   }
 }
 
-class _SegmentButton extends StatelessWidget {
-  const _SegmentButton({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.icon,
-  });
-
-  final String label;
-  final IconData? icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  /// Builds one option as a single button for screen readers.
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final foreground = selected ? colors.onPrimary : colors.onSurface;
-
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      excludeSemantics: true,
-      child: Material(
-        color: AppColors.transparent,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 17, color: foreground),
-                  const SizedBox(width: 7),
-                ],
-                Flexible(
-                  child: AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 200),
-                    style: (theme.textTheme.labelLarge ?? const TextStyle())
-                        .copyWith(
-                          color: foreground,
-                          fontWeight: selected
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                        ),
-                    child: Text(
-                      label,
-                      maxLines: 2,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class TripDialogHeader extends StatelessWidget {
-  const TripDialogHeader({
-    super.key,
-    required this.icon,
-    required this.title,
-    this.accentColor,
-  });
+/// A round icon with a line of text for a page or list without content.
+class TripEmptyState extends StatelessWidget {
+  const TripEmptyState({super.key, required this.icon, required this.title});
 
   final IconData icon;
   final String title;
 
-  final Color? accentColor;
-
-  /// Builds the title of a dialog with its icon, in red for actions
-  /// that delete something.
+  /// Builds the icon above its text.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Row(
+    final colors = TripColors.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        TripIconTile(
-          icon: icon,
-          size: 46,
-          color: accentColor ?? AppTheme.onAccentSoft(colors),
-          background:
-              accentColor?.withValues(alpha: .12) ??
-              AppTheme.accentSoft(colors),
+        Container(
+          width: 88,
+          height: 88,
+          decoration: BoxDecoration(
+            color: colors.messageTint,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 34, color: colors.link),
         ),
-        const SizedBox(width: 14),
-        Expanded(
+        const SizedBox(height: 18),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 250),
           child: Text(
             title,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              color: colors.onSurface,
-            ),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
           ),
         ),
       ],
@@ -626,80 +845,140 @@ class TripDialogHeader extends StatelessWidget {
   }
 }
 
+/// One grey placeholder that stands for content that is still loading.
+class TripBone extends StatelessWidget {
+  const TripBone({
+    super.key,
+    this.width,
+    required this.height,
+    this.radius = AppRadii.pillAll,
+  });
+
+  final double? width;
+  final double height;
+  final BorderRadius radius;
+
+  /// Builds the placeholder in the colour of quiet surfaces.
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: TripColors.of(context).surface2,
+      borderRadius: radius,
+    ),
+  );
+}
+
+/// The message shown inside the side menu, which would cover a normal one.
 class TripStatusBanner extends StatelessWidget {
   const TripStatusBanner({
     super.key,
     required this.message,
     required this.status,
-    required this.icon,
   });
 
   final String message;
   final AppStatus status;
-  final IconData icon;
 
-  /// Builds a status message inside the side menu, which screen readers read
-  /// out as it appears.
+  /// Builds the message, which screen readers read out as it appears.
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final foreground = AppStatus.foreground(theme.brightness);
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: status.background(theme.brightness),
-          borderRadius: AppRadii.mediumAll,
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: foreground, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: foreground,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: TripCard(
+      radius: AppRadii.fieldAll,
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          TripStatusMark(status),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.labelMedium,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
-/// Creates the message at the bottom of a page in the colours of its status.
+/// Creates the message at the bottom of a page with the mark of its status.
 SnackBar tripStatusSnackBar(
   BuildContext context, {
   required String message,
   required AppStatus status,
-  required IconData icon,
   Duration duration = const Duration(seconds: 4),
-}) {
-  final theme = Theme.of(context);
-  final foreground = AppStatus.foreground(theme.brightness);
-  return SnackBar(
-    behavior: SnackBarBehavior.floating,
-    duration: duration,
-    backgroundColor: status.background(theme.brightness),
-    content: Row(
+  SnackBarAction? action,
+}) => SnackBar(
+  duration: duration,
+  action: action,
+  padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+  content: Padding(
+    padding: const EdgeInsets.symmetric(vertical: 14),
+    child: Row(
       children: [
-        Icon(icon, color: foreground),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            message,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: foreground,
-              fontWeight: FontWeight.w700,
+        TripStatusMark(status, size: 22),
+        const SizedBox(width: 14),
+        Expanded(child: Text(message)),
+      ],
+    ),
+  ),
+);
+
+/// Shows a message at the bottom and replaces the previous one.
+void showTripMessage(
+  BuildContext context,
+  String message, {
+  AppStatus status = AppStatus.error,
+  Duration duration = const Duration(seconds: 4),
+  SnackBarAction? action,
+}) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(
+    tripStatusSnackBar(
+      context,
+      message: message,
+      status: status,
+      duration: duration,
+      action: action,
+    ),
+  );
+
+/// A page title under a back button on a plain page.
+class TripPlainHeader extends StatelessWidget {
+  const TripPlainHeader(this.title, {super.key});
+
+  final String title;
+
+  /// Builds the back button with the large title below it.
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    bottom: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TripCircleButton(
+            icon: TripIcons.back,
+            tooltip: 'Back',
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.headlineLarge,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

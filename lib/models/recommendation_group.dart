@@ -137,6 +137,8 @@ class PlaceRecommendation {
     this.constraintChecks = const <RecommendationConstraintCheck>[],
     this.suitabilityWarnings = const <RecommendationWarning>[],
     this.rank,
+    this.latitude,
+    this.longitude,
   }) : categories = List<RecommendationPlaceCategory>.unmodifiable(categories);
 
   /// Reads one place card. Old cards with a 24-digit ID come from a retired
@@ -215,6 +217,8 @@ class PlaceRecommendation {
             ),
       ),
       rank: _integerValue(json['rank']),
+      latitude: _doubleValue(json['latitude']),
+      longitude: _doubleValue(json['longitude']),
     );
   }
 
@@ -237,6 +241,8 @@ class PlaceRecommendation {
   final List<RecommendationConstraintCheck> constraintChecks;
   final List<RecommendationWarning> suitabilityWarnings;
   final int? rank;
+  final double? latitude;
+  final double? longitude;
 
   /// Whether the card has the two things it cannot be shown without, an ID
   /// and a name.
@@ -283,9 +289,7 @@ class RecommendationPlaceCategory {
 
   /// Reads the name of a place type.
   factory RecommendationPlaceCategory.fromJson(Map<String, dynamic> json) {
-    return RecommendationPlaceCategory(
-      name: stringValue(json['name']) ?? '',
-    );
+    return RecommendationPlaceCategory(name: stringValue(json['name']) ?? '');
   }
 
   final String name;

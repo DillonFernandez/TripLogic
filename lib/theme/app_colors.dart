@@ -6,70 +6,131 @@ import 'package:flutter/material.dart';
 class AppColors {
   const AppColors._();
 
-  static const Color primary = Color(0xFF1F7A5A);
+  static const Color primary = Color(0xFF356DF3);
+  static const Color secondary = Color(0xFF87B8E9);
+  static const Color error = Color(0xFFDC2626);
+  static const Color warning = Color(0xFFF59E0B);
+  static const Color success = Color(0xFF16A34A);
 
-  static const Color primaryVariant = Color(0xFF173D2E);
-
-  static const Color primaryLight = Color(0xFF1D6A4C);
-
-  static const Color forestInk = Color(0xFF0D1F16);
-
-  static const Color brandTint = Color(0xFF55C39D);
-
-  static const Color lightSurface = Color(0xFFF3F6F1);
-  static const Color lightCard = Color(0xFFFFFFFF);
-  static const Color lightPanel = Color(0xFFEAEFE7);
-  static const Color lightPanelMid = Color(0xFFE5EBE2);
-  static const Color lightPanelHigh = Color(0xFFDFE6DB);
-  static const Color lightPanelHighest = Color(0xFFD8E0D4);
-  static const Color lightTextPrimary = forestInk;
-  static const Color lightTextSecondary = Color(0xFF4A5A51);
-  static const Color lightOutline = Color(0xFF6F7F75);
-  static const Color lightOutlineVariant = Color(0xFFC3CDC5);
-  static const Color lightAccent = primaryLight;
-  static const Color lightSecondaryContainer = Color(0xFFDCEBDF);
-
-  static const Color darkSurface = Color(0xFF121212);
-  static const Color darkPanel = Color(0xFF171918);
-  static const Color darkPanelMid = Color(0xFF1A1C1B);
-  static const Color darkCard = Color(0xFF1D1F1E);
-  static const Color darkPanelHigh = Color(0xFF1E201F);
-  static const Color darkPanelHighest = Color(0xFF202221);
-  static const Color darkTextPrimary = Color(0xFFECEFED);
-  static const Color darkTextSecondary = Color(0xFFADB6B0);
-  static const Color darkOutline = Color(0xFF7F8A83);
-  static const Color darkOutlineVariant = Color(0xFF353A37);
-
-  static const Color darkAccent = brandTint;
-  static const Color onDarkAccent = Color(0xFF0B2A1E);
-
-  static const Color darkPrimaryContainer = Color(0xFF1C4A3A);
-  static const Color onDarkPrimaryContainer = darkTextPrimary;
-  static const Color darkSecondaryContainer = Color(0xFF183428);
-
-
+  static const Color ink = Color(0xFF1D1D1F);
   static const Color white = Color(0xFFFFFFFF);
   static const Color black = Color(0xFF000000);
   static const Color transparent = Color(0x00000000);
 }
 
+/// The neutral colours that differ between the light and the dark theme.
+@immutable
+class TripColors extends ThemeExtension<TripColors> {
+  const TripColors({
+    required this.background,
+    required this.text,
+    required this.secondaryText,
+    required this.link,
+    required this.messageTint,
+    required this.surface1,
+    required this.surface2,
+    required this.surface3,
+    required this.selectedTab,
+    required this.popup,
+    required this.popupField,
+    required this.notice,
+    required this.separator,
+    required this.outline,
+    required this.errorTint,
+    required this.warningTint,
+    required this.glass,
+    required this.glassBorder,
+    required this.photoShade,
+  });
+
+  static const light = TripColors(
+    background: Color(0xFFFFFFFF),
+    text: AppColors.ink,
+    secondaryText: Color(0xFF5F5F67),
+    link: AppColors.primary,
+    messageTint: Color(0xFFE6EFFA),
+    surface1: Color(0xFFF5F5F7),
+    surface2: Color(0xFFEAEAEE),
+    surface3: Color(0xFFD5D5DC),
+    selectedTab: Color(0xFFFFFFFF),
+    popup: Color(0xFFFFFFFF),
+    popupField: Color(0xFFF3F3F6),
+    notice: Color(0xFFFFFFFF),
+    separator: Color(0xFFE3E3E8),
+    outline: Color(0xFF85858E),
+    errorTint: Color(0xFFFCEBEB),
+    warningTint: Color(0xFFFEF4E2),
+    glass: Color(0xB8FFFFFF),
+    glassBorder: Color(0x33FFFFFF),
+    photoShade: Color(0x00000000),
+  );
+
+  static const dark = TripColors(
+    background: Color(0xFF121212),
+    text: Color(0xFFF5F5F7),
+    secondaryText: Color(0xFFA9A9B2),
+    link: AppColors.secondary,
+    messageTint: Color(0xFF1F2F45),
+    surface1: Color(0xFF1D1D20),
+    surface2: Color(0xFF2A2A2E),
+    surface3: Color(0xFF424249),
+    selectedTab: Color(0xFF4A4A52),
+    popup: Color(0xFF1F1F23),
+    popupField: Color(0xFF28282C),
+    notice: Color(0xFF27272B),
+    separator: Color(0xFF2D2D32),
+    outline: Color(0xFF7C7C86),
+    errorTint: Color(0xFF361C1D),
+    warningTint: Color(0xFF33270F),
+    glass: Color(0x991D1D20),
+    glassBorder: Color(0x24FFFFFF),
+    photoShade: Color(0x59000000),
+  );
+
+  final Color background;
+  final Color text;
+  final Color secondaryText;
+  final Color link;
+  final Color messageTint;
+  final Color surface1;
+  final Color surface2;
+  final Color surface3;
+  final Color selectedTab;
+  final Color popup;
+  final Color popupField;
+  final Color notice;
+  final Color separator;
+  final Color outline;
+  final Color errorTint;
+  final Color warningTint;
+  final Color glass;
+  final Color glassBorder;
+
+  /// Darkens photos in the dark theme so they do not glare.
+  final Color photoShade;
+
+  /// The colours of the theme around this widget.
+  static TripColors of(BuildContext context) =>
+      Theme.of(context).extension<TripColors>()!;
+
+  /// The two palettes are fixed, so a copy is always the same.
+  @override
+  TripColors copyWith() => this;
+
+  /// Switches in the middle of a theme change instead of mixing both palettes.
+  @override
+  TripColors lerp(TripColors? other, double t) =>
+      other == null || t < .5 ? this : other;
+}
+
 enum AppStatus {
-  success(Color(0xFF1E6B30), Color(0xFF86BF94)),
-  warning(Color(0xFF7A5200), Color(0xFFD6B25E)),
-  error(Color(0xFFB3261E), Color(0xFFE0857B));
+  success(AppColors.success),
+  warning(AppColors.warning),
+  error(AppColors.error);
 
-  const AppStatus(this.light, this.dark);
+  const AppStatus(this.color);
 
-  final Color light;
-  final Color dark;
-
-  /// The background for this kind of message in the light or dark theme.
-  Color background(Brightness brightness) =>
-      brightness == Brightness.dark ? dark : light;
-
-  /// The text and icon colour that stays readable on a status background.
-  static Color foreground(Brightness brightness) =>
-      brightness == Brightness.dark ? AppColors.darkSurface : AppColors.white;
+  final Color color;
 }
 
 enum ProfileSwatch {

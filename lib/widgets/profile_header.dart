@@ -1,4 +1,4 @@
-// Shows the illustrated top section of the profile page.
+// Shows the top of the profile page and its photo cards.
 
 import 'dart:math' as math;
 
@@ -6,7 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:trip_logic/services/conversation_store_service.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/theme/trip_icons.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/profile_avatar_background.dart';
+import 'package:trip_logic/widgets/trip_ui.dart';
 
 class ProfileHeaderArt extends StatelessWidget {
   const ProfileHeaderArt({
@@ -14,219 +18,117 @@ class ProfileHeaderArt extends StatelessWidget {
     required this.uid,
     required this.initials,
     required this.loading,
+    required this.completion,
   });
 
   final String? uid;
   final String initials;
   final bool loading;
 
-  /// Builds the landscape, the avatar and the travel stickers around it.
-  /// Positions are measured from the bottom, so the picture keeps its place
-  /// when the header grows.
+  /// How much of the profile is filled in, from 0 to 1.
+  final double completion;
+
+  /// Builds the photo with the avatar on its lower edge. The ring around the
+  /// avatar shows how complete the profile is.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final centre = constraints.maxWidth / 2;
-        final base = constraints.maxHeight - 340;
-
-        /// Places one tilted icon, given its distance from the centre and the
-        /// top of the picture.
-        Widget sticker(
-          IconData icon, {
-          required double x,
-          required double y,
-          required double size,
-          required double turns,
-          required Color background,
-          required Color foreground,
-        }) => Positioned(
-          left: math.max(4, centre + x),
-          top: base + y,
-          child: ExcludeSemantics(
-            child: Transform.rotate(
-              angle: turns * math.pi / 180,
-              child: Container(
-                width: size,
-                height: size,
-                decoration: BoxDecoration(
-                  color: background,
-                  borderRadius: BorderRadius.circular(size * .34),
-                  border: Border.all(color: AppColors.white, width: 4),
-                  boxShadow: AppTheme.softShadow(colors, strength: 2),
-                ),
-                child: Icon(icon, size: size * .5, color: foreground),
-              ),
+    final colors = TripColors.of(context);
+    final top = MediaQuery.paddingOf(context).top;
+    return SizedBox(
+      width: double.infinity,
+      height: top + 296,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          Positioned.fill(
+            bottom: 10,
+            child: const TripSkyPhoto(
+              TripPhoto.bridge,
+              sky: Color(0xFFD9E3EC),
+              horizon: .16,
+              blend: .3,
+              alignment: Alignment(-.3, -.1),
             ),
           ),
-        );
-
-        return ColoredBox(
-          color: AppColors.primary,
-          child: Stack(
-            children: [
-              const Positioned.fill(
-                child: CustomPaint(painter: _LandscapePainter()),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: -1,
-                height: 101,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        colors.surface.withValues(alpha: 0),
-                        colors.surface,
-                      ],
-                      stops: const [0, .92],
-                    ),
-                  ),
-                ),
-              ),
-              sticker(
-                Icons.flight_rounded,
-                x: -157,
-                y: 96,
-                size: 82,
-                turns: -12,
-                background: AppColors.primaryVariant,
-                foreground: AppColors.white,
-              ),
-              sticker(
-                Icons.location_on_outlined,
-                x: 87,
-                y: 102,
-                size: 72,
-                turns: 12,
-                background: AppColors.white,
-                foreground: AppColors.primary,
-              ),
-              sticker(
-                Icons.explore_outlined,
-                x: -171,
-                y: 222,
-                size: 74,
-                turns: 10,
-                background: AppColors.white,
-                foreground: AppColors.primary,
-              ),
-              sticker(
-                Icons.luggage_outlined,
-                x: 89,
-                y: 214,
-                size: 82,
-                turns: -10,
-                background: AppColors.primaryVariant,
-                foreground: AppColors.brandTint,
-              ),
-              Positioned(
-                left: centre - 72,
-                bottom: 12,
-                width: 144,
-                height: 144,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: AppTheme.card(colors),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(5),
-                    child: loading
-                        ? DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: AppTheme.controlSurface(colors),
-                              shape: BoxShape.circle,
-                            ),
-                          )
-                        : ProfileAvatarBackground(
-                            uid: uid,
-                            child: Center(
-                              child: ExcludeSemantics(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20),
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      initials,
-                                      style: theme.textTheme.displaySmall,
-                                    ),
-                                  ),
-                                ),
+          const Positioned.fill(child: TripPhotoFade(from: .58)),
+          CustomPaint(
+            painter: _RingPainter(
+              loading ? 0 : completion,
+              colors.surface3,
+              colors.background,
+            ),
+            child: Container(
+              width: 116,
+              height: 116,
+              padding: const EdgeInsets.all(8),
+              child: loading
+                  ? DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.surface2,
+                        shape: BoxShape.circle,
+                      ),
+                    )
+                  : ProfileAvatarBackground(
+                      uid: uid,
+                      child: Center(
+                        child: ExcludeSemantics(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                initials,
+                                style: Theme.of(context).textTheme.headlineLarge
+                                    ?.copyWith(fontWeight: FontWeight.w600),
                               ),
                             ),
                           ),
-                  ),
-                ),
-              ),
-            ],
+                        ),
+                      ),
+                    ),
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
 
-class _LandscapePainter extends CustomPainter {
-  const _LandscapePainter();
+class _RingPainter extends CustomPainter {
+  const _RingPainter(this.share, this.track, this.page);
 
-  /// Draws the clouds, the dotted route and the hills, scaled to the width
-  /// of the screen.
+  final double share;
+  final Color track;
+  final Color page;
+
+  /// Draws the page colour behind the avatar, then the ring clockwise from the
+  /// top.
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.translate(0, size.height - 340);
-    canvas.scale(size.width / 390, 1);
-
-    final cloud = Paint()..color = AppColors.white.withValues(alpha: .14);
-    for (final oval in const [
-      Rect.fromLTWH(-10, 73, 140, 44),
-      Rect.fromLTWH(59, 58, 72, 44),
-      Rect.fromLTWH(258, 155, 144, 40),
-      Rect.fromLTWH(266, 142, 68, 40),
-    ]) {
-      canvas.drawOval(oval, cloud);
+    final centre = size.center(Offset.zero);
+    final ring = Rect.fromCircle(center: centre, radius: size.width / 2 - 2);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = share >= 1 ? StrokeCap.butt : StrokeCap.round
+      ..strokeWidth = 4;
+    canvas
+      ..drawCircle(centre, size.width / 2 - 2, Paint()..color = page)
+      ..drawOval(ring, line..color = track);
+    if (share > 0) {
+      canvas.drawArc(
+        ring,
+        -math.pi / 2,
+        2 * math.pi * share,
+        false,
+        line..color = AppColors.primary,
+      );
     }
-
-    final route = Path()
-      ..moveTo(-20, 190)
-      ..cubicTo(60, 90, 150, 250, 230, 130)
-      ..cubicTo(310, 10, 360, 110, 410, 70);
-    final dot = Paint()..color = AppColors.white.withValues(alpha: .35);
-    for (final metric in route.computeMetrics()) {
-      for (var at = 0.0; at < metric.length; at += 11) {
-        final point = metric.getTangentForOffset(at);
-        if (point != null) canvas.drawCircle(point.position, 1.2, dot);
-      }
-    }
-
-    final hills = Path()
-      ..moveTo(0, 250)
-      ..lineTo(70, 185)
-      ..lineTo(120, 225)
-      ..lineTo(185, 160)
-      ..lineTo(270, 240)
-      ..lineTo(325, 200)
-      ..lineTo(390, 250)
-      ..lineTo(390, 340)
-      ..lineTo(0, 340)
-      ..close();
-    canvas.drawPath(
-      hills,
-      Paint()..color = AppColors.primaryVariant.withValues(alpha: .75),
-    );
-    canvas.restore();
   }
 
-  /// The landscape never changes, so it is drawn only once.
+  /// Draws again only when the share or the theme has changed.
   @override
-  bool shouldRepaint(_LandscapePainter oldDelegate) => false;
+  bool shouldRepaint(_RingPainter oldDelegate) =>
+      oldDelegate.share != share || oldDelegate.track != track;
 }
 
 class ProfilePreferenceChips extends StatelessWidget {
@@ -241,31 +143,56 @@ class ProfilePreferenceChips extends StatelessWidget {
   final List<String> avoided;
   final VoidCallback? onTap;
 
+  /// The icon that fits a type of place.
+  static IconData _icon(String label) => switch (label.toLowerCase()) {
+    final text when text.contains('temple') => TripIcons.lotus,
+    final text when text.contains('park') || text.contains('garden') =>
+      TripIcons.tree,
+    final text when text.contains('museum') || text.contains('galler') =>
+      TripIcons.museum,
+    final text when text.contains('beach') => TripIcons.umbrella,
+    final text when text.contains('caf') => TripIcons.coffee,
+    final text when text.contains('cuisine') || text.contains('seafood') =>
+      TripIcons.food,
+    final text
+        when text.contains('resort') ||
+            text.contains('house') ||
+            text.contains('hostel') =>
+      TripIcons.bed,
+    _ => TripIcons.heart,
+  };
+
   /// Builds the chips for places to prefer and to avoid, followed by a button
   /// to add more.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final text = Theme.of(context).textTheme;
+    final colors = TripColors.of(context);
 
     /// Builds one chip. All of them open the travel preferences.
-    Widget chip(IconData icon, String label) => Material(
-      color: AppTheme.card(colors),
-      shape: StadiumBorder(
-        side: BorderSide(color: AppTheme.subtleBorder(colors)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: AppTheme.brandText(colors)),
-              const SizedBox(width: 6),
-              Flexible(child: Text(label, style: theme.textTheme.labelMedium)),
-            ],
+    Widget chip(IconData icon, Color colour, String label) => Semantics(
+      button: true,
+      child: Material(
+        color: colors.surface1,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: colour),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: text.labelMedium?.copyWith(fontSize: 14.5),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -276,11 +203,13 @@ class ProfilePreferenceChips extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        for (final label in labels) chip(Icons.location_on_outlined, label),
+        for (final label in labels)
+          chip(_icon(label), AppColors.success, label),
         for (final label in avoided)
-          chip(Icons.do_not_disturb_on_outlined, 'Avoid $label'),
+          chip(TripIcons.avoid, AppColors.error, 'Avoid $label'),
         chip(
-          Icons.add_rounded,
+          TripIcons.add,
+          colors.link,
           labels.isEmpty && avoided.isEmpty ? 'Add preferences' : 'Add',
         ),
       ],
@@ -298,117 +227,224 @@ class ProfileRecentTrips extends StatelessWidget {
   final List<StoredConversationSummary> chats;
   final ValueChanged<String> onOpen;
 
-  /// Builds up to three recent chats as tilted cards, with the newest
-  /// in the middle.
+  /// Builds up to three recent chats as photo cards in a row that scrolls to
+  /// the side.
   @override
-  Widget build(BuildContext context) {
-    final ordered = chats.length == 3 ? [chats[1], chats[0], chats[2]] : chats;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = (constraints.maxWidth - 16) / 3;
-
-        return SizedBox(
-          height: 196,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              for (var i = 0; i < ordered.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Transform.rotate(
-                  angle: ordered.length == 3 ? (i - 1) * 6 * math.pi / 180 : 0,
-                  child: SizedBox(
-                    width: width,
-                    height: ordered.length == 3 && i != 1 ? 160 : 176,
-                    child: _TripMemoryCard(
-                      chat: ordered[i],
-                      colour: identical(ordered[i], chats[0])
-                          ? AppColors.primary
-                          : chats.length > 1 && identical(ordered[i], chats[1])
-                          ? AppColors.primaryVariant
-                          : ProfileSwatch.sky.dark,
-                      icon: identical(ordered[i], chats[0])
-                          ? Icons.explore_outlined
-                          : chats.length > 1 && identical(ordered[i], chats[1])
-                          ? Icons.location_on_outlined
-                          : Icons.luggage_outlined,
-                      onTap: () => onOpen(ordered[i].id),
-                    ),
-                  ),
-                ),
-              ],
-            ],
+  Widget build(BuildContext context) => SizedBox(
+    height: 196,
+    child: ListView.separated(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      itemCount: chats.length,
+      separatorBuilder: (_, _) => const SizedBox(width: 12),
+      itemBuilder: (context, index) {
+        final chat = chats[index];
+        return TripPhotoTile(
+          width: 166,
+          photo: DestinationPhoto(
+            destination: chat.context.destination,
+            title: chat.title,
+            fallback: TripPhoto.ruins,
           ),
+          title: chat.title,
+          subtitle: MaterialLocalizations.of(
+            context,
+          ).formatShortMonthDay(chat.updatedAt.toLocal()),
+          onTap: () => onOpen(chat.id),
         );
       },
+    ),
+  );
+}
+
+/// The choice between the device, light and dark theme as three pictures.
+class ProfileThemeChoice extends StatelessWidget {
+  const ProfileThemeChoice({
+    super.key,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final ThemeMode selected;
+  final ValueChanged<ThemeMode> onSelected;
+
+  /// Builds the three pictures. The one for the device shows both themes.
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _option(context, ThemeMode.system, 'Device'),
+      const SizedBox(width: 14),
+      _option(context, ThemeMode.light, 'Light'),
+      const SizedBox(width: 14),
+      _option(context, ThemeMode.dark, 'Dark'),
+    ],
+  );
+
+  /// Builds one picture with its name.
+  Widget _option(BuildContext context, ThemeMode mode, String label) {
+    final text = Theme.of(context).textTheme;
+    final colors = TripColors.of(context);
+    final chosen = mode == selected;
+    const photo = TripPhotoView(
+      TripPhoto.sigiriya,
+      shade: false,
+      alignment: Alignment(0, .35),
+    );
+    const night = ColorFiltered(
+      colorFilter: ColorFilter.mode(Color(0xA6202438), BlendMode.srcATop),
+      child: photo,
+    );
+
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: chosen,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onSelected(mode),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.all(Radius.circular(25)),
+                  border: Border.all(
+                    color: chosen ? colors.link : AppColors.transparent,
+                    width: 2,
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.all(Radius.circular(20)),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: switch (mode) {
+                      ThemeMode.light => photo,
+                      ThemeMode.dark => night,
+                      ThemeMode.system => const Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          photo,
+                          ClipRect(clipper: _RightHalf(), child: night),
+                        ],
+                      ),
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 7),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (chosen) ...[
+                    CircleAvatar(
+                      radius: 7.5,
+                      backgroundColor: AppColors.primary,
+                      child: const Icon(
+                        TripIcons.check,
+                        size: 9,
+                        color: AppColors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: chosen
+                          ? text.titleSmall
+                          : text.bodyMedium?.copyWith(
+                              color: colors.secondaryText,
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
-class _TripMemoryCard extends StatelessWidget {
-  const _TripMemoryCard({
-    required this.chat,
-    required this.colour,
-    required this.icon,
-    required this.onTap,
-  });
+class _RightHalf extends CustomClipper<Rect> {
+  const _RightHalf();
 
-  final StoredConversationSummary chat;
-  final Color colour;
-  final IconData icon;
-  final VoidCallback onTap;
+  /// Keeps only the right half.
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(size.width / 2, 0, size.width, size.height);
 
-  /// Builds one card with the name of the chat and the day it was last used.
+  /// The cut never changes.
+  @override
+  bool shouldReclip(_RightHalf oldClipper) => false;
+}
+
+/// The photo card that opens the travel preferences.
+class ProfileTravelCard extends StatelessWidget {
+  const ProfileTravelCard({super.key, required this.onTap});
+
+  final VoidCallback? onTap;
+
+  /// Builds the card as one button.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
+    final text = Theme.of(context).textTheme;
     return Semantics(
       button: true,
-      child: Material(
-        color: colour,
-        elevation: 4,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppRadii.largeAll,
-          side: BorderSide(color: AppTheme.card(colors), width: 3),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: 32, color: AppColors.white),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.bottomLeft,
-                    child: Text(
-                      chat.title,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
+      enabled: onTap != null,
+      child: ClipRRect(
+        borderRadius: AppRadii.photoAll,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 180),
+          child: Stack(
+            alignment: Alignment.bottomLeft,
+            children: [
+              const Positioned.fill(
+                child: TripPhotoView(TripPhoto.sigiriyaGarden),
+              ),
+              const Positioned.fill(child: TripTextScrim()),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 80, 20, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Travel preferences',
+                            style: text.titleLarge?.copyWith(
+                              color: AppColors.white,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          TripIcons.chevronRight,
+                          size: 18,
+                          color: AppColors.white,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Manage your choices and preference learning.',
+                      style: text.bodySmall?.copyWith(
                         color: AppColors.white,
+                        fontSize: 14,
                       ),
                     ),
-                  ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  MaterialLocalizations.of(
-                    context,
-                  ).formatShortMonthDay(chat.updatedAt.toLocal()),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.white,
-                    fontSize: 11,
-                  ),
+              ),
+              Positioned.fill(
+                child: Material(
+                  color: AppColors.transparent,
+                  child: InkWell(onTap: onTap),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

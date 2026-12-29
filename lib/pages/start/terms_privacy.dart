@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
-import 'package:trip_logic/widgets/auth_shell.dart';
+import 'package:trip_logic/theme/trip_icons.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/photo_credits.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 enum _LegalDocument { terms, privacy }
@@ -105,130 +107,159 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
     super.dispose();
   }
 
-  /// Builds the header, the document and the agreement area, which stays
+  /// Builds the photo header, the document and the agreement area, which stays
   /// visible at the bottom.
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final colors = TripColors.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final top = MediaQuery.paddingOf(context).top;
+    final secondary = text.bodyMedium?.copyWith(color: colors.secondaryText);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: startupOverlayStyle(colorScheme),
+      value: AppTheme.overlayStyle(context),
       child: Scaffold(
         resizeToAvoidBottomInset: false,
-        backgroundColor: AppTheme.card(colorScheme),
-        body: LayoutBuilder(
-          builder: (_, constraints) {
-            final screenHeight = constraints.maxHeight;
-            final heroHeight = (screenHeight * 0.40)
-                .clamp(226.0, 280.0)
-                .toDouble();
-            final panelTop = (heroHeight - 34).clamp(0.0, screenHeight);
-
-            return Stack(
-              children: [
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: heroHeight,
-                  child: AuthHero(
-                    compact: false,
-                    onBack: _goBack,
-                    badgeLabel: 'LEGAL',
-                    badgeIcon: Icons.policy_outlined,
-                    badgeSemanticsLabel: 'Trip Logic legal documents',
-                    titleLead: 'Legal & ',
-                    titleAccent: 'Privacy',
-                    subtitle:
-                        'Please review these documents before continuing.',
-                  ),
-                ),
-                Positioned.fill(
-                  top: panelTop,
-                  child: AuthSheet(
-                    maxWidth: 720,
-                    padding: const EdgeInsets.fromLTRB(22, 28, 22, 30),
-                    child: Column(
-                      key: _documentTopKey,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const _SectionLabel(),
-                        const SizedBox(height: 16),
-                        const AuthSheetHeading(
-                          title: 'Before you continue',
-                          subtitle:
-                              'Trip Logic uses location and travel preferences to provide recommendations, routes and itineraries.',
-                        ),
-                        const SizedBox(height: 22),
-                        const _LegalNotice(),
-                        const SizedBox(height: 24),
-                        ValueListenableBuilder<_LegalDocument>(
-                          valueListenable: _selectedDocument,
-                          builder: (_, selectedDocument, _) => Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _DocumentPill(
-                                selectedDocument: selectedDocument,
-                                onTermsPressed: () =>
-                                    _selectDocument(_LegalDocument.terms),
-                                onPrivacyPressed: () =>
-                                    _selectDocument(_LegalDocument.privacy),
+        body: Column(
+          children: [
+            Expanded(
+              child: TripStatusVeil(
+                child: SingleChildScrollView(
+                  child: Stack(
+                    children: [
+                      SizedBox(
+                        height: top + 320,
+                        width: double.infinity,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (dark)
+                              const TripPhotoView(
+                                TripPhoto.lighthouseDusk,
+                                alignment: Alignment(-.55, 0),
+                              )
+                            else
+                              const TripSkyPhoto(
+                                TripPhoto.lighthouse,
+                                sky: Color(0xFFD3DADF),
+                                horizon: .36,
+                                alignment: Alignment(-.5, 0),
                               ),
-                              const SizedBox(height: 22),
-                              selectedDocument == _LegalDocument.terms
-                                  ? const _LegalDocumentView(
-                                      key: ValueKey('terms'),
-                                      title: 'Terms and Conditions',
-                                      subtitle:
-                                          'Responsible and lawful use of Trip Logic.',
-                                      sections: _termsSections,
-                                      contactDescription:
-                                          'For questions about these Terms and Conditions, contact:',
-                                    )
-                                  : const _LegalDocumentView(
-                                      key: ValueKey('privacy'),
-                                      title: 'Privacy Policy',
-                                      subtitle:
-                                          'How Trip Logic handles your information.',
-                                      sections: _privacySections,
-                                      contactDescription:
-                                          'For questions about the Privacy Policy, contact:',
+                            TripPhotoFade(
+                              from: dark ? .5 : .58,
+                              veil: dark ? .42 : 0,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 720),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(20, top + 10, 20, 28),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Transform.translate(
+                                    offset: const Offset(-6, 0),
+                                    child: TripCircleButton(
+                                      icon: TripIcons.back,
+                                      tooltip: 'Back',
+                                      style: TripCircleStyle.glass,
+                                      onPressed: _goBack,
                                     ),
-                            ],
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Semantics(
+                                  header: true,
+                                  child: Text(
+                                    'Legal &\nPrivacy',
+                                    style: text.displaySmall,
+                                  ),
+                                ),
+                                const SizedBox(height: 118),
+                                Text(
+                                  'Before you continue',
+                                  style: text.titleLarge,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Your trip, your choice. Please review these documents. Trip Logic uses location and travel preferences to provide recommendations, routes and itineraries.',
+                                  style: secondary,
+                                ),
+                                const SizedBox(height: 20),
+                                const _LegalNotice(),
+                                const SizedBox(height: 20),
+                                ValueListenableBuilder<_LegalDocument>(
+                                  valueListenable: _selectedDocument,
+                                  builder: (_, selected, _) => Column(
+                                    key: _documentTopKey,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      TripSegmentedControl<_LegalDocument>(
+                                        selected: selected,
+                                        segments: const [
+                                          TripSegment(
+                                            value: _LegalDocument.terms,
+                                            label: 'Terms & Conditions',
+                                          ),
+                                          TripSegment(
+                                            value: _LegalDocument.privacy,
+                                            label: 'Privacy Policy',
+                                          ),
+                                        ],
+                                        onSelected: _selectDocument,
+                                      ),
+                                      const SizedBox(height: 26),
+                                      selected == _LegalDocument.terms
+                                          ? const _LegalDocumentView(
+                                              key: ValueKey('terms'),
+                                              title: 'Terms and Conditions',
+                                              subtitle:
+                                                  'Responsible and lawful use of Trip Logic.',
+                                              sections: _termsSections,
+                                              contactDescription:
+                                                  'For questions about these Terms and Conditions, contact:',
+                                            )
+                                          : const _LegalDocumentView(
+                                              key: ValueKey('privacy'),
+                                              title: 'Privacy Policy',
+                                              subtitle:
+                                                  'How Trip Logic handles your information.',
+                                              sections: _privacySections,
+                                              contactDescription:
+                                                  'For questions about the Privacy Policy, contact:',
+                                            ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            );
-          },
-        ),
-        bottomNavigationBar: ValueListenableBuilder<bool>(
-          valueListenable: _hasAccepted,
-          builder: (_, value, _) => _AgreementArea(
-            value: value,
-            onChanged: (value) => _hasAccepted.value = value,
-            onAgree: _agreeAndContinue,
-            onDecline: _decline,
-          ),
+              ),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: _hasAccepted,
+              builder: (_, hasAccepted, _) => _AgreementArea(
+                value: hasAccepted,
+                onChanged: (value) => _hasAccepted.value = value,
+                onAgree: _agreeAndContinue,
+                onDecline: _decline,
+              ),
+            ),
+          ],
         ),
       ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel();
-
-  /// Builds the small label above the document.
-  @override
-  Widget build(BuildContext context) {
-    return const TripTag(
-      label: 'YOUR TRIP, YOUR CHOICE',
-      icon: Icons.verified_user_outlined,
-      tone: TripTagTone.accent,
     );
   }
 }
@@ -239,80 +270,24 @@ class _LegalNotice extends StatelessWidget {
   /// Builds the notice about booked accommodation and data protection law.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final noticeStyle = theme.textTheme.bodySmall?.copyWith(height: 1.5);
-
+    final text = Theme.of(context).textTheme;
     return TripCard(
-      color: colorScheme.surface,
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TripIconTile(
-            icon: Icons.info_outline_rounded,
-            size: 42,
-            color: AppTheme.onAccentSoft(Theme.of(context).colorScheme),
-            background: AppTheme.accentSoft(Theme.of(context).colorScheme),
+          Text('Important notice', style: text.titleSmall),
+          const SizedBox(height: 6),
+          Text(
+            'Trip Logic can use accommodation you arranged elsewhere as a location for trip planning.',
+            style: text.bodySmall,
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Important notice', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 6),
-                Text(
-                  'Trip Logic can use accommodation you arranged elsewhere as a location for trip planning.',
-                  style: noticeStyle,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Sri Lanka’s Personal Data Protection Act, No. 9 of 2022 regulates personal-data processing and was amended by Act No. 22 of 2025.',
-                  style: noticeStyle,
-                ),
-              ],
-            ),
+          const SizedBox(height: 8),
+          Text(
+            'Sri Lanka’s Personal Data Protection Act, No. 9 of 2022 regulates personal-data processing and was amended by Act No. 22 of 2025.',
+            style: text.bodySmall,
           ),
         ],
       ),
-    );
-  }
-}
-
-class _DocumentPill extends StatelessWidget {
-  const _DocumentPill({
-    required this.selectedDocument,
-    required this.onTermsPressed,
-    required this.onPrivacyPressed,
-  });
-
-  final _LegalDocument selectedDocument;
-  final VoidCallback onTermsPressed;
-  final VoidCallback onPrivacyPressed;
-
-  /// Builds the switch between the terms and the privacy policy.
-  @override
-  Widget build(BuildContext context) {
-    return TripSegmentedControl<_LegalDocument>(
-      selected: selectedDocument,
-      trackColor: Theme.of(context).brightness == Brightness.dark
-          ? AppTheme.fieldFill(Theme.of(context).colorScheme)
-          : null,
-      segments: const [
-        TripSegment(
-          value: _LegalDocument.terms,
-          label: 'Terms & Conditions',
-          icon: Icons.description_outlined,
-        ),
-        TripSegment(
-          value: _LegalDocument.privacy,
-          label: 'Privacy Policy',
-          icon: Icons.shield_outlined,
-        ),
-      ],
-      onSelected: (document) => document == _LegalDocument.terms
-          ? onTermsPressed()
-          : onPrivacyPressed(),
     );
   }
 }
@@ -335,100 +310,40 @@ class _LegalDocumentView extends StatelessWidget {
   /// first is open.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final expansionTheme = theme.copyWith(
-      splashFactory: NoSplash.splashFactory,
-      dividerColor: AppColors.transparent,
+    final text = Theme.of(context).textTheme;
+    final secondary = text.bodyMedium?.copyWith(
+      color: TripColors.of(context).secondaryText,
     );
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TripCard(
-          color: colorScheme.primary,
-          border: false,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        Semantics(header: true, child: Text(title, style: text.headlineSmall)),
+        const SizedBox(height: 4),
+        Text(subtitle, style: secondary),
+        const SizedBox(height: 4),
+        Text('Last updated: 13 July 2026', style: text.labelSmall),
+        const SizedBox(height: 18),
+        SelectableText(sections.first.paragraphs.first, style: text.bodyMedium),
+        const SizedBox(height: 10),
+        Theme(
+          data: Theme.of(context).copyWith(
+            splashFactory: NoSplash.splashFactory,
+            highlightColor: AppColors.transparent,
+          ),
+          child: Column(
             children: [
-              TripIconTile(
-                icon: title == 'Privacy Policy'
-                    ? Icons.shield_outlined
-                    : Icons.description_outlined,
-                size: 46,
-                color: AppTheme.onAccent,
-                background: AppTheme.accent,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: colorScheme.onPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      subtitle,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onPrimary.withValues(alpha: .9),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colorScheme.onPrimary.withValues(alpha: .12),
-                        borderRadius: AppRadii.pillAll,
-                      ),
-                      child: Text(
-                        'Last updated: 13 July 2026',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
+              for (final (index, section) in sections.indexed) ...[
+                if (index > 0) const Divider(),
+                _LegalExpansionTile(
+                  section: section,
+                  initiallyExpanded: index == 0,
                 ),
-              ),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        SelectableText(
-          sections.first.paragraphs.first,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-            height: 1.6,
-          ),
-        ),
-        const SizedBox(height: 20),
-        TripCard(
-          padding: EdgeInsets.zero,
-          color: colorScheme.surface,
-          child: Theme(
-            data: expansionTheme,
-            child: Column(
-              children: [
-                for (var index = 0; index < sections.length; index++) ...[
-                  _LegalExpansionTile(
-                    section: sections[index],
-                    initiallyExpanded: index == 0,
-                  ),
-                  if (index != sections.length - 1)
-                    const Divider(indent: 18, endIndent: 18),
-                ],
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 16),
         _ContactSection(description: contactDescription),
       ],
     );
@@ -444,71 +359,47 @@ class _LegalExpansionTile extends StatelessWidget {
   final _LegalSectionData section;
   final bool initiallyExpanded;
 
-  /// Builds one folding section that remembers whether it is open.
+  /// Builds one folding section that remembers whether it is open. Selectable
+  /// text scrolls, so each paragraph needs a saved position of its own.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final text = Theme.of(context).textTheme;
+    final colors = TripColors.of(context);
 
     return ExpansionTile(
       key: PageStorageKey<String>('${section.number}-${section.title}'),
       initiallyExpanded: initiallyExpanded,
       maintainState: true,
-      tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-      iconColor: colorScheme.onSurface,
-      collapsedIconColor: colorScheme.onSurfaceVariant,
-      leading: Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: AppTheme.accentSoft(colorScheme),
-          borderRadius: AppRadii.smallAll,
-        ),
-        child: Text(
-          section.number,
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: AppTheme.onAccentSoft(colorScheme),
-            fontWeight: FontWeight.w800,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+      childrenPadding: const EdgeInsets.fromLTRB(36, 0, 24, 18),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      iconColor: colors.secondaryText,
+      collapsedIconColor: colors.secondaryText,
+      title: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 32,
+            child: Text(
+              section.number,
+              style: text.titleSmall?.copyWith(color: colors.secondaryText),
+            ),
           ),
-        ),
+          Expanded(child: Text(section.title, style: text.titleSmall)),
+        ],
       ),
-      title: Text(section.title, style: theme.textTheme.titleSmall),
-      children: [_SectionContent(section: section)],
-    );
-  }
-}
-
-class _SectionContent extends StatelessWidget {
-  const _SectionContent({required this.section});
-
-  final _LegalSectionData section;
-
-  /// Builds the paragraphs of a section. Selectable text scrolls, so each one
-  /// needs a saved position separate from the open or closed section.
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final paragraphStyle = theme.textTheme.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-      fontSize: 13.5,
-      height: 1.58,
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (var index = 0; index < section.paragraphs.length; index++) ...[
+        for (final (index, paragraph) in section.paragraphs.indexed) ...[
+          if (index > 0) const SizedBox(height: 10),
           SelectableText(
-            section.paragraphs[index],
+            paragraph,
             key: PageStorageKey<String>(
               'legal-paragraph-${section.number}-${section.title}-$index',
             ),
-            style: paragraphStyle,
+            style: text.bodySmall?.copyWith(height: 1.5),
           ),
-          if (index != section.paragraphs.length - 1)
-            const SizedBox(height: 10),
         ],
       ],
     );
@@ -520,37 +411,35 @@ class _ContactSection extends StatelessWidget {
 
   final String description;
 
-  /// Builds the card with the support contact.
+  /// Builds the card with the support contact and the photo credits.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
+    final text = Theme.of(context).textTheme;
     return TripCard(
-      color: colorScheme.surface,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text('Contact', style: text.titleSmall),
+          const SizedBox(height: 6),
+          Text(description, style: text.bodySmall),
+          const SizedBox(height: 14),
+          const _ContactRow(label: 'Support', value: 'Trip Logic Support'),
+          const SizedBox(height: 14),
+          const _ContactRow(label: 'Email', value: 'support@triplogic.app'),
+          const SizedBox(height: 4),
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const TripIconTile(icon: Icons.support_agent_rounded, size: 40),
-              const SizedBox(width: 12),
-              Text('Contact', style: theme.textTheme.titleMedium),
+              Text('Photos', style: text.bodySmall),
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  textStyle: text.labelMedium,
+                ),
+                onPressed: () => showPhotoCredits(context),
+                child: const Text('View photo credits'),
+              ),
             ],
-          ),
-          const SizedBox(height: 13),
-          Text(description, style: theme.textTheme.bodySmall),
-          const SizedBox(height: 15),
-          const _ContactRow(
-            icon: Icons.person_outline_rounded,
-            label: 'Support',
-            value: 'Trip Logic Support',
-          ),
-          const SizedBox(height: 12),
-          const _ContactRow(
-            icon: Icons.mail_outline_rounded,
-            label: 'Email',
-            value: 'support@triplogic.app',
           ),
         ],
       ),
@@ -559,43 +448,25 @@ class _ContactSection extends StatelessWidget {
 }
 
 class _ContactRow extends StatelessWidget {
-  const _ContactRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
+  const _ContactRow({required this.label, required this.value});
 
-  final IconData icon;
   final String label;
   final String value;
 
   /// Builds one line of contact details.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
+    final text = Theme.of(context).textTheme;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 19, color: colorScheme.onSurfaceVariant),
-        const SizedBox(width: 11),
-        SizedBox(
-          width: 76,
-          child: Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
+        Text(label, style: text.bodySmall),
+        const SizedBox(width: 16),
         Expanded(
           child: SelectableText(
             value,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurface,
-              fontWeight: FontWeight.w700,
-            ),
+            textAlign: TextAlign.end,
+            style: text.labelMedium,
           ),
         ),
       ],
@@ -620,39 +491,26 @@ class _AgreementArea extends StatelessWidget {
   /// the box is ticked.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final emphasisStyle = TextStyle(
-      color: colorScheme.onSurface,
-      fontWeight: FontWeight.w700,
-    );
-    final declineButton = OutlinedButton(
+    final text = Theme.of(context).textTheme;
+    final colors = TripColors.of(context);
+    final stacked =
+        MediaQuery.sizeOf(context).width < 340 ||
+        MediaQuery.textScalerOf(context).scale(1) > 1.25;
+    final emphasis = TextStyle(color: colors.text, fontWeight: FontWeight.w600);
+    final decline = FilledButton(
+      style: tripQuietButton(context),
       onPressed: onDecline,
-      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
       child: const Text('Decline'),
     );
-    final agreeButton = FilledButton(
+    final agree = FilledButton(
       onPressed: value ? onAgree : null,
-      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
       child: const Text('Agree and Continue', textAlign: TextAlign.center),
     );
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppTheme.card(colorScheme),
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(AppRadii.large),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(
-              alpha: colorScheme.brightness == Brightness.dark ? .40 : .10,
-            ),
-            blurRadius: 24,
-            offset: const Offset(0, -6),
-          ),
-        ],
+        color: colors.background,
+        border: Border(top: BorderSide(color: colors.separator)),
       ),
       child: SafeArea(
         top: false,
@@ -661,48 +519,50 @@ class _AgreementArea extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   MergeSemantics(
                     child: InkWell(
                       onTap: () => onChanged(!value),
-                      borderRadius: AppRadii.mediumAll,
+                      borderRadius: AppRadii.thumbAll,
                       child: Padding(
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             SizedBox.square(
                               dimension: 24,
-                              child: Checkbox(
-                                value: value,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                                onChanged: (newValue) =>
-                                    onChanged(newValue ?? false),
+                              child: Transform.scale(
+                                scale: 1.25,
+                                child: Checkbox(
+                                  value: value,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  onChanged: (newValue) =>
+                                      onChanged(newValue ?? false),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text.rich(
                                 TextSpan(
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    height: 1.45,
-                                  ),
+                                  style: text.bodySmall,
                                   children: [
                                     const TextSpan(
                                       text: 'I have read and agree to the ',
                                     ),
                                     TextSpan(
                                       text: 'Trip Logic Terms and Conditions',
-                                      style: emphasisStyle,
+                                      style: emphasis,
                                     ),
                                     const TextSpan(text: ' and '),
                                     TextSpan(
                                       text: 'Privacy Policy.',
-                                      style: emphasisStyle,
+                                      style: emphasis,
                                     ),
                                   ],
                                 ),
@@ -713,32 +573,18 @@ class _AgreementArea extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  LayoutBuilder(
-                    builder: (_, constraints) {
-                      final stackButtons =
-                          constraints.maxWidth < 320 || textScale > 1.25;
-
-                      if (stackButtons) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            declineButton,
-                            const SizedBox(height: 10),
-                            agreeButton,
-                          ],
-                        );
-                      }
-
-                      return Row(
-                        children: [
-                          Expanded(flex: 2, child: declineButton),
-                          const SizedBox(width: 12),
-                          Expanded(flex: 3, child: agreeButton),
-                        ],
-                      );
-                    },
-                  ),
+                  if (stacked) ...[
+                    agree,
+                    const SizedBox(height: 10),
+                    decline,
+                  ] else
+                    Row(
+                      children: [
+                        Expanded(flex: 7, child: decline),
+                        const SizedBox(width: 10),
+                        Expanded(flex: 11, child: agree),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -784,6 +630,7 @@ const _termsSections = <_LegalSectionData>[
     paragraphs: [
       'Trip Logic depends on third-party services for maps, location data, places, routes, weather, and recommendation explanations.',
       'Place data comes from the Overture Maps Foundation (CDLA-Permissive-2.0 and CC0-1.0, docs.overturemaps.org/attribution) and © OpenStreetMap contributors (ODbL 1.0, openstreetmap.org/copyright), using the Sri Lanka extract by Geofabrik. Records were filtered, categorised and deduplicated. The data and licence terms are at github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222.',
+      'Place photos come from Wikimedia Commons and Wikidata. Each photo belongs to its author and is used under the free licence shown in the photo credits.',
       'We are not responsible for errors, service interruptions, delays, losses, or injuries resulting from inaccurate third-party information or decisions made using the application.',
     ],
   ),
@@ -833,6 +680,7 @@ const _privacySections = <_LegalSectionData>[
     title: 'Sharing With External Services',
     paragraphs: [
       'Limited information can be shared with trusted third-party services when required for place searches, maps, routes, weather information, and recommendation explanations.',
+      'To find photos, the app sends the names and coordinates of places to Wikimedia. Your own location is never sent for this.',
       'Trip Logic does not sell your personal information.',
     ],
   ),

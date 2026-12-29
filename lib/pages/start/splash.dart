@@ -1,15 +1,17 @@
 // Shows the welcome screen for signed-out travellers.
 
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:trip_logic/pages/start/login.dart';
 import 'package:trip_logic/pages/start/terms_privacy.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
-import 'package:trip_logic/widgets/startup_background.dart';
+import 'package:trip_logic/theme/trip_icons.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/trip_dialog.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 /// Opens a page without a transition, because both pages show the same photo.
@@ -53,38 +55,21 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     unawaited(
       showDialog<void>(
         context: context,
-        builder: (dialogContext) {
-          final theme = Theme.of(dialogContext);
-
-          return AlertDialog(
-            titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-            contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-            actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-            title: const TripDialogHeader(
-              icon: Icons.gpp_good_outlined,
-              title: 'Accept Terms & Privacy first',
-            ),
-            content: Text(
+        builder: (dialogContext) => TripDialog(
+          photo: Theme.of(dialogContext).brightness == Brightness.dark
+              ? TripPhoto.lighthouseDusk
+              : TripPhoto.lighthouse,
+          alignment: const Alignment(0, .7),
+          icon: TripIcons.shield,
+          title: 'Accept Terms & Privacy first',
+          message:
               'Please review and accept the Terms & Privacy information before continuing.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  unawaited(_openLegalPage(initialDocument: 'terms'));
-                },
-                child: const Text('Review now'),
-              ),
-            ],
-          );
-        },
+          actionLabel: 'Review now',
+          onAction: () {
+            Navigator.pop(dialogContext);
+            unawaited(_openLegalPage(initialDocument: 'terms'));
+          },
+        ),
       ),
     );
   }
@@ -108,65 +93,71 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     super.dispose();
   }
 
-  /// Builds the welcome screen over the photo. It scrolls when the text is too
-  /// large for the screen.
+  /// Builds the headline over the photo and the panel with the slider. The
+  /// page scrolls when the text is too large for the screen.
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final colors = TripColors.of(context);
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: AppColors.transparent,
-        statusBarBrightness: Brightness.dark,
-        statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: AppColors.forestInk,
-        systemNavigationBarIconBrightness: Brightness.light,
-        systemNavigationBarDividerColor: AppColors.transparent,
-        systemStatusBarContrastEnforced: false,
-        systemNavigationBarContrastEnforced: false,
-      ),
+      value: AppTheme.overlayStyle(context),
       child: Scaffold(
-        backgroundColor: AppColors.forestInk,
         body: Stack(
           fit: StackFit.expand,
           children: [
-            const StartupBackground(
-              alignment: Alignment(0, 0.1),
-              overlayStrength: 1.05,
-            ),
+            const WelcomePhoto(),
             SafeArea(
               child: LayoutBuilder(
                 builder: (_, constraints) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(22, 14, 22, 18),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      minHeight: (constraints.maxHeight - 32).clamp(
-                        0.0,
-                        double.infinity,
-                      ),
+                      minHeight: constraints.maxHeight,
                     ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Align(
-                          alignment: Alignment.centerLeft,
-                          child: TripBrandBadge(
-                            label: 'TRIP LOGIC',
-                            semanticsLabel: 'Trip Logic',
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(26, 16, 26, 40),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  const TripBrandMark(size: 30),
+                                  const SizedBox(width: 10),
+                                  Text('Trip Logic', style: text.titleSmall),
+                                ],
+                              ),
+                              const SizedBox(height: 26),
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  'Trips built\naround you.',
+                                  style: text.displayLarge,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 40),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 460),
-                              child: _SplashContent(
-                                acceptedLegal: _hasAcceptedLegal,
-                                onExplore: _handleExplore,
-                                onOpenTerms: () =>
-                                    _openLegalPage(initialDocument: 'terms'),
-                                onOpenPrivacy: () =>
-                                    _openLegalPage(initialDocument: 'privacy'),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          child: Container(
+                            margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                            padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
+                            decoration: BoxDecoration(
+                              color: colors.background,
+                              borderRadius: const BorderRadius.all(
+                                Radius.circular(30),
                               ),
+                            ),
+                            child: _SplashPanel(
+                              acceptedLegal: _hasAcceptedLegal,
+                              onExplore: _handleExplore,
+                              onOpenTerms: () =>
+                                  _openLegalPage(initialDocument: 'terms'),
+                              onOpenPrivacy: () =>
+                                  _openLegalPage(initialDocument: 'privacy'),
                             ),
                           ),
                         ),
@@ -183,8 +174,19 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
   }
 }
 
-class _SplashContent extends StatelessWidget {
-  const _SplashContent({
+/// The bridge photo of the welcome screen. Its top fades into the sky, which
+/// leaves a calm area for the headline.
+class WelcomePhoto extends StatelessWidget {
+  const WelcomePhoto({super.key});
+
+  /// Builds the photo below an open sky.
+  @override
+  Widget build(BuildContext context) =>
+      const TripSkyPhoto(TripPhoto.bridgeTall, sky: Color(0xFFD9E3EC));
+}
+
+class _SplashPanel extends StatelessWidget {
+  const _SplashPanel({
     required this.acceptedLegal,
     required this.onExplore,
     required this.onOpenTerms,
@@ -196,61 +198,23 @@ class _SplashContent extends StatelessWidget {
   final VoidCallback onOpenTerms;
   final VoidCallback onOpenPrivacy;
 
-  /// Builds the headline, the slider and the note about the terms.
+  /// Builds the short introduction, the slider and the note about the terms.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final text = Theme.of(context).textTheme;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TripGlassPill(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.near_me_rounded,
-                size: 15,
-                color: AppColors.brandTint,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                'PERSONALIZED TRAVEL',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AppColors.white,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.9,
-                ),
-              ),
-            ],
+        Text('Explore more. Plan less.', style: text.headlineSmall),
+        const SizedBox(height: 6),
+        Text(
+          'Personalized places, routes and plans, made for the way you travel.',
+          style: text.bodyMedium?.copyWith(
+            color: TripColors.of(context).secondaryText,
           ),
         ),
         const SizedBox(height: 18),
-        TripAccentHeadline(
-          lead: 'Trips built\n',
-          accent: 'around you.',
-          maxLines: 2,
-          style: theme.textTheme.displayMedium?.copyWith(
-            color: AppColors.white,
-            fontSize: 46,
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Explore more. Plan less.',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            color: AppColors.white,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Personalized places, routes and plans, made for the way you travel.',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: AppColors.white.withValues(alpha: .84),
-          ),
-        ),
-        const SizedBox(height: 30),
         ValueListenableBuilder<bool>(
           valueListenable: acceptedLegal,
           builder: (_, hasAcceptedLegal, _) => Column(
@@ -259,7 +223,7 @@ class _SplashContent extends StatelessWidget {
                 onCompleted: onExplore,
                 resetSignal: hasAcceptedLegal,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               _LegalNotice(
                 hasAcceptedLegal: hasAcceptedLegal,
                 onOpenTerms: onOpenTerms,
@@ -287,14 +251,10 @@ class _LegalNotice extends StatelessWidget {
   /// Builds the note about the terms, which changes once they are accepted.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    final linkStyle = theme.textTheme.bodySmall?.copyWith(
-      color: AppColors.brandTint,
-      decoration: TextDecoration.underline,
-      decorationColor: AppColors.brandTint,
-      fontWeight: FontWeight.w700,
-      height: 1.45,
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5);
+    final linkStyle = style?.copyWith(
+      color: TripColors.of(context).link,
+      fontWeight: FontWeight.w600,
     );
 
     /// Builds a link inside the note that screen readers announce as a link.
@@ -302,56 +262,51 @@ class _LegalNotice extends StatelessWidget {
       link: true,
       button: true,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Text(label, style: linkStyle),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(
+            label,
+            style: linkStyle,
+            textScaler: TextScaler.noScaling,
+          ),
+        ),
       ),
     );
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: Icon(
-            hasAcceptedLegal ? Icons.verified_rounded : Icons.shield_outlined,
-            size: 18,
-            color: AppColors.brandTint,
-          ),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Text.rich(
-            TextSpan(
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.white.withValues(alpha: .82),
-                fontSize: 12,
-                height: 1.45,
+    return Text.rich(
+      TextSpan(
+        style: style,
+        children: [
+          if (hasAcceptedLegal)
+            const WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: EdgeInsets.only(right: 6),
+                child: TripStatusMark(AppStatus.success, size: 15),
               ),
-              children: [
-                TextSpan(
-                  text: hasAcceptedLegal
-                      ? 'Accepted. You can review the '
-                      : 'Please read the ',
-                ),
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: link('Terms & Conditions', onOpenTerms),
-                ),
-                const TextSpan(text: ' and '),
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: link('Privacy Policy', onOpenPrivacy),
-                ),
-                TextSpan(
-                  text: hasAcceptedLegal
-                      ? ' at any time.'
-                      : ' before continuing.',
-                ),
-              ],
             ),
+          TextSpan(
+            text: hasAcceptedLegal
+                ? 'Accepted. You can review the '
+                : 'Please read the ',
           ),
-        ),
-      ],
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: link('Terms & Conditions', onOpenTerms),
+          ),
+          const TextSpan(text: ' and '),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: link('Privacy Policy', onOpenPrivacy),
+          ),
+          TextSpan(
+            text: hasAcceptedLegal ? ' at any time.' : ' before continuing.',
+          ),
+        ],
+      ),
+      textAlign: TextAlign.center,
     );
   }
 }
@@ -368,10 +323,9 @@ class _SlideToExplore extends StatefulWidget {
 }
 
 class _SlideToExploreState extends State<_SlideToExplore> {
-  static const _height = 64.0;
-  static const _thumbSize = 54.0;
+  static const _height = 60.0;
+  static const _thumbSize = 50.0;
   static const _padding = 5.0;
-  static const _borderRadius = BorderRadius.all(Radius.circular(32));
 
   double _dragPosition = 0;
   bool _isDragging = false;
@@ -450,27 +404,14 @@ class _SlideToExploreState extends State<_SlideToExplore> {
   /// Builds the slider, whose text fades as the handle passes over it.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final label = Transform.translate(
-      offset: const Offset(9, 0),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'Slide to explore',
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: AppColors.white,
-              letterSpacing: 0.15,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Icon(
-            Icons.keyboard_double_arrow_right_rounded,
-            size: 20,
-            color: AppColors.white.withValues(alpha: .6),
-          ),
-        ],
-      ),
+    final colors = TripColors.of(context);
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Slide to explore', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(width: 10),
+        Icon(TripIcons.slide, size: 17, color: colors.secondaryText),
+      ],
     );
 
     return Semantics(
@@ -484,128 +425,98 @@ class _SlideToExploreState extends State<_SlideToExplore> {
               .toDouble();
 
           return RepaintBoundary(
-            child: SizedBox(
+            child: Container(
               height: _height,
-              child: ClipRRect(
-                borderRadius: _borderRadius,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: AppColors.white.withValues(alpha: .14),
-                      borderRadius: _borderRadius,
-                      border: Border.all(
-                        color: AppColors.white.withValues(alpha: .24),
-                      ),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: colors.surface2,
+                borderRadius: AppRadii.pillAll,
+              ),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: _dragPosition),
+                duration: _isDragging
+                    ? Duration.zero
+                    : const Duration(milliseconds: 300),
+                curve: Curves.easeOutCubic,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onHorizontalDragStart: _startDragging,
+                  onHorizontalDragUpdate: (details) =>
+                      _updateDragging(details, maxDrag),
+                  onHorizontalDragEnd: (_) => _finishDragging(maxDrag),
+                  onHorizontalDragCancel: () => _finishDragging(maxDrag),
+                  child: Container(
+                    width: _thumbSize,
+                    height: _thumbSize,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.primary,
                     ),
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween<double>(end: _dragPosition),
-                      duration: _isDragging
-                          ? Duration.zero
-                          : const Duration(milliseconds: 300),
-                      curve: Curves.easeOutCubic,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onHorizontalDragStart: _startDragging,
-                        onHorizontalDragUpdate: (details) =>
-                            _updateDragging(details, maxDrag),
-                        onHorizontalDragEnd: (_) => _finishDragging(maxDrag),
-                        onHorizontalDragCancel: () => _finishDragging(maxDrag),
-                        child: Container(
-                          width: _thumbSize,
-                          height: _thumbSize,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _isDragging
-                                ? AppColors.primaryVariant
-                                : AppTheme.accent,
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.brandTint.withValues(alpha: 0.35),
-                                blurRadius: 18,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            _isCompleted
-                                ? Icons.check_rounded
-                                : Icons.arrow_forward_rounded,
-                            size: 24,
-                            color: AppTheme.onAccent,
-                          ),
-                        ),
-                      ),
-                      builder: (_, animatedDrag, thumb) {
-                        final progress = maxDrag == 0
-                            ? 0.0
-                            : (animatedDrag / maxDrag)
-                                  .clamp(0.0, 1.0)
-                                  .toDouble();
-                        final thumbCenter =
-                            _padding + animatedDrag + (_thumbSize / 2);
-                        final textOpacity = progress <= 0.16
-                            ? 1.0
-                            : (1 - ((progress - 0.16) / 0.14))
-                                  .clamp(0.0, 1.0)
-                                  .toDouble();
-
-                        return Stack(
-                          alignment: Alignment.centerLeft,
-                          children: [
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width:
-                                  _thumbSize + (_padding * 2) + animatedDrag,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  borderRadius: _borderRadius,
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      AppColors.brandTint.withValues(alpha: 0.10),
-                                      AppColors.brandTint.withValues(
-                                        alpha: 0.16 + progress * 0.16,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned.fill(
-                              child: IgnorePointer(
-                                child: RepaintBoundary(
-                                  child: CustomPaint(
-                                    painter: _TravelIconsPainter(
-                                      thumbCenter: thumbCenter,
-                                      color: AppColors.brandTint,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned.fill(
-                              child: IgnorePointer(
-                                child: Center(
-                                  child: Opacity(
-                                    opacity: _isCompleted ? 0 : textOpacity,
-                                    child: label,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: _padding + animatedDrag,
-                              top: _padding,
-                              child: thumb!,
-                            ),
-                          ],
-                        );
-                      },
+                    child: Icon(
+                      _isCompleted ? TripIcons.check : TripIcons.forward,
+                      size: 21,
+                      color: AppColors.white,
                     ),
                   ),
                 ),
+                builder: (_, animatedDrag, thumb) {
+                  final progress = maxDrag == 0
+                      ? 0.0
+                      : (animatedDrag / maxDrag).clamp(0.0, 1.0).toDouble();
+                  final textOpacity = (1 - (progress - .1) / .18)
+                      .clamp(0.0, 1.0)
+                      .toDouble();
+
+                  return Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: progress == 0
+                            ? 0
+                            : _thumbSize + (_padding * 2) + animatedDrag,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: AppColors.secondary.withValues(alpha: .55),
+                            borderRadius: AppRadii.pillAll,
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              painter: _TravelIconsPainter(
+                                thumbCenter:
+                                    _padding + animatedDrag + (_thumbSize / 2),
+                                color: colors.text,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        left: _thumbSize,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Opacity(
+                              opacity: _isCompleted ? 0 : textOpacity,
+                              child: label,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: _padding + animatedDrag,
+                        top: _padding,
+                        child: thumb!,
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           );
@@ -622,65 +533,46 @@ class _TravelIconsPainter extends CustomPainter {
   final Color color;
 
   static const _icons = <IconData>[
-    Icons.location_on_rounded,
-    Icons.travel_explore_rounded,
-    Icons.hotel_rounded,
-    Icons.restaurant_rounded,
-    Icons.route_rounded,
-    Icons.map_rounded,
+    TripIcons.train,
+    TripIcons.lotus,
+    TripIcons.umbrella,
+    TripIcons.food,
+    TripIcons.bed,
   ];
 
-  /// Draws the travel icons behind the handle. Each one grows and rises as the
+  /// Draws the travel icons behind the handle. Each one appears as the
   /// handle passes it.
   @override
   void paint(Canvas canvas, Size size) {
-    final startX = size.width * 0.15;
-    final endX = size.width * 0.75;
-    final spacing = (endX - startX) / (_icons.length - 1);
-    final centerY = size.height / 2;
-    TextPainter? painter;
+    final startX = size.width * .105;
+    final spacing = (size.width * .69 - startX) / (_icons.length - 1);
 
-    for (var index = 0; index < _icons.length; index++) {
+    for (final (index, icon) in _icons.indexed) {
       final x = startX + spacing * index;
-      final reveal = ((thumbCenter - x - 26) / 34).clamp(0.0, 1.0).toDouble();
+      final reveal = ((thumbCenter - x - 30) / 34).clamp(0.0, 1.0).toDouble();
+      if (reveal <= 0) continue;
 
-      if (reveal <= 0) {
-        continue;
-      }
-
-      final easedReveal = Curves.easeOutCubic.transform(reveal);
-      final scale = 0.38 + easedReveal * 0.58;
-      final rise = (1 - easedReveal) * 10;
-      final drift = (1 - reveal) * 6;
-      final opacity = (0.12 + easedReveal * 0.88).clamp(0.0, 1.0).toDouble();
-      final icon = _icons[index];
-      final iconPainter = painter ??= TextPainter(
+      final eased = Curves.easeOutCubic.transform(reveal);
+      final painter = TextPainter(
         textDirection: TextDirection.ltr,
-      );
-      iconPainter
-        ..text = TextSpan(
+        text: TextSpan(
           text: String.fromCharCode(icon.codePoint),
           style: TextStyle(
             fontFamily: icon.fontFamily,
-            package: icon.fontPackage,
-            fontSize: 17,
-            color: color.withValues(alpha: opacity * 0.92),
+            fontSize: 21,
+            color: color.withValues(alpha: eased),
           ),
-        )
-        ..layout();
-
+        ),
+      )..layout();
       canvas
         ..save()
-        ..translate(x + drift, centerY + rise)
-        ..scale(scale);
-      iconPainter.paint(
-        canvas,
-        Offset(-iconPainter.width / 2, -iconPainter.height / 2),
-      );
+        ..translate(x, size.height / 2 + (1 - eased) * 8)
+        ..scale(.6 + eased * .4);
+      painter
+        ..paint(canvas, Offset(-painter.width / 2, -painter.height / 2))
+        ..dispose();
       canvas.restore();
     }
-
-    painter?.dispose();
   }
 
   /// Draws again only when the handle or the colour has changed.

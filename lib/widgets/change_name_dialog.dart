@@ -4,7 +4,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:trip_logic/widgets/trip_ui.dart';
+import 'package:trip_logic/theme/trip_icons.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/trip_dialog.dart';
+import 'package:trip_logic/widgets/trip_fields.dart';
 
 class ChangeNameDialog extends StatefulWidget {
   const ChangeNameDialog({super.key, required this.currentName});
@@ -84,48 +87,29 @@ class _ChangeNameDialogState extends State<ChangeNameDialog> {
 
   /// Builds the dialog, which cannot be closed while the name is being saved.
   @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_busy,
-      child: AlertDialog(
-        scrollable: true,
-        title: const TripDialogHeader(
-          icon: Icons.badge_outlined,
-          title: 'Change name',
-        ),
-        content: TextField(
+  Widget build(BuildContext context) => TripDialog(
+    photo: TripPhoto.sigiriyaGarden,
+    icon: TripIcons.name,
+    title: 'Change name',
+    busy: _busy,
+    actionLabel: 'Save',
+    onAction: _save,
+    child: TripFieldGroup(
+      onPopup: true,
+      children: [
+        TripField(
+          label: 'Full name',
           controller: _name,
           enabled: !_busy,
-          autofocus: true,
           keyboardType: TextInputType.name,
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.done,
           autofillHints: const [AutofillHints.name],
           inputFormatters: [LengthLimitingTextInputFormatter(60)],
           onSubmitted: (_) => _save(),
-          decoration: InputDecoration(
-            labelText: 'Full name',
-            errorText: _error,
-            errorMaxLines: 3,
-            prefixIcon: const Icon(Icons.person_outline_rounded),
-          ),
+          errorText: _error,
         ),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: _busy ? null : _save,
-            child: _busy
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }

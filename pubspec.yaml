@@ -19,6 +19,7 @@ dependencies:
   firebase_core: 4.11.0
 
   phone_form_field: ^10.0.18
+  flutter_country_selector: ^1.0.19
   # Kept below 9.1.0: newer versions add the local 0 in front of the number,
   # which phone_form_field 10 shows next to the country code.
   phone_numbers_parser: ">=9.0.24 <9.1.0"
@@ -35,13 +36,18 @@ flutter_launcher_icons:
   android: true
   ios: false
   image_path: "lib/assets/images/startup/app_icon.png"
-  adaptive_icon_background: "#1F7A5A"
+  adaptive_icon_background: "#356DF3"
   adaptive_icon_foreground: "lib/assets/images/startup/app_icon.png"
 
 flutter_native_splash:
-  color: "#1F7A5A"
-  color_dark: "#1F7A5A"
+  color: "#356DF3"
+  color_dark: "#356DF3"
   image: "lib/assets/images/startup/app_icon.png"
+  android_12:
+    color: "#356DF3"
+    color_dark: "#356DF3"
+    icon_background_color: "#356DF3"
+    icon_background_color_dark: "#356DF3"
   android: true
   ios: false
   web: false
@@ -52,29 +58,16 @@ flutter:
   assets:
     - lib/assets/images/startup/icons8-facebook.svg
     - lib/assets/images/startup/icons8-google.svg
-    - lib/assets/images/startup/splash_screen_bg.webp
     - lib/assets/images/startup/app_icon.png
+    - lib/assets/images/photos/
 
   fonts:
-    - family: Outfit
+    - family: Inter
       fonts:
-        - asset: lib/assets/fonts/Outfit-Medium.ttf
-          weight: 500
-        - asset: lib/assets/fonts/Outfit-SemiBold.ttf
-          weight: 600
-        - asset: lib/assets/fonts/Outfit-Bold.ttf
-          weight: 700
-        - asset: lib/assets/fonts/Outfit-ExtraBold.ttf
-          weight: 800
-    - family: PlusJakartaSans
+        - asset: lib/assets/fonts/Inter-Variable.ttf
+    - family: Phosphor
       fonts:
-        - asset: lib/assets/fonts/PlusJakartaSans-Regular.ttf
-          weight: 400
-        - asset: lib/assets/fonts/PlusJakartaSans-Medium.ttf
-          weight: 500
-        - asset: lib/assets/fonts/PlusJakartaSans-SemiBold.ttf
-          weight: 600
-        - asset: lib/assets/fonts/PlusJakartaSans-Bold.ttf
-          weight: 700
-        - asset: lib/assets/fonts/PlusJakartaSans-ExtraBold.ttf
-          weight: 800
+        - asset: lib/assets/fonts/Phosphor-Light.ttf
+    - family: PhosphorFill
+      fonts:
+        - asset: lib/assets/fonts/Phosphor-Fill.ttf

@@ -247,7 +247,7 @@ packages:
     source: sdk
     version: "0.0.0"
   flutter_country_selector:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: flutter_country_selector
       sha256: "92d7ae9092ba492bfb0ffe5cd6b38c941261b56e81941d73a0a963fdf5fcf8f6"

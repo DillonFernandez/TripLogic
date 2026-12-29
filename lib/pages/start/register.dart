@@ -8,6 +8,8 @@ import 'package:trip_logic/pages/start/login.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/widgets/auth_shell.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/trip_fields.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 class RegisterPage extends StatefulWidget {
@@ -25,8 +27,6 @@ class _RegisterPageState extends State<RegisterPage> {
   final TextEditingController _confirmPasswordController =
       TextEditingController();
 
-  final _showPassword = ValueNotifier(false);
-  final _showConfirmPassword = ValueNotifier(false);
   final _isLoading = ValueNotifier(false);
 
   /// Releases the text fields and the notifiers.
@@ -36,8 +36,6 @@ class _RegisterPageState extends State<RegisterPage> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
-    _showPassword.dispose();
-    _showConfirmPassword.dispose();
     _isLoading.dispose();
     super.dispose();
   }
@@ -150,45 +148,20 @@ class _RegisterPageState extends State<RegisterPage> {
     _ => 'Unable to create your account.',
   };
 
-  /// Shows a short message at the bottom and replaces the previous one.
-  void _showSnackBar(
-    String message,
-    AppStatus status,
-    IconData iconData, [
-    Duration duration = const Duration(seconds: 4),
-  ]) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        tripStatusSnackBar(
-          context,
-          message: message,
-          status: status,
-          icon: iconData,
-          duration: duration,
-        ),
-      );
-  }
-
   /// Shows an error message.
-  void _showError(String message) {
-    _showSnackBar(message, AppStatus.error, Icons.error_outline_rounded);
-  }
+  void _showError(String message) => showTripMessage(context, message);
 
   /// Confirms the new account and says whether the verification email
   /// could be sent.
-  void _showVerificationMessage(bool verificationSent, String email) {
-    _showSnackBar(
-      verificationSent
-          ? 'Account created! Check $email to verify your email.'
-          : 'Account created, but the verification email could not be sent.',
-      verificationSent ? AppStatus.success : AppStatus.warning,
-      verificationSent
-          ? Icons.mark_email_read_rounded
-          : Icons.warning_amber_rounded,
-      const Duration(seconds: 5),
-    );
-  }
+  void _showVerificationMessage(bool verificationSent, String email) =>
+      showTripMessage(
+        context,
+        verificationSent
+            ? 'Account created! Check $email to verify your email.'
+            : 'Account created, but the verification email could not be sent.',
+        status: verificationSent ? AppStatus.success : AppStatus.warning,
+        duration: const Duration(seconds: 5),
+      );
 
   /// Returns to the welcome screen and clears the pages opened before it.
   void _goBack() {
@@ -203,224 +176,73 @@ class _RegisterPageState extends State<RegisterPage> {
     Navigator.of(context).push(noTransitionRoute(const LoginPage()));
   }
 
-  /// Shows or hides the password.
-  void _togglePasswordVisibility() {
-    _showPassword.value = !_showPassword.value;
-  }
-
-  /// Shows or hides the repeated password.
-  void _toggleConfirmPasswordVisibility() {
-    _showConfirmPassword.value = !_showConfirmPassword.value;
-  }
-
   /// Registers when the traveller presses Done on the keyboard.
   void _submitConfirmPassword(String _) {
     _register();
   }
 
-  /// Builds the page from the photo header and the registration panel.
-  @override
-  Widget build(BuildContext context) {
-    final panel = _RegisterPanel(
-      nameController: _nameController,
-      emailController: _emailController,
-      passwordController: _passwordController,
-      confirmPasswordController: _confirmPasswordController,
-      passwordVisibility: _showPassword,
-      confirmPasswordVisibility: _showConfirmPassword,
-      loading: _isLoading,
-      onTogglePasswordVisibility: _togglePasswordVisibility,
-      onToggleConfirmPasswordVisibility: _toggleConfirmPasswordVisibility,
-      onConfirmPasswordSubmitted: _submitConfirmPassword,
-      onRegister: _register,
-      onLogin: _openLogin,
-    );
-
-    return AuthFormLayout(
-      heroBuilder: (compact) => AuthHero(
-        compact: compact,
-        onBack: _goBack,
-        badgeLabel: 'REGISTER',
-        badgeIcon: Icons.person_add_alt_1_rounded,
-        badgeSemanticsLabel: 'Trip Logic registration',
-        titleLead: 'Create your\n',
-        titleAccent: 'account.',
-        subtitle: 'Create an account and start planning your next trip.',
-      ),
-      panel: panel,
-    );
-  }
-}
-
-class _RegisterPanel extends StatelessWidget {
-  const _RegisterPanel({
-    required this.nameController,
-    required this.emailController,
-    required this.passwordController,
-    required this.confirmPasswordController,
-    required this.passwordVisibility,
-    required this.confirmPasswordVisibility,
-    required this.loading,
-    required this.onTogglePasswordVisibility,
-    required this.onToggleConfirmPasswordVisibility,
-    required this.onConfirmPasswordSubmitted,
-    required this.onRegister,
-    required this.onLogin,
-  });
-
-  final TextEditingController nameController;
-  final TextEditingController emailController;
-  final TextEditingController passwordController;
-  final TextEditingController confirmPasswordController;
-  final ValueNotifier<bool> passwordVisibility;
-  final ValueNotifier<bool> confirmPasswordVisibility;
-  final ValueNotifier<bool> loading;
-  final VoidCallback onTogglePasswordVisibility;
-  final VoidCallback onToggleConfirmPasswordVisibility;
-  final ValueChanged<String> onConfirmPasswordSubmitted;
-  final VoidCallback onRegister;
-  final VoidCallback onLogin;
-
-  /// Builds the panel with the fields, the register button and the
+  /// Builds the page with the fields, the register button and the
   /// other registration options.
   @override
   Widget build(BuildContext context) {
-    return AuthSheet(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AuthModeSwitch(loginSelected: false, onSwitch: onLogin),
-          const SizedBox(height: 26),
-          const AuthSheetHeading(
-            title: 'Create your account',
-            subtitle: 'Enter your details below to continue.',
-          ),
-          const SizedBox(height: 22),
-          _UiInputField(
-            controller: nameController,
-            hintText: 'Full name',
-            icon: Icons.person_outline_rounded,
-            keyboardType: TextInputType.name,
-            textInputAction: TextInputAction.next,
-            textCapitalization: TextCapitalization.words,
-            autofillHints: const [AutofillHints.name],
-          ),
-          const SizedBox(height: 14),
-          _UiInputField(
-            controller: emailController,
-            hintText: 'Email address',
-            icon: Icons.mail_outline_rounded,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            autofillHints: const [AutofillHints.email],
-          ),
-          const SizedBox(height: 14),
-          ValueListenableBuilder<bool>(
-            valueListenable: passwordVisibility,
-            builder: (_, isVisible, _) => _UiInputField(
-              controller: passwordController,
-              hintText: 'Password',
-              icon: Icons.lock_outline_rounded,
-              obscureText: !isVisible,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.newPassword],
-              suffixIcon: IconButton(
-                tooltip: isVisible ? 'Hide password' : 'Show password',
-                onPressed: onTogglePasswordVisibility,
-                icon: Icon(
-                  isVisible
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 20,
+    return AuthFormLayout(
+      photo: TripPhoto.palms,
+      alignment: const Alignment(-.9, 0),
+      sky: const Color(0xFFCFE2F5),
+      horizon: .4,
+      title: 'Create your\naccount.',
+      subtitle: 'Create an account and start planning your next trip.',
+      onBack: _goBack,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _isLoading,
+        builder: (context, loading, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AuthModeSwitch(loginSelected: false, onSwitch: _openLogin),
+            const SizedBox(height: 14),
+            TripFieldGroup(
+              children: [
+                TripField(
+                  label: 'Full name',
+                  controller: _nameController,
+                  keyboardType: TextInputType.name,
+                  textInputAction: TextInputAction.next,
+                  textCapitalization: TextCapitalization.words,
+                  autofillHints: const [AutofillHints.name],
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          ValueListenableBuilder<bool>(
-            valueListenable: confirmPasswordVisibility,
-            builder: (_, isVisible, _) => _UiInputField(
-              controller: confirmPasswordController,
-              hintText: 'Confirm password',
-              icon: Icons.lock_reset_rounded,
-              obscureText: !isVisible,
-              textInputAction: TextInputAction.done,
-              onSubmitted: onConfirmPasswordSubmitted,
-              suffixIcon: IconButton(
-                tooltip: isVisible ? 'Hide password' : 'Show password',
-                onPressed: onToggleConfirmPasswordVisibility,
-                icon: Icon(
-                  isVisible
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 20,
+                TripField(
+                  label: 'Email address',
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.email],
                 ),
-              ),
+                TripField(
+                  label: 'Password',
+                  controller: _passwordController,
+                  password: true,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.newPassword],
+                ),
+                TripField(
+                  label: 'Confirm password',
+                  controller: _confirmPasswordController,
+                  password: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: _submitConfirmPassword,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 22),
-          ValueListenableBuilder<bool>(
-            valueListenable: loading,
-            builder: (_, isLoading, _) => AuthPrimaryButton(
+            const SizedBox(height: 18),
+            AuthPrimaryButton(
               label: 'Register',
-              loading: isLoading,
-              onPressed: onRegister,
+              loading: loading,
+              onPressed: _register,
             ),
-          ),
-          const SizedBox(height: 26),
-          const AuthDividerLabel(label: 'Or register with'),
-          const SizedBox(height: 18),
-          const AuthSocialOptions(),
-        ],
-      ),
-    );
-  }
-}
-
-class _UiInputField extends StatelessWidget {
-  const _UiInputField({
-    required this.controller,
-    required this.hintText,
-    required this.icon,
-    this.keyboardType,
-    this.textInputAction,
-    this.textCapitalization = TextCapitalization.none,
-    this.obscureText = false,
-    this.suffixIcon,
-    this.onSubmitted,
-    this.autofillHints,
-  });
-
-  final TextEditingController controller;
-  final String hintText;
-  final IconData icon;
-  final TextInputType? keyboardType;
-  final TextInputAction? textInputAction;
-  final TextCapitalization textCapitalization;
-  final bool obscureText;
-  final Widget? suffixIcon;
-  final ValueChanged<String>? onSubmitted;
-  final Iterable<String>? autofillHints;
-
-  /// Builds one text field. Word suggestions are off for passwords, so the
-  /// keyboard does not learn them.
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      keyboardType: keyboardType,
-      textInputAction: textInputAction,
-      textCapitalization: textCapitalization,
-      obscureText: obscureText,
-      autocorrect: false,
-      enableSuggestions: !obscureText,
-      autofillHints: autofillHints,
-      onSubmitted: onSubmitted,
-      decoration: authInputDecoration(
-        context,
-        hintText: hintText,
-        icon: icon,
-        suffixIcon: suffixIcon,
+            const SizedBox(height: 22),
+            const AuthSocialOptions(label: 'Or register with'),
+          ],
+        ),
       ),
     );
   }

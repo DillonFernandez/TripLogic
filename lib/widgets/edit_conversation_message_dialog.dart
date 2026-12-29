@@ -2,12 +2,23 @@
 
 import 'package:flutter/material.dart';
 import 'package:trip_logic/models/conversation_message.dart';
+import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/theme/trip_icons.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/trip_dialog.dart';
+import 'package:trip_logic/widgets/trip_fields.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 class TravellerMessageActions extends StatelessWidget {
-  const TravellerMessageActions({super.key, required this.child, this.onEdit});
+  const TravellerMessageActions({
+    super.key,
+    required this.child,
+    required this.text,
+    this.onEdit,
+  });
 
   final Widget child;
+  final String text;
   final VoidCallback? onEdit;
 
   /// Opens the edit option after a long press on the message. Bubble and
@@ -24,17 +35,9 @@ class TravellerMessageActions extends StatelessWidget {
           onLongPress: () async {
             final edit = await showModalBottomSheet<bool>(
               context: context,
-              builder: (context) => SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  child: ListTile(
-                    leading: const TripIconTile(icon: Icons.edit_outlined),
-                    title: const Text('Edit message'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => Navigator.pop(context, true),
-                  ),
-                ),
-              ),
+              isScrollControlled: true,
+              clipBehavior: Clip.antiAlias,
+              builder: (context) => _MessageSheet(text),
             );
             if (edit == true && context.mounted) onEdit!();
           },
@@ -43,6 +46,47 @@ class TravellerMessageActions extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MessageSheet extends StatelessWidget {
+  const _MessageSheet(this.text);
+
+  final String text;
+
+  /// Builds the sheet with the pressed message and the edit option.
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const TripBanner(photo: TripPhoto.kandyLake, icon: TripIcons.chat),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '“$text”',
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TripPopupRow(
+                  icon: TripIcons.edit,
+                  label: 'Edit message',
+                  onTap: () => Navigator.pop(context, true),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Asks for the new text and returns null when the traveller cancels.
@@ -85,66 +129,48 @@ class _EditConversationMessageDialogState
 
   /// Builds the dialog and warns that all later messages will be removed.
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const TripDialogHeader(
-      icon: Icons.edit_note_rounded,
-      title: 'Edit message',
-    ),
-    titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-    contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-    actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-    scrollable: true,
-    content: Form(
+  Widget build(BuildContext context) => TripDialog(
+    photo: TripPhoto.kandyLake,
+    icon: TripIcons.edit,
+    title: 'Edit message',
+    actionLabel: 'Save',
+    onAction: _save,
+    child: Form(
       key: _form,
       child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          TripFieldGroup(
+            onPopup: true,
             children: [
-              Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.info_outline_rounded, size: 17),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Saving replaces this message and removes all later messages.',
-                ),
+              TripField(
+                label: 'Message',
+                controller: _controller,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.sentences,
+                minLines: 1,
+                maxLines: 5,
+                validator: (value) {
+                  final replacement = value?.trim() ?? '';
+                  if (replacement.isEmpty) return 'Enter a message.';
+                  if (replacement.runes.length > 4000) {
+                    return 'Use 4,000 characters or fewer.';
+                  }
+                  if (replacement == widget.original.trim()) {
+                    return 'Change the message before saving.';
+                  }
+                  return null;
+                },
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _controller,
-            decoration: const InputDecoration(
-              labelText: 'Message',
-              alignLabelWithHint: true,
-            ),
-            minLines: 2,
-            maxLines: 5,
-            validator: (value) {
-              final replacement = value?.trim() ?? '';
-              if (replacement.isEmpty) return 'Enter a message.';
-              if (replacement.runes.length > 4000) {
-                return 'Use 4,000 characters or fewer.';
-              }
-              if (replacement == widget.original.trim()) {
-                return 'Change the message before saving.';
-              }
-              return null;
-            },
+          const SizedBox(height: 14),
+          const TripStatusLine(
+            'Saving replaces this message and removes all later messages.',
+            status: AppStatus.warning,
           ),
         ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Save')),
-    ],
   );
 }

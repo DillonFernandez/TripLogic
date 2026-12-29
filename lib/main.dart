@@ -8,6 +8,7 @@ import 'package:phone_form_field/phone_form_field.dart';
 import 'package:trip_logic/pages/main/home.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 import 'firebase_options.dart';
@@ -49,10 +50,28 @@ class MyApp extends StatelessWidget {
           themeMode: themeMode,
           localizationsDelegates: PhoneFieldLocalization.delegates,
           supportedLocales: const [Locale('en')],
+          navigatorObservers: [_KeyboardCloser()],
           home: const AuthGate(),
         );
       },
     );
+  }
+}
+
+/// Closes the keyboard for good when a page or popup opens, so that it does not
+/// come back by itself when the traveller returns.
+class _KeyboardCloser extends NavigatorObserver {
+  /// Takes the focus from the text field and gives it to the new page.
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is! ModalRoute || previousRoute == null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = route.subtreeContext;
+      if (context != null && route.isCurrent) {
+        FocusScope.of(context, createDependency: false).requestFocus();
+      }
+    });
   }
 }
 
@@ -80,22 +99,7 @@ class AuthGate extends StatelessWidget {
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.surface,
-            body: const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TripBrandMark(size: 72),
-                  SizedBox(height: 24),
-                  SizedBox.square(
-                    dimension: 26,
-                    child: CircularProgressIndicator(strokeWidth: 2.6),
-                  ),
-                ],
-              ),
-            ),
-          );
+          return const _StartScreen();
         }
 
         if (snapshot.hasData) {
@@ -104,6 +108,63 @@ class AuthGate extends StatelessWidget {
 
         return const SplashIntroPage();
       },
+    );
+  }
+}
+
+class _StartScreen extends StatelessWidget {
+  const _StartScreen();
+
+  /// Shows the name of the app over a photo while the sign-in is checked.
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.overlayStyle(context),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const TripPhotoView(
+              TripPhoto.sigiriya,
+              alignment: Alignment(0, .2),
+            ),
+            SafeArea(
+              child: Column(
+                children: [
+                  const Spacer(flex: 13),
+                  const TripBrandMark(size: 76),
+                  const SizedBox(height: 14),
+                  Text('Trip Logic', style: text.displayMedium),
+                  const Spacer(flex: 60),
+                  TripGlass(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 15,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const TripSpinner(),
+                          const SizedBox(width: 13),
+                          Flexible(
+                            child: Text(
+                              'Getting your trips ready',
+                              style: text.titleSmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 44),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

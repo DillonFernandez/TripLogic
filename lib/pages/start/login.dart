@@ -7,6 +7,10 @@ import 'package:trip_logic/pages/start/register.dart';
 import 'package:trip_logic/pages/start/splash.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/widgets/auth_shell.dart';
+import 'package:trip_logic/theme/trip_icons.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/trip_dialog.dart';
+import 'package:trip_logic/widgets/trip_fields.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 class LoginPage extends StatefulWidget {
@@ -20,7 +24,6 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  final _isPasswordVisible = ValueNotifier(false);
   final _isLoading = ValueNotifier(false);
 
   /// Releases the text fields and the notifiers.
@@ -28,7 +31,6 @@ class _LoginPageState extends State<LoginPage> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
-    _isPasswordVisible.dispose();
     _isLoading.dispose();
     super.dispose();
   }
@@ -105,7 +107,6 @@ class _LoginPageState extends State<LoginPage> {
               final formState = formKey.currentState;
               if (formState == null || !formState.validate()) return;
 
-              formState.save();
               final email = resetEmail;
 
               setDialogState(() {
@@ -153,106 +154,58 @@ class _LoginPageState extends State<LoginPage> {
               _showSuccessMessage(successMessage);
             }
 
-            final theme = Theme.of(statefulDialogContext);
-            final colorScheme = theme.colorScheme;
-
-            return AlertDialog(
-              scrollable: true,
-              titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-              actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-              title: const TripDialogHeader(
-                icon: Icons.lock_reset_rounded,
-                title: 'Reset password',
-              ),
-              content: Form(
+            return TripDialog(
+              photo: TripPhoto.palms,
+              icon: TripIcons.key,
+              title: 'Reset password',
+              message:
+                  'Enter the email address related to your account. '
+                  'We will send you a link to create a new password.',
+              canCancel: false,
+              busy: isSending,
+              actionLabel: 'Send reset link',
+              onAction: sendResetEmail,
+              child: Form(
                 key: formKey,
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Enter the email address related to your account. '
-                      'We will send you a link to create a new password.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
+                    TripFieldGroup(
+                      onPopup: true,
+                      children: [
+                        TripField(
+                          label: 'Account email',
+                          hint: 'you@example.com',
+                          initialValue: resetEmail,
+                          enabled: !isSending,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.done,
+                          onChanged: (value) => resetEmail = value.trim(),
+                          onSubmitted: (_) => sendResetEmail(),
+                          validator: (value) {
+                            final email = value?.trim() ?? '';
+
+                            if (email.isEmpty) {
+                              return 'Enter your email address.';
+                            }
+
+                            if (!emailPattern.hasMatch(email)) {
+                              return 'Enter a valid email address.';
+                            }
+
+                            return null;
+                          },
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 20),
-                    TextFormField(
-                      initialValue: resetEmail,
-                      enabled: !isSending,
-                      autofocus: true,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.done,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      onSaved: (value) => resetEmail = value?.trim() ?? '',
-                      onFieldSubmitted: (_) => sendResetEmail(),
-                      validator: (value) {
-                        final email = value?.trim() ?? '';
-
-                        if (email.isEmpty) {
-                          return 'Enter your email address.';
-                        }
-
-                        if (!emailPattern.hasMatch(email)) {
-                          return 'Enter a valid email address.';
-                        }
-
-                        return null;
-                      },
-                      decoration: const InputDecoration(
-                        labelText: 'Account email',
-                        hintText: 'you@example.com',
-                        prefixIcon: Icon(Icons.mail_outline_rounded),
+                    if (requestError != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(6, 12, 6, 0),
+                        child: TripStatusLine(requestError!),
                       ),
-                    ),
-                    if (requestError != null) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.error_outline_rounded,
-                            size: 19,
-                            color: colorScheme.error,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              requestError!,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
                   ],
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: isSending
-                      ? null
-                      : () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: isSending ? null : sendResetEmail,
-                  child: isSending
-                      ? SizedBox.square(
-                          dimension: 19,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.3,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        )
-                      : const Text('Send reset link'),
-                ),
-              ],
             );
           },
         );
@@ -288,43 +241,19 @@ class _LoginPageState extends State<LoginPage> {
         _ => 'Unable to send the password reset email.',
       };
 
-  /// Shows a short message at the bottom and replaces the previous one.
-  void _showSnackBar(
-    String message,
-    AppStatus status,
-    IconData icon, [
-    Duration duration = const Duration(seconds: 4),
-  ]) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        tripStatusSnackBar(
-          context,
-          message: message,
-          status: status,
-          icon: icon,
-          duration: duration,
-        ),
-      );
-  }
-
   /// Shows an error message.
-  void _showMessage(String message) {
-    _showSnackBar(message, AppStatus.error, Icons.error_outline_rounded);
-  }
+  void _showMessage(String message) => showTripMessage(context, message);
 
   /// Shows a success message.
   void _showSuccessMessage(
     String message, [
     Duration duration = const Duration(seconds: 4),
-  ]) {
-    _showSnackBar(
-      message,
-      AppStatus.success,
-      Icons.mark_email_read_rounded,
-      duration,
-    );
-  }
+  ]) => showTripMessage(
+    context,
+    message,
+    status: AppStatus.success,
+    duration: duration,
+  );
 
   /// Returns to the welcome screen and clears the pages opened before it.
   void _goBack() {
@@ -339,147 +268,65 @@ class _LoginPageState extends State<LoginPage> {
     Navigator.of(context).push(noTransitionRoute(const RegisterPage()));
   }
 
-  /// Shows or hides the typed password.
-  void _togglePasswordVisibility() {
-    _isPasswordVisible.value = !_isPasswordVisible.value;
-  }
-
   /// Signs in when the traveller presses Done on the keyboard, unless a sign-in
   /// is already running.
   void _submitPassword(String _) {
     if (!_isLoading.value) _login();
   }
 
-  /// Builds the page from the photo header and the sign-in panel.
+  /// Builds the page with the fields, the actions and the other
+  /// sign-in options.
   @override
   Widget build(BuildContext context) {
-    final panel = _LoginPanel(
-      emailController: _emailController,
-      passwordController: _passwordController,
-      passwordVisibility: _isPasswordVisible,
-      loading: _isLoading,
-      onTogglePasswordVisibility: _togglePasswordVisibility,
-      onPasswordSubmitted: _submitPassword,
-      onForgotPassword: _showPasswordResetDialog,
-      onLogin: _login,
-      onRegister: _openRegister,
-    );
+    final dark = Theme.of(context).brightness == Brightness.dark;
 
     return AuthFormLayout(
-      heroBuilder: (compact) => AuthHero(
-        compact: compact,
-        onBack: _goBack,
-        badgeLabel: 'SIGN IN',
-        badgeIcon: Icons.login_rounded,
-        badgeSemanticsLabel: 'Trip Logic sign in',
-        titleLead: 'Welcome\n',
-        titleAccent: 'back.',
-        subtitle: 'Sign in to continue planning your next trip.',
-      ),
-      panel: panel,
-    );
-  }
-}
-
-class _LoginPanel extends StatelessWidget {
-  const _LoginPanel({
-    required this.emailController,
-    required this.passwordController,
-    required this.passwordVisibility,
-    required this.loading,
-    required this.onTogglePasswordVisibility,
-    required this.onPasswordSubmitted,
-    required this.onForgotPassword,
-    required this.onLogin,
-    required this.onRegister,
-  });
-
-  final TextEditingController emailController;
-  final TextEditingController passwordController;
-  final ValueNotifier<bool> passwordVisibility;
-  final ValueNotifier<bool> loading;
-  final VoidCallback onTogglePasswordVisibility;
-  final ValueChanged<String> onPasswordSubmitted;
-  final VoidCallback onForgotPassword;
-  final VoidCallback onLogin;
-  final VoidCallback onRegister;
-
-  /// Builds the panel with the fields, the actions and the
-  /// other sign-in options.
-  @override
-  Widget build(BuildContext context) {
-    return AuthSheet(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AuthModeSwitch(loginSelected: true, onSwitch: onRegister),
-          const SizedBox(height: 26),
-          const AuthSheetHeading(
-            title: 'Sign in to your account',
-            subtitle: 'Enter your details below to continue.',
-          ),
-          const SizedBox(height: 22),
-          TextField(
-            controller: emailController,
-            autocorrect: false,
-            enableSuggestions: false,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            decoration: authInputDecoration(
-              context,
-              hintText: 'Enter email',
-              icon: Icons.mail_outline_rounded,
-            ),
-          ),
-          const SizedBox(height: 14),
-          ValueListenableBuilder<bool>(
-            valueListenable: passwordVisibility,
-            builder: (fieldContext, isVisible, _) => TextField(
-              controller: passwordController,
-              obscureText: !isVisible,
-              autocorrect: false,
-              enableSuggestions: false,
-              textInputAction: TextInputAction.done,
-              onSubmitted: onPasswordSubmitted,
-              decoration: authInputDecoration(
-                fieldContext,
-                hintText: 'Password',
-                icon: Icons.lock_outline_rounded,
-                suffixIcon: IconButton(
-                  tooltip: isVisible ? 'Hide password' : 'Show password',
-                  onPressed: onTogglePasswordVisibility,
-                  icon: Icon(
-                    isVisible
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    size: 20,
-                  ),
+      photo: dark ? TripPhoto.lighthouseDusk : TripPhoto.lighthouse,
+      alignment: dark ? const Alignment(-.55, 0) : const Alignment(-.5, 0),
+      sky: dark ? null : const Color(0xFFD3DADF),
+      title: 'Welcome back.',
+      subtitle: 'Sign in to continue planning your next trip.',
+      onBack: _goBack,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _isLoading,
+        builder: (context, loading, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AuthModeSwitch(loginSelected: true, onSwitch: _openRegister),
+            const SizedBox(height: 14),
+            TripFieldGroup(
+              children: [
+                TripField(
+                  label: 'Enter email',
+                  filledLabel: 'Email',
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
                 ),
-              ),
+                TripField(
+                  label: 'Password',
+                  controller: _passwordController,
+                  password: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: _submitPassword,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 10),
-          ValueListenableBuilder<bool>(
-            valueListenable: loading,
-            builder: (_, isLoading, _) => _SessionActions(
-              enabled: !isLoading,
-              onForgotPassword: onForgotPassword,
+            const SizedBox(height: 8),
+            _SessionActions(
+              enabled: !loading,
+              onForgotPassword: _showPasswordResetDialog,
             ),
-          ),
-          const SizedBox(height: 20),
-          ValueListenableBuilder<bool>(
-            valueListenable: loading,
-            builder: (_, isLoading, _) => AuthPrimaryButton(
+            const SizedBox(height: 10),
+            AuthPrimaryButton(
               label: 'Login',
-              loading: isLoading,
-              onPressed: onLogin,
+              loading: loading,
+              onPressed: _login,
             ),
-          ),
-          const SizedBox(height: 26),
-          const AuthDividerLabel(label: 'Or login with'),
-          const SizedBox(height: 18),
-          const AuthSocialOptions(),
-        ],
+            const SizedBox(height: 22),
+            const AuthSocialOptions(label: 'Or login with'),
+          ],
+        ),
       ),
     );
   }
@@ -494,74 +341,48 @@ class _SessionActions extends StatelessWidget {
   final bool enabled;
   final VoidCallback onForgotPassword;
 
-  /// Builds the "Stay signed in" note and the "Forgot password" link, one above
-  /// the other when the screen is narrow or the text is large.
+  /// Builds the "Stay signed in" note and the "Forgot password" link, which
+  /// move below each other when they do not fit in one line.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final staySignedIn = Row(
-      mainAxisSize: MainAxisSize.min,
+    final text = Theme.of(context).textTheme;
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Container(
-          width: 22,
-          height: 22,
-          decoration: BoxDecoration(
-            color: colorScheme.primary,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-            Icons.check_rounded,
-            size: 15,
-            color: colorScheme.onPrimary,
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 21,
+                height: 21,
+                decoration: const BoxDecoration(
+                  color: AppColors.primary,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  TripIcons.check,
+                  size: 13,
+                  color: AppColors.white,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(child: Text('Stay signed in', style: text.labelMedium)),
+            ],
           ),
         ),
-        const SizedBox(width: 9),
-        Flexible(
-          child: Text(
-            'Stay signed in',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurface,
-              fontWeight: FontWeight.w600,
-            ),
+        TextButton(
+          onPressed: enabled ? onForgotPassword : null,
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            minimumSize: const Size(48, 48),
+            textStyle: text.labelMedium,
           ),
+          child: const Text('Forgot password?'),
         ),
       ],
-    );
-    final forgotPassword = TextButton(
-      onPressed: enabled ? onForgotPassword : null,
-      style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        minimumSize: const Size(48, 44),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      child: const Text('Forgot password?'),
-    );
-
-    return LayoutBuilder(
-      builder: (_, constraints) {
-        final stackActions = constraints.maxWidth < 360 || textScale > 1.2;
-
-        if (stackActions) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              staySignedIn,
-              const SizedBox(height: 2),
-              Align(alignment: Alignment.centerRight, child: forgotPassword),
-            ],
-          );
-        }
-
-        return Row(
-          children: [
-            Expanded(child: staySignedIn),
-            const SizedBox(width: 10),
-            forgotPassword,
-          ],
-        );
-      },
     );
   }
 }

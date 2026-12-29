@@ -4,7 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_logic/services/api_service.dart';
-import 'package:trip_logic/widgets/trip_ui.dart';
+import 'package:trip_logic/theme/trip_icons.dart';
+import 'package:trip_logic/theme/trip_photos.dart';
+import 'package:trip_logic/widgets/trip_dialog.dart';
+import 'package:trip_logic/widgets/trip_fields.dart';
 
 class DeleteAccountDialog extends StatefulWidget {
   const DeleteAccountDialog({super.key});
@@ -16,7 +19,6 @@ class DeleteAccountDialog extends StatefulWidget {
 
 class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
   final _password = TextEditingController();
-  bool _hidden = true;
   bool _busy = false;
   String? _error;
 
@@ -77,8 +79,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     try {
       final preferences = await SharedPreferences.getInstance();
       await preferences.remove('profile_colour_index:${user.uid}');
-    } catch (_) {
-    }
+    } catch (_) {}
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -94,68 +95,30 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
   /// Builds the dialog, which cannot be closed while the account
   /// is being deleted.
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
-    return PopScope(
-      canPop: !_busy,
-      child: AlertDialog(
-        scrollable: true,
-        title: TripDialogHeader(
-          icon: Icons.delete_forever_rounded,
-          title: 'Enter password',
-          accentColor: colors.error,
+  Widget build(BuildContext context) => TripDialog(
+    photo: TripPhoto.sigiriya,
+    icon: TripIcons.lock,
+    title: 'Enter password',
+    message: 'Confirm it is you by entering your account password.',
+    danger: true,
+    busy: _busy,
+    actionLabel: 'Delete account',
+    onAction: _delete,
+    onCancel: () => Navigator.pop(context, false),
+    child: TripFieldGroup(
+      onPopup: true,
+      children: [
+        TripField(
+          label: 'Password',
+          controller: _password,
+          enabled: !_busy,
+          password: true,
+          textInputAction: TextInputAction.done,
+          autofillHints: const [AutofillHints.password],
+          onSubmitted: (_) => _delete(),
+          errorText: _error,
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Confirm it is you by entering your account password.'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _password,
-              enabled: !_busy,
-              obscureText: _hidden,
-              autofillHints: const [AutofillHints.password],
-              onSubmitted: (_) => _delete(),
-              decoration: InputDecoration(
-                labelText: 'Password',
-                errorText: _error,
-                errorMaxLines: 3,
-                prefixIcon: const Icon(Icons.lock_outline_rounded),
-                suffixIcon: IconButton(
-                  tooltip: _hidden ? 'Show password' : 'Hide password',
-                  icon: Icon(
-                    _hidden
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                  ),
-                  onPressed: () => setState(() => _hidden = !_hidden),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: colors.error,
-              foregroundColor: colors.onError,
-            ),
-            onPressed: _busy ? null : _delete,
-            child: _busy
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Delete account'),
-          ),
-        ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
