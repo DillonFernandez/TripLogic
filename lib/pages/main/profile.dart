@@ -120,7 +120,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
   DateTime? _dateOfBirth;
   DateTime? _storedDateOfBirth;
-  String _storedPhone = '';
+  String? _storedPhone = '';
 
   String? _phoneProblem;
   bool _hasSavedPhone = false;
@@ -558,7 +558,9 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   /// Saves the phone number and date of birth. The data is merged, so this
   /// also works for an account whose profile was never created, and other
   /// fields are kept. Only changed details are sent, so a profile that could
-  /// not be loaded keeps what it already holds.
+  /// not be loaded keeps what it already holds. A detail that was sent counts
+  /// as unknown until the answer comes, because the phone can still send it
+  /// after the time limit, so the next save sends it again.
   Future<void> _saveProfileDetails() async {
     if (_isSavingProfile) return;
 
@@ -596,6 +598,9 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           DateTime.utc(dateOfBirth.year, dateOfBirth.month, dateOfBirth.day),
         );
       }
+
+      if (updates.containsKey('phoneNumber')) _storedPhone = null;
+      if (updates.containsKey('dateOfBirth')) _storedDateOfBirth = null;
 
       await FirebaseFirestore.instance
           .collection('users')
