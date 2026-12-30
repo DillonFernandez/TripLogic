@@ -405,6 +405,25 @@ async def weather_answer_evidence(query: WeatherQuery, context: TravelContext) -
     return evidence
 
 
+# Returns the daily figures of a weather answer, which the app shows as a card.
+def weather_card_data(evidence: dict) -> list[dict]:
+    keys = ("date", "conditions", "temperatureMinC", "temperatureMaxC", "precipitationProbabilityMax")
+    return [{"name": place["name"], "days": [{key: day[key] for key in keys if key in day} for day in place["days"]]}
+            for place in evidence["places"] if place.get("days")]
+
+
+# Writes the sentence above the card when the AI gives none. It returns nothing when a place has no
+# figures, because the full answer then explains why.
+def weather_card_text(evidence: dict) -> str | None:
+    places = evidence["places"]
+    if not places or not all(place.get("days") for place in places):
+        return None
+    text = f"Here's the weather for {' and '.join(place['name'].split(',')[0] for place in places)}."
+    if evidence.get("partlyOutsideForecastRange"):
+        text += " " + _reach_text(evidence["forecastAvailableThrough"])
+    return text
+
+
 # Writes a weather answer from the checked data when the AI gives none.
 def weather_fallback_text(evidence: dict) -> str:
     last = _day_label(evidence["forecastAvailableThrough"])

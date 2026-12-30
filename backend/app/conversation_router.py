@@ -106,7 +106,7 @@ from app.conversation_route_overrun import (
 )
 from app.conversation_weather import (
     coverage_notice, current_conditions_notice, fitted_text, load_weather_early, spoken_dates, trip_period_forecast,
-    weather_answer_evidence, weather_fallback_text,
+    weather_answer_evidence, weather_card_data, weather_card_text, weather_fallback_text,
 )
 from app.traveller_preference_store import remembered_facts, update_memories
 from app.conversation_location_verifier import (
@@ -1408,6 +1408,7 @@ async def _process_conversation_turn(
             "confirmation_summary": None,
         })
 
+    weather_card = []
     if interpretation.weather_query is not None:
         weather_evidence = await weather_answer_evidence(interpretation.weather_query, updated_context)
         worded = None
@@ -1417,7 +1418,8 @@ async def _process_conversation_turn(
                 recent_messages=state.recent_messages, traveller_name=traveller_first_name,
             )
             worded = spoken_dates(worded) if worded else None
-        fallback = weather_fallback_text(weather_evidence)
+        weather_card = weather_card_data(weather_evidence)
+        fallback = weather_card_text(weather_evidence) or weather_fallback_text(weather_evidence)
         reply = worded if worded and supported_prose(worded, json.dumps(weather_evidence), strict=True) == worded.strip() else fallback
         answers_message = True
     else:
@@ -2046,6 +2048,8 @@ async def _process_conversation_turn(
             "itinerary": itinerary_data,
             **({"navigationPlan": navigation} if navigation is not None else {}),
             **({"tripForecast": forecast} if forecast else {}),
+            **({"weatherForecast": weather_card}
+               if weather_card and not forecast and message_type is ConversationMessageType.TEXT else {}),
             **({"routeOverrun": route_warning.details()} if route_warning else {}),
             **({"routeOverrun": accepted_overrun_details} if accepted_overrun_details else {}),
             "firestoreMessageValidated": True,
