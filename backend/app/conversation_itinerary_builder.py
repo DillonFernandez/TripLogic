@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from itertools import combinations, permutations
@@ -91,7 +92,8 @@ class SelectedRouteOverrun(ItineraryNotFeasible):
 
 # Builds the itinerary for one day, or passes longer trips to the multi-day planner. Among the
 # possible orders, meals at mealtimes come first, then full visits with little travel and waiting. A
-# route that takes too long is reported with ways to shorten it.
+# route that takes too long is reported with ways to shorten it. The orders are compared in a thread,
+# so other travellers do not wait.
 async def build_conversation_itinerary(
     *,
     context: TravelContext,
@@ -159,7 +161,7 @@ async def build_conversation_itinerary(
 
     schedule_args = (start, base_name, endpoint[0], travel_mode, candidates)
     positions = tuple(range(1, len(candidates) + 1))
-    options = _route_options(schedule_args, positions, metrics, endpoint_index, allowance)
+    options = await asyncio.to_thread(_route_options, schedule_args, positions, metrics, endpoint_index, allowance)
     if not options:
         if not any(_route_legs(metrics[0], order, endpoint_index) is not None
                    and _route_legs(metrics[1], order, endpoint_index, rounded=False) is not None
@@ -280,7 +282,9 @@ async def build_conversation_itinerary(
         ],
     }
     if overrun:
-        suggestions = _removal_suggestions(schedule_args, shortest, positions, metrics, endpoint_index, allowance)
+        suggestions = await asyncio.to_thread(
+            _removal_suggestions, schedule_args, shortest, positions, metrics, endpoint_index, allowance,
+        )
         raise SelectedRouteOverrun(total, allowance, suggestions, text, itinerary)
     return text, itinerary
 
@@ -297,12 +301,11 @@ def _route_legs(matrix: list, order: tuple[int, ...], endpoint: int, *, rounded:
     return legs
 
 
-# Tries every order of the stops and pairs the shortest plan with a more comfortable one, starting
-# with the fastest.
-def _route_options(schedule_args, positions, metrics, endpoint, allowance):
+# Plans every order of the stops with the shortest visits, starting with the fastest.
+def _shortest_routes(schedule_args, positions, metrics, endpoint):
     durations, distances = metrics
     candidates = schedule_args[-1]
-    options = []
+    routes = []
     for order in permutations(positions):
         legs = _route_legs(durations, order, endpoint)
         metres = _route_legs(distances, order, endpoint, rounded=False)
@@ -310,22 +313,31 @@ def _route_options(schedule_args, positions, metrics, endpoint, allowance):
             continue
         minimum_visits = [candidates[index - 1]["visit"].minimum for index in order]
         minimum = _build_schedule(*schedule_args, order, minimum_visits, legs, metres)
-        if minimum is None:
-            continue
-        options.append((minimum, _comfortable_schedule(schedule_args, order, legs, metres, allowance) or minimum))
-    return sorted(options, key=lambda option: (option[0].seconds, option[0].distance, option[0].order))
+        if minimum is not None:
+            routes.append(minimum)
+    return sorted(routes, key=lambda route: (route.seconds, route.distance, route.order))
+
+
+# Pairs the shortest plan of every order with a more comfortable one, starting with the fastest.
+def _route_options(schedule_args, positions, metrics, endpoint, allowance):
+    return [(minimum, _comfortable_schedule(schedule_args, minimum, allowance) or minimum)
+            for minimum in _shortest_routes(schedule_args, positions, metrics, endpoint)]
 
 
 # Finds the fullest version of a plan that fits. It gives up a rest first, then visit time and at
-# last the mealtimes.
-def _comfortable_schedule(schedule_args, order, legs, metres, allowance):
+# last the mealtimes. Rests and mealtimes only add time, so visits that are already too long
+# are skipped.
+def _comfortable_schedule(schedule_args, minimum, allowance):
     """The fullest version that fits, giving up a rest first, then visit time, then mealtimes."""
     candidates = schedule_args[-1]
     for meals in (True, False):
         for share in (1, 0.75, 0.5, 0.25, 0):
-            visits = [visit_seconds(candidates[index - 1]["visit"], share) for index in order]
+            visits = [visit_seconds(candidates[index - 1]["visit"], share) for index in minimum.order]
+            if minimum.seconds + sum(visits) - sum(minimum.visits) > allowance:
+                continue
             for rest in (True, False):
-                route = _build_schedule(*schedule_args, order, visits, legs, metres, meals=meals, rest=rest)
+                route = _build_schedule(*schedule_args, minimum.order, visits, minimum.legs, minimum.distances,
+                                        meals=meals, rest=rest)
                 if route is not None and route.seconds <= allowance and not (meals and route.missed_meals):
                     return route
     return None
@@ -349,10 +361,10 @@ def _removal_suggestions(schedule_args, original, positions, metrics, endpoint, 
             retained = tuple(i for i in positions if i not in dropped)
             if not any(candidates[i - 1]["requestGroupId"] is not None for i in retained):
                 continue
-            options = _route_options(schedule_args, retained, metrics, endpoint, allowance)
-            if not options or options[0][0].seconds > allowance:
+            routes = _shortest_routes(schedule_args, retained, metrics, endpoint)
+            if not routes or routes[0].seconds > allowance:
                 continue
-            revised = options[0][0]
+            revised = routes[0]
             removed = [candidates[i - 1] for i in dropped]
             suggestions.append({
                 "stopIds": [stop["id"] for stop in removed],

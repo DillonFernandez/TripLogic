@@ -1,6 +1,7 @@
 """Builds one confirmed itinerary across several days."""
 
-from dataclasses import dataclass
+import asyncio
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException
@@ -31,6 +32,7 @@ _DAY_END = time(18)
 _PLANNED_CHECK_IN = time(14)
 _ACCOMMODATION_SECONDS = 10 * 60
 _SEARCH_WIDTH = 48
+_MAXIMUM_REMEMBERED_ROUTES = 10_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +127,7 @@ class Schedule:
     metrics: tuple[list, list]
     indexes: dict[Point, int]
     forecasts: dict | None = None
+    _ratings: dict[tuple, tuple[int, int, int]] = field(default_factory=dict)
 
     # Adds check-in or checkout, with waiting time until the room is ready. A requested time that is
     # already missed makes this route impossible.
@@ -214,49 +217,78 @@ class Schedule:
         return Route(route.finish, route.distance, route.events, (*route.visits, stop), route.mask | (1 << index),
                      route.work_seconds)
 
+    # Finishes the day with the journey to its end and the check-in there.
+    def _finished(self, route: Route, last: Point, day: Day) -> Route | None:
+        complete = self._leg(route, last, _point(day.end), day.end[0])
+        if complete is not None:
+            complete = self._accommodation(complete, day, day.check_in, check_in=True)
+        return complete if complete is not None and complete.finish <= day.deadline else None
+
     # Finds the best route of a day for each set of places. Only the most promising partial routes
-    # are kept, so many stops do not take too long.
-    def options(self, day: Day, remaining: int, share: float) -> list[Route]:
+    # are kept, so many stops do not take too long. Many sets share the same partial routes, so
+    # these are remembered by the order of their stops, up to a limit that protects the memory.
+    def options(self, day: Day, remaining: int, share: float, remembered: dict | None = None) -> list[Route]:
+        remembered = {} if remembered is None else remembered
         departure = self._accommodation(Route(day.start), day, day.check_out, check_in=False)
         if departure is None or departure.finish > day.deadline:
             return []
-        partial = [(departure, _point(day.origin))]
-        best: dict[int, Route] = {}
+
+        # Returns a longer or finished route with its score, or None when it does not work.
+        def scored(order: tuple, extend) -> tuple[Route, tuple] | None:
+            if order in remembered:
+                return remembered[order]
+            route = extend()
+            result = None if route is None else (route, self.score(route))
+            if len(remembered) < _MAXIMUM_REMEMBERED_ROUTES:
+                remembered[order] = result
+            return result
+
+        partial = [(departure, None, _point(day.origin), ())]
+        best: dict[int, tuple[Route, tuple]] = {}
         for depth in range(MAXIMUM_ITINERARY_STOPS + 1):
-            successors: dict[tuple, tuple[Route, Point]] = {}
-            for route, last in partial:
-                complete = self._leg(route, last, _point(day.end), day.end[0])
-                if complete is not None:
-                    complete = self._accommodation(complete, day, day.check_in, check_in=True)
-                if complete is not None and complete.finish <= day.deadline:
-                    if route.mask not in best or self.score(complete) < self.score(best[route.mask]):
-                        best[route.mask] = complete
+            successors: dict[tuple, tuple[Route, tuple, Point, tuple]] = {}
+            for route, _, last, order in partial:
+                complete = scored((*order, None), lambda: self._finished(route, last, day))
+                if complete is not None and (route.mask not in best or complete[1] < best[route.mask][1]):
+                    best[route.mask] = complete
                 if depth == MAXIMUM_ITINERARY_STOPS:
                     continue
                 for index, candidate in enumerate(self.candidates):
                     bit = 1 << index
                     if not remaining & bit or route.mask & bit:
                         continue
-                    appended = self.visit(route, last, index, day, share)
+                    extended = (*order, index)
+                    appended = scored(extended, lambda: self.visit(route, last, index, day, share))
                     if appended is None:
                         continue
-                    key = (appended.mask, index, tuple(sorted(s["meal"] for s in appended.visits if s["meal"])))
-                    if key not in successors or self.score(appended) < self.score(successors[key][0]):
-                        successors[key] = (appended, _point(candidate))
+                    key = (appended[0].mask, index, tuple(sorted(s["meal"] for s in appended[0].visits if s["meal"])))
+                    if key not in successors or appended[1] < successors[key][1]:
+                        successors[key] = (*appended, _point(candidate), extended)
             if not successors:
                 break
-            partial = sorted(successors.values(), key=lambda pair: self.score(pair[0]))[:_SEARCH_WIDTH]
-        return list(best.values())
+            partial = sorted(successors.values(), key=lambda item: item[1])[:_SEARCH_WIDTH]
+        return [route for route, _ in best.values()]
 
     # Counts visits with a missing forecast, high risk or moderate risk, in that
     # order of importance.
     def risk(self, routes: tuple[Route, ...]) -> tuple[int, int, int]:
         if self.forecasts is None:
             return (0, 0, 0)
-        periods = [self.conditions(stop) for route in routes for stop in route.visits]
-        return (sum(not period["complete"] for period in periods),
-                sum(period["status"] == "high" for period in periods),
-                sum(period["status"] == "moderate" for period in periods))
+        missing = high = moderate = 0
+        for route in routes:
+            for stop in route.visits:
+                rating = self._rating(stop)
+                missing, high, moderate = missing + rating[0], high + rating[1], moderate + rating[2]
+        return missing, high, moderate
+
+    # Counts one visit for the risk. The same visit is part of many routes, so its rating is kept.
+    def _rating(self, stop: dict) -> tuple[int, int, int]:
+        key = (stop["latitude"], stop["longitude"], stop["visitStart"], stop["visitEnd"])
+        if key not in self._ratings:
+            period = self.conditions(stop)
+            self._ratings[key] = (int(not period["complete"]), int(period["status"] == "high"),
+                                  int(period["status"] == "moderate"))
+        return self._ratings[key]
 
     # Returns the expected weather during one visit.
     def conditions(self, stop: dict) -> dict:
@@ -278,19 +310,20 @@ class Schedule:
         all_stops = (1 << len(self.candidates)) - 1
         paths = {0: ()}
         for day in days:
-            next_paths = {}
+            next_paths, ranks, remembered = {}, {}, {}
             capacity_remaining = (len(days) - day.number - 1) * MAXIMUM_ITINERARY_STOPS
             for used, previous in paths.items():
-                for route in self.options(day, all_stops ^ used, share):
+                for route in self.options(day, all_stops ^ used, share, remembered):
                     visited = used | route.mask
                     if (all_stops ^ visited).bit_count() > capacity_remaining:
                         continue
                     proposal = (*previous, route)
-                    if visited not in next_paths or self.rank(days, proposal) < self.rank(days, next_paths[visited]):
-                        next_paths[visited] = proposal
+                    rank = self.rank(days, proposal)
+                    if visited not in next_paths or rank < ranks[visited]:
+                        next_paths[visited], ranks[visited] = proposal, rank
             expected = len(self.candidates) * (day.number + 1) / len(days)
             chosen = sorted(next_paths, key=lambda mask: (
-                abs(mask.bit_count() - expected) if even else -mask.bit_count(), self.rank(days, next_paths[mask])))
+                abs(mask.bit_count() - expected) if even else -mask.bit_count(), ranks[mask]))
             paths = {mask: next_paths[mask] for mask in chosen[:_SEARCH_WIDTH]}
             if not paths:
                 return None
@@ -408,7 +441,8 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
 
 
 # Builds an itinerary for several days. Visits are shortened step by step until everything fits. A
-# short morning may leave no lunch or dinner time, so breakfast is used instead.
+# short morning may leave no lunch or dinner time, so breakfast is used instead. The search runs in a
+# thread, because a long trip can take seconds and other travellers must not wait for it.
 async def build_multi_day_itinerary(
     context: TravelContext, selected_results: dict | None,
 ) -> tuple[str, dict]:
@@ -474,7 +508,7 @@ async def build_multi_day_itinerary(
                 if len(candidate.get("mealOptions", ())) > 1:
                     candidate["mealOptions"] = set(MEALS)
         for share in (1, 0.5, 0):
-            routes = scheduler.allocate(destinations, share)
+            routes = await asyncio.to_thread(scheduler.allocate, destinations, share)
             if routes is not None:
                 break
         if routes is not None:
@@ -493,7 +527,7 @@ async def build_multi_day_itinerary(
     baseline = scheduler.risk(routes)
     weather_shift = False
     if baseline[0] == 0 and baseline[1:] != (0, 0):
-        alternative = scheduler.allocate(destinations, share)
+        alternative = await asyncio.to_thread(scheduler.allocate, destinations, share)
         if alternative is not None and scheduler.risk(alternative) < baseline:
             routes, weather_shift = alternative, True
     daily = [_day_data(day, route) for day, route in zip(destinations, routes, strict=True)]
