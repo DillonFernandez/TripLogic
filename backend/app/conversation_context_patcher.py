@@ -893,6 +893,7 @@ def apply_conversation_interpretation(
         "allow_overlong_route",
         "missing_fields",
         "uncertainties",
+        "destination_image",
     }
     changed = (
         party_issue is not None

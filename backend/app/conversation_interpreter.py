@@ -31,6 +31,7 @@ from app.conversation_models import (
 from app.http_connections import CONNECTION_LIMITS
 from app.recommendation_models import SRI_LANKA_TIMEZONE
 from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
+from app.supported_destinations import destination_names
 
 logger = logging.getLogger(__name__)
 INTERPRETATION_TIMEOUT_SECONDS = 45.0
@@ -539,7 +540,7 @@ Natural reply rules:
     estimate, for example "usually around 6 to 7 hours by train". For the rest,
     say plainly that you cannot verify it and give the most
     useful alternative, such as checking with the venue.
-46. Mention only well-known real towns, regions and landmarks. Do not name
+46. Suggest only towns from the destination list below and landmarks beside them. Do not name
     individual hotels or restaurants that are not in displayedRecommendations.
     Offer to find verified options instead.
 47. displayedRecommendations lists the cards on screen with their numbers. Use
@@ -646,12 +647,37 @@ town, for both a starting place and a nearby search, unless another is named.
 
 Searches need a town. For a park, forest, peak or other landmark that is not a
 town, set searchLocationText to its usual gateway town and mention that in
-assistantReply. Examples: Sinharaja uses Deniyaya, Horton Plains uses Nuwara
-Eliya, Adam's Peak uses Maskeliya, Yala uses Tissamaharama, Udawalawe uses
-Embilipitiya, Wilpattu uses Puttalam, Minneriya uses Habarana, Knuckles uses
-Matale. When you are not sure which town a named place is in, set searchLocationText
+assistantReply. Examples: Sinharaja uses Deniyaya, Horton Plains uses Ohiya,
+Adam's Peak uses Nallathanniya, Yala uses Tissamaharama, Wilpattu uses
+Nochchiyagama, Knuckles uses Hunnasgiriya. When you are not sure which town a named place is in, set searchLocationText
 to the place's own name, because the app looks up its town. Never ask which town it is
-in. "Surprise me" about where to go means choose one fitting town yourself.
+in. "Surprise me" about where to go means choose one fitting town from the
+destination list yourself.
+
+Destination list:
+
+Trip Logic covers only these destinations: {destination_names()}.
+
+Areas inside them and landmarks usually visited from them count as covered, for
+example Galle Fort, Mount Lavinia, Kollupitiya, Yala and Horton Plains. Every other
+town or place in Sri Lanka is not covered yet.
+Suggest, compare and recommend only covered destinations. When the traveller wants to
+visit, search in or asks what to do in another place in Sri Lanka:
+- keep its own name in searchLocationText or requiredStopNames, never a different town,
+- also put its name in unsupportedDestinationTexts,
+- extract every covered destination of the same message as usual, so two days in Jaffna and
+  Vavuniya give an attraction group for Jaffna and another one for Vavuniya,
+- never describe it, suggest things to do there or offer replacements yourself. The backend
+  explains the coverage and offers fitting destinations. In assistantReply answer only the
+  part about covered destinations, and leave it null when there is none.
+A place where the traveller only starts, ends, changes transport, lives or stays in a hotel
+they already booked may be anywhere in Sri Lanka and does not belong in
+unsupportedDestinationTexts. The same is true for a weather question. A place that is
+only mentioned in passing changes nothing.
+When a search location in currentTravelContext has verificationCandidates, the backend has offered
+them. If the traveller chooses one, replace that group's searchLocationText with it. If the
+traveller names other interests, update the group's preferences and keep its location.
+Set primaryDestinationText only when the traveller calls one of several destinations the main one.
 
 Whose fact: a memory must keep the person it is about. "My mother is vegan" is
 "Mother is vegan" and never becomes a fact about the traveller, even when they
@@ -996,6 +1022,7 @@ class ConversationInterpreter:
                     by_alias=True,
                     mode="json",
                     exclude_none=True,
+                    exclude={"destination_image"},
                 )
             ),
             "recentConversationMessages": _conversation_payload(recent_messages),

@@ -419,6 +419,9 @@ class TravelContext(CamelModel):
         if self.use_usual_preferences is None:
             result.pop("use_usual_preferences", None)
             result.pop("useUsualPreferences", None)
+        if self.destination_image is None:
+            result.pop("destination_image", None)
+            result.pop("destinationImage", None)
         return result
 
     # Ignores retired limits, so older chats load without being rewritten. If that changes
@@ -509,6 +512,7 @@ class TravelContext(CamelModel):
     unresolved_travel_mode: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
     awaiting_trip_decision: bool = False
     use_usual_preferences: bool | None = None
+    destination_image: Annotated[str, StringConstraints(pattern=r"^[a-z_]{2,40}$")] | None = None
 
     request_groups: list[TravelRequestGroup] = Field(
         default_factory=list,

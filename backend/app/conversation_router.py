@@ -94,6 +94,10 @@ from app.conversation_selections import (
     displayed_cards, structured_command,
     SelectionClarification, accepted_recommendations, apply_selections, current_route_selections, selection_command,
 )
+from app.conversation_destinations import (
+    confirm_uncovered, coverage_message, decline_alternatives, declines_offer, hold_uncovered_places, named_alternative,
+    settled_choice, with_destination_image, without_uncovered,
+)
 from app.conversation_navigation import navigation_plan
 from app.conversation_combined_requests import literal_combined_discovery, literal_duration_and_groups, literal_modified_deadline
 from app.recommendation_warnings import has_conflict
@@ -108,6 +112,7 @@ from app.conversation_weather import (
     coverage_notice, current_conditions_notice, fitted_text, load_weather_early, spoken_dates, trip_period_forecast,
     weather_answer_evidence, weather_card_data, weather_card_text, weather_fallback_text,
 )
+from app.supported_destinations import offers_destinations
 from app.traveller_preference_store import remembered_facts, update_memories
 from app.conversation_location_verifier import (
     LocationResolution,
@@ -319,7 +324,12 @@ async def _verify_context_locations(
             return _named_town_only(
                 await resolve_sri_lankan_venue(location.display_name, hotel=role == "bookedBase"), traveller_text,
             )
-        return await resolve_sri_lankan_location(location.display_name)
+        resolution = await resolve_sri_lankan_location(location.display_name)
+        if (not resolution.is_verified
+                and (settled := settled_choice(location.display_name, resolution.candidate_locations,
+                                               visited=role in {"searchLocation", "fixedPlace"})) is not None):
+            return LocationResolution(LocationResolutionStatus.VERIFIED, location=settled)
+        return resolution
 
     wanted = {}
     for _, role, _, location in _context_location_roles(context):
@@ -387,12 +397,15 @@ def _set_location_path(data: dict, path: tuple, location: TravelLocation) -> Non
 
 
 # Applies the traveller's reply to an open question about a location. A plain yes takes the first
-# suggestion, and other searches with the same question are answered too.
+# suggestion, and other searches with the same question are answered too. A plain no drops the parts
+# of a trip that are not covered.
 def _apply_saved_location_choice(context: TravelContext, text: str) -> TravelContext | None:
+    if (declined := decline_alternatives(context, text)) is not None:
+        return declined
     for path, _, _, location in _context_location_roles(context):
         if not location.verification_candidates:
             continue
-        choice = choose_location_candidate(location, text)
+        choice = named_alternative(location, text) or choose_location_candidate(location, text)
         if choice is None and _is_simple_confirmation(text):
             choice = location.verification_candidates[0]
         if choice is None:
@@ -401,6 +414,8 @@ def _apply_saved_location_choice(context: TravelContext, text: str) -> TravelCon
         for other_path, _, _, other in _context_location_roles(context):
             if other_path == path or other.verification_candidates == location.verification_candidates:
                 _set_location_path(data, other_path, choice)
+                if other_path[0] == "fixed_places" and offers_destinations(other):
+                    data["fixed_places"][other_path[1]]["name"] = choice.locality_name
         data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
         return refresh_missing_fields(TravelContext.model_validate(data))
     return None
@@ -481,6 +496,7 @@ def _confirmation_fact_snapshot(
         "confirmation_summary",
         "is_confirmed",
         "allow_overlong_route",
+        "destination_image",
     ):
         snapshot.pop(state_field, None)
 
@@ -1259,7 +1275,27 @@ async def _process_conversation_turn(
                 planning_text,
             )
 
+    uncovered, coverage_reply, coverage_notice_text = [], None, None
+    if (evidence_notice is None and not gps_waiting and decision_reply is None
+            and action_validation.explanation is None and not patch_needs_clarification
+            and (not question_only or location_choice_context is not None)):
+        patched_context, uncovered = hold_uncovered_places(patched_context, planning_text)
+        if uncovered:
+            coverage_reply = coverage_message(uncovered, patched_context, declined=(
+                declines_offer(planning_text) and any(
+                    offers_destinations(location) for _, _, _, location in _context_location_roles(state.context))))
+            page_target = rejected_group = selection_text = card_acceptance = declined_overrun_page = None
+            alternatives, accepts_overrun = None, False
+    if interpretation.unsupported_destination_texts and not uncovered:
+        uncovered = await confirm_uncovered(interpretation.unsupported_destination_texts, planning_text, patched_context)
+        if uncovered and (question_only or not patched_context.request_groups):
+            coverage_reply = coverage_message(uncovered, patched_context, planned=False)
+        elif uncovered:
+            coverage_notice_text = coverage_message(uncovered, patched_context, ask=False)
+
+    chose_destination = any(offers_destinations(location) for _, _, _, location in _context_location_roles(state.context))
     if (not question_only and not keep_current_facts and not patch_needs_clarification and state.recent_messages
+            and not chose_destination
             and state.recent_messages[-1].startswith("Assistant: ") and "?" in state.recent_messages[-1]
             and build_request_preference_question(state.context) is not None):
         waiting = {
@@ -1379,7 +1415,9 @@ async def _process_conversation_turn(
     if decision is not None:
         context_data["awaiting_trip_decision"] = False
 
-    updated_context = TravelContext.model_validate(context_data)
+    updated_context = with_destination_image(
+        TravelContext.model_validate(context_data), interpretation.primary_destination_text,
+    )
 
     if updated_context.is_confirmed and (
         not _has_current_confirmation_summary(updated_context)
@@ -1729,7 +1767,16 @@ async def _process_conversation_turn(
                 if key not in {"routeOverrun", "pendingRouteOverrun"}
             })
 
-    if itinerary_text is not None:
+    if uncovered:
+        reply = without_uncovered(reply, uncovered)
+        answers_message = answers_message and reply is not None
+
+    if coverage_reply is not None:
+        assistant_text = coverage_reply
+        message_type = ConversationMessageType.TEXT
+        next_action = ConversationNextAction.ASK_QUESTION
+
+    elif itinerary_text is not None:
         assistant_text = "\n\n".join(filter(None, (
             selection_reply, fitted_text(itinerary_text, 15000), TRIP_DECISION_QUESTION,
         )))
@@ -1938,6 +1985,9 @@ async def _process_conversation_turn(
         lead_in = fitted_text(_apply_conversation_punctuation_style(lead_in), 4000 - len(assistant_text) - 2)
         if len(lead_in) + len(assistant_text) + 2 <= 4000:
             assistant_text = f"{lead_in}\n\n{assistant_text}"
+
+    if coverage_notice_text and len(coverage_notice_text) + len(assistant_text) + 2 <= 4000:
+        assistant_text = f"{coverage_notice_text}\n\n{assistant_text}"
 
     scope_notice_shown = excluded_scope and evidence_notice != SCOPE_NOTICE
     if scope_notice_shown and len(assistant_text) + len(SCOPE_NOTICE) + 2 <= 4000:

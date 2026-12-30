@@ -526,6 +526,15 @@ class ConversationInterpretation(CamelModel):
 
     weather_query: WeatherQuery | None = None
 
+    unsupported_destination_texts: list[PatchText] = Field(
+        default_factory=list, max_length=5,
+        description="Places in Sri Lanka to visit or ask about that are not on the destination list.",
+    )
+
+    primary_destination_text: PatchText | None = Field(
+        default=None, description="The destination the traveller calls the main one of several.",
+    )
+
     memory_updates: list[MemoryUpdate] = Field(default_factory=list, max_length=6)
 
     suggested_travel_mode: ExtractedTravelMode | None = None

@@ -43,6 +43,7 @@ from app.request_size import RequestSizeLimit
 from app.weather import router as weather_router
 from app.conversation_router import router as conversation_router
 from app.traveller_preference_store import router as traveller_preference_router
+from app.supported_destinations import is_covered_point
 
 settings = get_settings()
 
@@ -135,6 +136,15 @@ def _require_supported_coordinates(latitude: float, longitude: float) -> None:
             status_code=422,
             detail="The coordinates could not be verified inside Sri Lanka. "
             "Choose a location in Sri Lanka.",
+        )
+
+
+# Rejects places outside the destinations that Trip Logic covers.
+def _require_covered_destination(latitude: float, longitude: float) -> None:
+    if not is_covered_point(latitude, longitude):
+        raise HTTPException(
+            status_code=422,
+            detail="This area is not covered yet, but we are expanding our destination coverage.",
         )
 
 
@@ -284,6 +294,7 @@ async def search_indexed_places(
     ] = "RELEVANCE",
 ) -> dict[str, Any]:
     _require_supported_coordinates(latitude, longitude)
+    _require_covered_destination(latitude, longitude)
     normalized_query = query.strip()
 
     places = await search_places(
@@ -346,6 +357,7 @@ async def create_recommendations(
     _require_supported_coordinates(request.location.latitude, request.location.longitude)
     if request.location.country_code is not None and request.location.country_code.upper() != "LK":
         raise HTTPException(status_code=422, detail="Only Sri Lankan locations are supported.")
+    _require_covered_destination(request.location.latitude, request.location.longitude)
     return await generate_recommendations(
         request,
     )

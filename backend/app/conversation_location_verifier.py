@@ -16,6 +16,7 @@ from app.conversation_models import (
 from app.open_meteo import search_sri_lankan_locations
 from app.open_places import mapped_beaches, named_venues
 from app.sri_lanka_boundary import is_near_coast, is_supported_coordinate
+from app.supported_destinations import destination_named
 
 
 ADMINISTRATIVE_SEAT_FEATURE_PREFIXES = (
@@ -53,12 +54,14 @@ class LocationResolution:
         )
 
 
-# Finds a place by name, first as a town, then as a landmark or station, which can also be a
-# starting point. The town lookup misses some beaches and knows only an inland namesake of others,
+# Finds a place by name, first as a covered destination or another town, then as a landmark or
+# station, which can also be a starting point. The town lookup misses some beaches and knows only an inland namesake of others,
 # so beaches are checked separately.
 async def resolve_sri_lankan_location(
     query: str,
 ) -> LocationResolution:
+    if (destination := destination_named(query)) is not None:
+        return LocationResolution(LocationResolutionStatus.VERIFIED, location=destination.location)
     resolution = await _resolve_town(query)
     if resolution.is_verified:
         return resolution

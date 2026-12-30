@@ -89,7 +89,7 @@ def _context_facts(context: TravelContext) -> dict:
     facts = context.model_dump(mode="json", exclude={
         "selected_place_ids",
         "revision", "awaiting_trip_decision", "stage", "missing_fields", "uncertainties",
-        "confirmation_summary", "is_confirmed",
+        "confirmation_summary", "is_confirmed", "destination_image",
     })
     for group in facts["request_groups"]:
         group["selected_place_ids"] = []
