@@ -159,10 +159,19 @@ def _candidate_category_text(
     return " ".join(name.strip().lower() for name in category_names if name.strip())
 
 
-# Decides from its types whether a place is indoors, outdoors, both or unknown.
+# Decides from its types whether a place is indoors, outdoors, both or unknown. The words of one
+# search can cover several interests, so an attraction found for "museums and beaches" is judged by
+# its own types first.
 def _classify_place_environment(
     candidate: dict[str, Any],
+    *,
+    attraction: bool = False,
 ) -> str:
+    if attraction and candidate.get("matchedCategories"):
+        own = _classify_place_environment({"categories": candidate.get("categories")})
+        if own != "neutral":
+            return own
+
     category_text = _candidate_category_text(candidate)
 
     outdoor_match = any(keyword in category_text for keyword in OUTDOOR_KEYWORDS)
@@ -547,8 +556,10 @@ def _weather_risk_level(
 def _assess_weather_suitability(
     candidate: dict[str, Any],
     weather_summary: dict[str, Any] | None,
+    *,
+    attraction: bool = False,
 ) -> dict[str, Any]:
-    environment = _classify_place_environment(candidate)
+    environment = _classify_place_environment(candidate, attraction=attraction)
 
     risk_level = _weather_risk_level(weather_summary)
 
@@ -1621,6 +1632,7 @@ def _score_candidates(
         weather_assessment = _assess_weather_suitability(
             candidate,
             weather_summary,
+            attraction=request.recommendation_type == "attraction",
         )
 
         party_explanation = ""
@@ -1751,12 +1763,14 @@ def _score_candidates(
 
 # Finds, checks and ranks places for one request. If a town has no place listed for the wanted food,
 # one just outside it is better than a guess. A place the traveller named stays on the first page,
-# and wishes that could not be confirmed are stated openly.
+# and wishes that could not be confirmed are stated openly, unless the caller still changes the list
+# and does that itself.
 async def generate_recommendations(
     request: RecommendationRequest,
     *,
     requested_count: int | None = None,
     explicit_place_name: str | None = None,
+    describe_wishes: bool = True,
 ) -> dict[str, Any]:
     if requested_count is not None and not (
         1 <= requested_count <= MAXIMUM_ROUTE_MATRIX_CANDIDATES
@@ -1830,6 +1844,8 @@ async def generate_recommendations(
         )]
         if rejected:
             candidates = [candidate for candidate in candidates if candidate not in rejected]
+            for rank, candidate in enumerate(candidates, 1):
+                candidate["rank"] = rank
             unknown = any(check["strength"] == "required" and check["status"] == "unknown"
                           for candidate in rejected for check in candidate.get("constraintEvidence", []))
             constraint_notice = (
@@ -1873,9 +1889,18 @@ async def generate_recommendations(
         "topRecommendations": top_recommendations,
         "moreRecommendations": more_recommendations,
     }
-    notices = [notice for notice in (constraint_notice, unconfirmed_wishes_notice(
-        request, selected_candidates, explicit_place_name)) if notice]
-    if notices:
-        result["constraintNotice"] = " ".join(notices)
+    if constraint_notice:
+        result["constraintNotice"] = constraint_notice
 
-    return result
+    return with_wishes_notice(result, request, explicit_place_name) if describe_wishes else result
+
+
+# Adds which wishes could not be confirmed for the places that the result really shows.
+def with_wishes_notice(
+    result: dict[str, Any], request: RecommendationRequest, query: str | None,
+) -> dict[str, Any]:
+    places = [*result["topRecommendations"], *result["moreRecommendations"]]
+    notices = [notice for notice in (
+        result.get("constraintNotice"), unconfirmed_wishes_notice(request, places, query),
+    ) if notice]
+    return {**result, "constraintNotice": " ".join(notices)} if notices else result

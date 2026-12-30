@@ -291,11 +291,20 @@ def _contains_negative_scope_language(message: str) -> bool:
     return any(re.search(pattern, normalized) for pattern in negative_patterns)
 
 
-# Keeps only the kinds of place named in the latest message, unless it adds to the earlier ones.
+# Collects the distinctive words of the given texts and ignores a plural "s".
+def _distinctive_words(*values: str | None) -> set[str]:
+    return {word.removesuffix("s") for value in values if value for word in re.findall(r"\w+", value.casefold())
+            if word not in _GENERIC_REQUEST_WORDS}
+
+
+# Keeps only the kinds of place named in the latest message, unless it adds to the earlier ones. A
+# search the AI just read from the message also stays when the message uses its own words for it, as
+# "temples" in "temples and hotels". Words that only say where, as in "near the lake", do not count.
 def _filter_request_groups_by_latest_explicit_scope(
     *,
     groups: list[dict],
     traveller_message: str,
+    latest: set[tuple[TravelRequestKind, str]] = frozenset(),
 ) -> list[dict]:
     if not groups or not traveller_message:
         return groups
@@ -338,7 +347,16 @@ def _filter_request_groups_by_latest_explicit_scope(
 
     if explicit_kinds & {group.kind for group in parsed_groups}:
         keep_kinds = explicit_kinds - negative_kinds
-        filtered = [group for group in parsed_groups if group.kind in keep_kinds]
+        said = _distinctive_words(re.sub(
+            r"\b(?:near|nearby|close to|next to|beside|around|by|from|in|at)\b.*?(?=\band\b|[,.;!?\n]|$)",
+            " ", traveller_message, flags=re.I))
+        filtered = [
+            group for group in parsed_groups
+            if group.kind in keep_kinds
+            or group.kind not in negative_kinds and (group.kind, group.query) in latest
+            and said & (_distinctive_words(group.query) - _distinctive_words(
+                group.search_location.display_name if group.search_location else None))
+        ]
 
         if filtered:
             return [group.model_dump(mode="python") for group in filtered]
@@ -745,6 +763,7 @@ def apply_conversation_interpretation(
                 _filter_request_groups_by_latest_explicit_scope(
                     groups=context_data.get("request_groups", []),
                     traveller_message=traveller_message,
+                    latest={(group.kind, group.query) for group in map(_create_request_group, group_patch.groups)},
                 )
             )
             context_data["request_groups"] = (
@@ -1244,17 +1263,13 @@ _GENERIC_REQUEST_WORDS = frozenset(
 
 # Tells whether a reference could mean this search, by comparing towns and distinctive words.
 def _shares_request_wording(target: RequestGroupReference, group: TravelRequestGroup) -> bool:
-    # Collects the distinctive words and ignores a plural "s".
-    def words(*values):
-        return {word.removesuffix("s") for value in values if value for word in re.findall(r"\w+", value.casefold())
-                if word not in _GENERIC_REQUEST_WORDS}
     place = group.search_location
-    town = words((target.search_location_text or "").split(",")[0])
-    saved_town = words(place.display_name if place else "", place.locality_name if place else "")
+    town = _distinctive_words((target.search_location_text or "").split(",")[0])
+    saved_town = _distinctive_words(place.display_name if place else "", place.locality_name if place else "")
     if town and saved_town and not town <= saved_town:
         return False
-    query = words(target.query)
-    return not query or bool(query & (words(group.query, *group.preferences, *group.cuisine_preferences) | saved_town))
+    query = _distinctive_words(target.query)
+    return not query or bool(query & (_distinctive_words(group.query, *group.preferences, *group.cuisine_preferences) | saved_town))
 
 
 # Finds the searches a change refers to. The wording may differ from the saved search, but it must

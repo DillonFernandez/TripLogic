@@ -17,12 +17,14 @@ from app.recommendation_engine import (
     MAXIMUM_ROUTE_MATRIX_CANDIDATES,
     TOP_RECOMMENDATION_RESULTS,
     generate_recommendations,
+    with_wishes_notice,
 )
 from app.traveller_preferences import usual_preferences
 
 
 # Runs the searches of all groups at the same time. Groups of one kind can reach the same places, so
-# each looks further and they share the results.
+# each looks further and they share the results. Notes about wishes are written last, so they
+# describe the places that are really shown.
 async def generate_conversation_recommendations(
     context: TravelContext,
     *,
@@ -47,6 +49,7 @@ async def generate_conversation_recommendations(
                 task.request,
                 requested_count=MAXIMUM_ROUTE_MATRIX_CANDIDATES if index in sharing else task.requested_count,
                 explicit_place_name=task.traveller_query,
+                describe_wishes=False,
             )
             for index, task in enumerate(tasks)
         ],
@@ -82,7 +85,7 @@ async def generate_conversation_recommendations(
                 "travellerQuery": task.traveller_query,
                 "requestedCount": task.requested_count,
                 "required": task.required,
-                "result": limited_result,
+                "result": with_wishes_notice(limited_result, task.request, task.traveller_query),
             }
         )
 

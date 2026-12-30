@@ -427,6 +427,8 @@ def _location_clarification_message(
         question = "Which Sri Lankan location must the complete trip end at?"
     elif pending.role == "bookedBase":
         question = "Which already-booked hotel should I use as your planning base?"
+    elif pending.role == "fixedPlace":
+        question = f"Which Sri Lankan location should I use for {pending.query}?"
     else:
         question = "Which Sri Lankan location should the trip start from?"
 
