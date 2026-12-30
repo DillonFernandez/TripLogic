@@ -4,10 +4,22 @@ import re
 
 from app.conversation_party import composition_without_quantities
 
+# The number of travellers in older saved trips, and how the questions about it began.
+RETIRED_COUNT_KEYS = frozenset({"travellerCount", "traveller_count"})
+_COUNT_NOTICES = (
+    "The traveller count ", "Hotel recommendations support ", "The stated total ",
+    "The supplied ages outnumber ", "The supplied ages exceed the supported group size.",
+)
+
 
 # Removes the number of travellers from older saved trips, because the app no longer keeps it.
 def normalize_legacy_party(data: dict) -> dict:
-    cleaned = dict(data)
+    cleaned = {key: value for key, value in data.items() if key not in RETIRED_COUNT_KEYS}
+    for key in ("missingFields", "missing_fields", "uncertainties"):
+        if isinstance(cleaned.get(key), list):
+            cleaned[key] = [value for value in cleaned[key] if not (
+                isinstance(value, str) and (value in RETIRED_COUNT_KEYS or value.startswith(_COUNT_NOTICES))
+            )]
     for key in ("travelPartyDescription", "travel_party_description"):
         if isinstance(cleaned.get(key), str):
             cleaned[key] = composition_without_quantities(cleaned[key])

@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS, TravelContext
-from app.conversation_legacy_fields import strip_retired_card_data
+from app.conversation_legacy_fields import RETIRED_COUNT_KEYS, strip_retired_card_data
 from app.traveller_preferences import _normalize
 
 PAGE_SIZE = 3
@@ -112,6 +112,8 @@ def restore_page_context(paging: dict, context: TravelContext, saved_context: di
     if not isinstance(saved_context, dict):
         return None
     facts = _context_facts(context)
+    for key in RETIRED_COUNT_KEYS & saved_context.keys():
+        facts["traveller_count"] = saved_context[key]
     facts["travel_party_description"] = saved_context.get("travelPartyDescription", saved_context.get("travel_party_description"))
     if _digest(facts) != old_key:
         return None
