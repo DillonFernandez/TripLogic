@@ -105,7 +105,7 @@ from app.conversation_route_overrun import (
     accepted_itinerary, explicitly_accepts_overrun, explicitly_declines_overrun, overrun_offer,
 )
 from app.conversation_weather import (
-    coverage_notice, current_conditions_notice, load_weather_early, spoken_dates, trip_period_forecast,
+    coverage_notice, current_conditions_notice, fitted_text, load_weather_early, spoken_dates, trip_period_forecast,
     weather_answer_evidence, weather_fallback_text,
 )
 from app.traveller_preference_store import remembered_facts, update_memories
@@ -1226,8 +1226,11 @@ async def _process_conversation_turn(
             held_question = str(error)
             patched_context = state.context
         else:
+            question = str(error)
+            if len(question) > 200:
+                held_question = question
             patched_data = state.context.model_dump(mode="python")
-            patched_data["uncertainties"] = [str(error)]
+            patched_data["uncertainties"] = [question[:200]]
             patched_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
             patched_context = refresh_missing_fields(
                 TravelContext.model_validate(patched_data)
@@ -1723,7 +1726,9 @@ async def _process_conversation_turn(
             })
 
     if itinerary_text is not None:
-        assistant_text = "\n\n".join(filter(None, (selection_reply, itinerary_text, TRIP_DECISION_QUESTION)))
+        assistant_text = "\n\n".join(filter(None, (
+            selection_reply, fitted_text(itinerary_text, 15000), TRIP_DECISION_QUESTION,
+        )))
         message_type = ConversationMessageType.ITINERARY
         next_action = ConversationNextAction.ASK_MODIFY_OR_NEW_TRIP
         updated_context = updated_context.model_copy(update={
@@ -1926,20 +1931,16 @@ async def _process_conversation_turn(
     if message_type is not ConversationMessageType.CONFIRMATION:
         assistant_text = _apply_conversation_punctuation_style(assistant_text)
     if lead_in:
-        assistant_text = f"{_apply_conversation_punctuation_style(lead_in)}\n\n{assistant_text}"
+        lead_in = fitted_text(_apply_conversation_punctuation_style(lead_in), 4000 - len(assistant_text) - 2)
+        if len(lead_in) + len(assistant_text) + 2 <= 4000:
+            assistant_text = f"{lead_in}\n\n{assistant_text}"
 
     scope_notice_shown = excluded_scope and evidence_notice != SCOPE_NOTICE
     if scope_notice_shown and len(assistant_text) + len(SCOPE_NOTICE) + 2 <= 4000:
         assistant_text = f"{SCOPE_NOTICE}\n\n{assistant_text}"
 
-    forecast = await trip_period_forecast(updated_context, itinerary_data) if external_apis_called else []
     message_limit = 16000 if itinerary_data and itinerary_data.get("days") else 4000
-    forecast_text = coverage_notice(forecast, limit=message_limit - len(assistant_text) - 2)
-    if not forecast_text and confirmation_accepted and any(group["result"].get("count") for group in recommendation_groups):
-        forecast_text = await current_conditions_notice(updated_context)
-    if forecast_text:
-        assistant_text += "\n\n" + forecast_text
-
+    alternative_notices = ""
     assistant_id = f"assistant_{uuid4().hex}"
     if recommendation_groups and page_target is None and not selection_alternatives:
         recommendation_groups = ranked_groups(recommendation_groups)
@@ -1953,11 +1954,26 @@ async def _process_conversation_turn(
                     anchor_identity=(group["requestGroupId"], place.get("id")),
                 )
                 if notice:
-                    assistant_text += "\n\n" + notice
+                    if len(assistant_text) + len(alternative_notices) + len(notice) + 2 > message_limit:
+                        continue
+                    alternative_notices += "\n\n" + notice
                     page_reply = notice
                 if alternative_state is not None:
                     new_pages = alternative_state
         page_update = (None, new_pages)
+
+    forecast = await trip_period_forecast(updated_context, itinerary_data) if external_apis_called else []
+    forecast_space = message_limit - len(assistant_text) - len(alternative_notices) - 2
+    forecast_text = coverage_notice(forecast, limit=forecast_space)
+    if not forecast_text and confirmation_accepted and any(group["result"].get("count") for group in recommendation_groups):
+        forecast_text = await current_conditions_notice(updated_context)
+        if len(forecast_text) > forecast_space:
+            forecast_text = ""
+    if forecast_text:
+        assistant_text += "\n\n" + forecast_text
+    assistant_text = fitted_text(
+        assistant_text + alternative_notices, 16000 if message_type is ConversationMessageType.ITINERARY else 4000,
+    )
 
     rejection_feedback = {}
     if rejected_group is not None and page_update is not None and page_update[0] is not None:

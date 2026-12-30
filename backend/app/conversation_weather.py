@@ -185,6 +185,20 @@ async def trip_period_forecast(context: TravelContext, itinerary: dict | None) -
              for point, stamps in hours.items())]
 
 
+# Keeps the lines that fit into a limit and ends with a note when some were left out.
+def fitted_text(text: str, limit: int, note: str = "Some details could not fit in this message.") -> str:
+    if len(text) <= limit:
+        return text
+    remaining = limit - len(note)
+    lines = []
+    for line in text.split("\n"):
+        if len(line) + 1 > remaining:
+            break
+        lines.append(line)
+        remaining -= len(line) + 1
+    return "\n".join([*lines, note])
+
+
 # Writes the forecast of the trip for the chat and shortens it when it gets too long.
 def coverage_notice(coverage: list[dict], *, limit: int) -> str:
     reach, final = _forecast_reach(coverage)
@@ -210,19 +224,10 @@ def coverage_notice(coverage: list[dict], *, limit: int) -> str:
         return ""
     heading = "Trip forecast (Sri Lanka local dates)"
     notice = "\n".join([heading, *lines])
-    if len(notice) <= limit:
-        return notice
     fallback = "Coverage may vary by location. Some forecast details could not fit in this message."
-    if len(heading) + len(fallback) + 1 > limit:
+    if len(notice) > limit and len(heading) + len(fallback) + 1 > limit:
         return ""
-    visible_lines = [heading]
-    remaining = limit - len(heading) - len(fallback) - 1
-    for line in lines:
-        if len(line) + 1 > remaining:
-            break
-        visible_lines.append(line)
-        remaining -= len(line) + 1
-    return "\n".join([*visible_lines, fallback])
+    return fitted_text(notice, limit, fallback)
 
 
 # Explains which days have no forecast yet and returns the last day that has one.
@@ -431,7 +436,7 @@ def weather_fallback_text(evidence: dict) -> str:
                 lines.append(f"Driest: {_day_label(place['driestDay'])}. Wettest: {_day_label(place['wettestDay'])}.")
     if evidence.get("partlyOutsideForecastRange"):
         lines.append(_reach_text(evidence["forecastAvailableThrough"]))
-    return "\n".join(lines)
+    return fitted_text("\n".join(lines), 3900)
 
 
 # Shows today's weather while the visit date is still unknown.

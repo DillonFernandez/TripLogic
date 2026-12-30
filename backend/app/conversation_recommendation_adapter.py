@@ -183,7 +183,7 @@ def build_recommendation_tasks(
 
 
 # Builds the search for one group. A one-day trip has no overnight stay, but its date still
-# gives the forecast.
+# gives the forecast. A very long restaurant request is shortened, because category names are limited.
 def _build_group_request(
     *,
     context: TravelContext,
@@ -194,7 +194,7 @@ def _build_group_request(
 ) -> RecommendationRequest:
     search_query = _provider_search_query(group)
     semantic_category_name = (
-        group.query
+        (group.query if len(group.query) <= 100 else _normalize_category_name(group.query))
         if group.kind is TravelRequestKind.RESTAURANT
         else (
             search_query
