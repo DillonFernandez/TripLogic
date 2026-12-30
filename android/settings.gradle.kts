@@ -1,3 +1,5 @@
+// Finds the Flutter tools, sets the versions of the Android plugins and includes the app module.
+
 pluginManagement {
     val flutterSdkPath =
         run {

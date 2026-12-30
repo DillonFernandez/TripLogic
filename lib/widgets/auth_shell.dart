@@ -53,8 +53,9 @@ class AuthFormLayout extends StatelessWidget {
   final VoidCallback onBack;
   final Widget child;
 
-  /// Places the form below a photo that fades into the page. The photo and the
-  /// title shrink while the keyboard is open to leave room for the fields.
+  /// Places the form below a photo that fades into the page. With a sky colour
+  /// the photo starts lower, which leaves room for the title. Both shrink while
+  /// the keyboard is open to leave room for the fields.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;

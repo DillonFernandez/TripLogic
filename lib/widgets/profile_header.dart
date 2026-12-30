@@ -265,7 +265,8 @@ class ProfileThemeChoice extends StatelessWidget {
   final ThemeMode selected;
   final ValueChanged<ThemeMode> onSelected;
 
-  /// Builds the three pictures. The one for the device shows both themes.
+  /// Builds the choice between the device, light and dark theme as three
+  /// pictures. The one for the device shows both themes.
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -383,7 +384,7 @@ class ProfileTravelCard extends StatelessWidget {
 
   final VoidCallback? onTap;
 
-  /// Builds the card as one button.
+  /// Builds the photo card that opens the travel preferences as one button.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;

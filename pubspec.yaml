@@ -1,23 +1,33 @@
 # Lists the packages, images and fonts of the app and the settings for its icon and start screen.
+#
+# The name of the package, which is never published to pub.dev.
 name: trip_logic
 description: "A new Flutter project."
 publish_to: "none"
 
+# The version shown to travellers, followed by the build number.
 version: 1.0.0+1
 
+# The Dart versions that the app supports.
 environment:
   sdk: ^3.12.2
 
+# Packages the app needs to run, starting with Flutter itself.
 dependencies:
   flutter:
     sdk: flutter
 
+  # Draws the logos of the sign-in options.
   flutter_svg: ^2.3.0
 
+  # Firebase for accounts, profiles and saved chats, held at exact versions.
   cloud_firestore: 6.6.0
   firebase_auth: 6.5.4
   firebase_core: 4.11.0
 
+  # Phone number entry, saved settings, web requests and the phone's location. phone_numbers_parser is
+  # kept below 9.1.0, because newer versions add the local 0 in front of the number, which
+  # phone_form_field 10 shows next to the country code.
   phone_form_field: ^10.0.18
   flutter_country_selector: ^1.0.19
   phone_numbers_parser: ">=9.0.24 <9.1.0"
@@ -25,11 +35,13 @@ dependencies:
   http: ^1.6.0
   geolocator: ^14.0.3
 
+# Tools for development only, for code checks and for making the icon and the start screen.
 dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.4
   flutter_native_splash: ^2.4.8
 
+# Settings for the launcher icon.
 flutter_launcher_icons:
   android: true
   ios: false
@@ -37,6 +49,7 @@ flutter_launcher_icons:
   adaptive_icon_background: "#356DF3"
   adaptive_icon_foreground: "lib/assets/images/startup/app_icon.png"
 
+# Settings for the start screen, with a part of its own for Android 12 and newer.
 flutter_native_splash:
   color: "#356DF3"
   color_dark: "#356DF3"
@@ -50,15 +63,18 @@ flutter_native_splash:
   ios: false
   web: false
 
+# Settings for Flutter, which also bundles the Material icons.
 flutter:
   uses-material-design: true
 
+  # Images that are bundled with the app.
   assets:
     - lib/assets/images/startup/icons8-facebook.svg
     - lib/assets/images/startup/icons8-google.svg
     - lib/assets/images/startup/app_icon.png
     - lib/assets/images/photos/
 
+  # Fonts for the text and for the icons.
   fonts:
     - family: Inter
       fonts:

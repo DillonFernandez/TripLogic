@@ -2272,7 +2272,8 @@ class _HeaderPhoto extends StatelessWidget {
   final String? destination;
   final String title;
 
-  /// Builds the photo and fades it into the page.
+  /// Builds the photo of the trip's area behind the top of a chat and fades it
+  /// into the page.
   @override
   Widget build(BuildContext context) => RepaintBoundary(
     child: Stack(
@@ -2397,7 +2398,8 @@ class _DeliveryNote extends StatelessWidget {
 
   final bool failed;
 
-  /// Builds the note behind the mark of its status.
+  /// Builds the line below a message that was not delivered or has no known
+  /// result.
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 9),

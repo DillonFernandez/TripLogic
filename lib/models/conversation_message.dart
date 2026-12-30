@@ -240,8 +240,8 @@ class ConversationMessage {
   late final List<RecommendationGroup> recommendationGroups =
       _readRecommendationGroups();
 
-  /// Reads the saved place cards. A damaged group is skipped so the others
-  /// still appear.
+  /// Reads the saved place cards once, when they are first needed. A damaged
+  /// group is skipped so the others still appear.
   List<RecommendationGroup> _readRecommendationGroups() {
     final groups = <RecommendationGroup>[];
 

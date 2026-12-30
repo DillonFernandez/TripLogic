@@ -27,6 +27,8 @@ IconData placeKindIcon(TravelRequestKind kind) => switch (kind) {
 /// The icon that fits the type of a place best, such as waves for a beach.
 IconData placeIcon(TravelRequestKind kind, String types) {
   final words = placeWords(types);
+
+  /// Whether the types contain one of these words.
   bool has(Set<String> names) => words.intersection(names).isNotEmpty;
   if (has(const {'cafe', 'coffee', 'tea', 'bakery'})) return TripIcons.coffee;
   if (kind != TravelRequestKind.attraction) return placeKindIcon(kind);
@@ -66,7 +68,8 @@ IconData placeIcon(TravelRequestKind kind, String types) {
 
 final _cache = Expando<Map<String, TripSpot>>();
 
-/// Collects the places of one message from its cards and its itinerary.
+/// Collects the places of one message from its cards and its itinerary, with
+/// the coordinates that the backend has checked.
 Map<String, TripSpot> _spotsOf(
   ConversationMessage message,
 ) => _cache[message] ??= () {

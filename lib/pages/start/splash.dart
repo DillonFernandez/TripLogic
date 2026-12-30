@@ -85,8 +85,9 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     super.dispose();
   }
 
-  /// Builds the headline over the photo and the panel with the slider. The
-  /// page scrolls when the text is too large for the screen.
+  /// Builds the headline over the photo and the panel with the slider. The top
+  /// of the photo fades into the sky, which leaves a calm area for the
+  /// headline, and the page scrolls when the text is too large for the screen.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;

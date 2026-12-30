@@ -1,3 +1,4 @@
+# Lists the exact version of every backend package, so that each installation is the same.
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.14.2

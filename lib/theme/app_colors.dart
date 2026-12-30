@@ -106,7 +106,7 @@ class TripColors extends ThemeExtension<TripColors> {
   final Color glassBorder;
   final Color photoShade;
 
-  /// The colours of the theme around this widget.
+  /// The neutral colours of the light or dark theme around this widget.
   static TripColors of(BuildContext context) =>
       Theme.of(context).extension<TripColors>()!;
 

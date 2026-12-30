@@ -141,7 +141,8 @@ class ShareArc extends StatelessWidget {
   final Color rest;
   final double gap;
 
-  /// Draws the arc. The figure next to it says the same in words.
+  /// Draws an arc that is filled up to a share, such as a match score. The
+  /// figure next to it says the same in words.
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: CustomPaint(

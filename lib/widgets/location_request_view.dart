@@ -10,8 +10,8 @@ import 'package:trip_logic/widgets/trip_ui.dart';
 class LocationRequestState {
   const LocationRequestState._(this.title, this.message, this.icon);
 
-  /// Chooses the words for each reason. [notSaved] replaces them when the
-  /// phone could not store the request.
+  /// Chooses what the traveller sees for each reason. [notSaved] replaces it
+  /// when the phone could not store the request.
   factory LocationRequestState.of(
     LocationFailureReason? failure, {
     String? notSaved,
@@ -87,7 +87,9 @@ class LocationRequestView extends StatelessWidget {
   final VoidCallback onLocationSettings;
   final bool compact;
 
-  /// Builds the island with a pin above the explanation and its buttons.
+  /// Builds the island with a pin above the explanation and its buttons, or a
+  /// small card in a chat that already has messages. Retry is off while a new
+  /// attempt is not possible.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;

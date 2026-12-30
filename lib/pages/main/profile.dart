@@ -319,7 +319,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   }
 
   /// Copies a newly verified email address into the saved profile, which
-  /// Firebase Auth does not do by itself.
+  /// Firebase Auth does not do by itself. A failure is ignored, because the
+  /// page can still load the saved data.
   Future<void> _syncVerifiedEmail() async {
     final existingUser = FirebaseAuth.instance.currentUser;
 
@@ -555,12 +556,11 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     return phoneNumber.nsn.trim().isEmpty ? '' : phoneNumber.international;
   }
 
-  /// Saves the phone number and date of birth. The data is merged, so this
-  /// also works for an account whose profile was never created, and other
-  /// fields are kept. Only changed details are sent, so a profile that could
-  /// not be loaded keeps what it already holds. A detail that was sent counts
-  /// as unknown until the answer comes, because the phone can still send it
-  /// after the time limit, so the next save sends it again.
+  /// Saves the phone number and date of birth, also for an account whose
+  /// profile was never created. Only changed details are sent, so a profile
+  /// that could not be loaded keeps what it holds. A sent detail counts as
+  /// unknown until the answer comes, so the next save sends it again after a
+  /// timeout.
   Future<void> _saveProfileDetails() async {
     if (_isSavingProfile) return;
 
@@ -1266,7 +1266,8 @@ class _ProfileBar extends StatelessWidget {
   final bool signingOut;
   final VoidCallback? onLogout;
 
-  /// Builds the bar and redraws it as the page scrolls.
+  /// Builds the page title with the back and log out buttons. It lies on the
+  /// photo and gets a blurred background once the page is scrolled.
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,

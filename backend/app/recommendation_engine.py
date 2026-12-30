@@ -1052,8 +1052,9 @@ def _fair_candidate_ids(
     return candidate_ids
 
 
-# Collects suitable places from all searches and removes wrong records and repeats. Some searches
-# may fail as long as another one finds places.
+# Collects suitable places from all searches and removes wrong records and repeats. Equal searches,
+# which can differ only in their words and types, are sent once. Some searches may fail as long as
+# another one finds places.
 async def _collect_candidates(
     request: RecommendationRequest, *, any_town: bool = False,
 ) -> list[dict[str, Any]]:

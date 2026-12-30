@@ -22,7 +22,8 @@ class TripPhotoView extends StatelessWidget {
   final Alignment alignment;
   final bool shade;
 
-  /// Draws the photo no larger than the space it fills, which saves memory.
+  /// Draws the photo no larger than its space, which saves memory, and darker
+  /// in the dark theme. Screen readers skip it, because it only decorates.
   @override
   Widget build(BuildContext context) {
     final ratio = MediaQuery.devicePixelRatioOf(context);
@@ -70,8 +71,9 @@ class TripSkyPhoto extends StatelessWidget {
   final double blend;
   final Alignment alignment;
 
-  /// Builds the sky with the photo in front of it. The dark theme uses the
-  /// same night sky everywhere.
+  /// Builds an open sky, a calm area for a headline, with the photo on the
+  /// bottom. Its place and the soft edge are shares of the height, and the dark
+  /// theme uses the same night sky everywhere.
   @override
   Widget build(BuildContext context) {
     final colour = Theme.of(context).brightness == Brightness.dark
@@ -119,7 +121,8 @@ class TripPhotoFade extends StatelessWidget {
   final double from;
   final double veil;
 
-  /// Builds the fade over the full size of the photo.
+  /// Fades the photo into the page colour. The veil softens its top, so that
+  /// text on the photo is readable.
   @override
   Widget build(BuildContext context) {
     final page = TripColors.of(context).background;
@@ -147,7 +150,7 @@ class TripPhotoFade extends StatelessWidget {
 class TripTextScrim extends StatelessWidget {
   const TripTextScrim({super.key});
 
-  /// Builds the shade over the full size of the photo.
+  /// Darkens the lower part of the photo, so that white text on it is readable.
   @override
   Widget build(BuildContext context) => const IgnorePointer(
     child: DecoratedBox(
@@ -178,7 +181,8 @@ class _TripStatusVeilState extends State<TripStatusVeil> {
 
   bool _scrolled = false;
 
-  /// Notes when the page passes the point where the bar needs a background.
+  /// Notes when the photo at the top has passed and the status bar needs a
+  /// background.
   bool _onScroll(ScrollNotification notice) {
     if (notice.depth != 0 || notice.metrics.axis != Axis.vertical) return false;
     final scrolled = notice.metrics.pixels > _from;
@@ -186,7 +190,8 @@ class _TripStatusVeilState extends State<TripStatusVeil> {
     return false;
   }
 
-  /// Builds the page with a strip behind the status bar.
+  /// Builds the page with a strip behind the phone's status bar, which keeps it
+  /// readable while the page scrolls below it.
   @override
   Widget build(BuildContext context) => NotificationListener(
     onNotification: _onScroll,
@@ -287,7 +292,8 @@ class TripGlass extends StatelessWidget {
   final BoxShape shape;
   final bool enabled;
 
-  /// Blurs the photo behind the child. Without a photo it only shows the child.
+  /// Builds a see-through surface for controls by blurring the photo behind
+  /// them. Without a photo it only shows the child.
   @override
   Widget build(BuildContext context) {
     if (!enabled) return child;
@@ -379,7 +385,8 @@ class TripStatusMark extends StatelessWidget {
   final AppStatus status;
   final double size;
 
-  /// Draws the mark. The text next to it already says what happened.
+  /// Draws the mark of a message that something worked or failed. The text next
+  /// to it already says what happened.
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: CustomPaint(
@@ -456,7 +463,7 @@ class TripStatusLabel extends StatelessWidget {
   final AppStatus status;
   final String text;
 
-  /// Builds the label at the start of a message.
+  /// Builds a word such as "Error" or "Warning" behind the mark of its status.
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
@@ -471,7 +478,8 @@ class TripStatusLabel extends StatelessWidget {
 class TripChevron extends StatelessWidget {
   const TripChevron({super.key});
 
-  /// Builds the arrow in the colour of quiet text.
+  /// Builds the arrow of a row that opens something, in the colour of quiet
+  /// text.
   @override
   Widget build(BuildContext context) => Icon(
     TripIcons.chevronRight,
@@ -485,7 +493,8 @@ class TripNumberMark extends StatelessWidget {
 
   final String number;
 
-  /// Builds the circle, which keeps its size when the text is enlarged.
+  /// Builds the number of a stop or choice in a dark circle, which keeps its
+  /// size when the text is enlarged.
   @override
   Widget build(BuildContext context) {
     final colors = TripColors.of(context);
@@ -554,7 +563,8 @@ class TripPhotoTile extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  /// Builds the tile. The selected one has an outline and a tick.
+  /// Builds a photo with a title on it, used for chats and trip ideas. The
+  /// selected one has an outline and a tick.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -686,7 +696,8 @@ class TripStatusLine extends StatelessWidget {
   final AppStatus status;
   final double markSize;
 
-  /// Builds the line and lets screen readers announce it when it appears.
+  /// Builds a line of text behind a small status mark, such as a form error.
+  /// Screen readers announce it when it appears.
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
@@ -825,7 +836,8 @@ class TripEmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
 
-  /// Builds the icon above its text.
+  /// Builds a round icon above a line of text for a page or list without
+  /// content.
   @override
   Widget build(BuildContext context) {
     final colors = TripColors.of(context);
@@ -867,7 +879,7 @@ class TripBone extends StatelessWidget {
   final double height;
   final BorderRadius radius;
 
-  /// Builds the placeholder in the colour of quiet surfaces.
+  /// Builds one grey placeholder for content that is still loading.
   @override
   Widget build(BuildContext context) => Container(
     width: width,
@@ -889,7 +901,8 @@ class TripStatusBanner extends StatelessWidget {
   final String message;
   final AppStatus status;
 
-  /// Builds the message, which screen readers read out as it appears.
+  /// Builds the message shown inside the side menu, which would cover a normal
+  /// one. Screen readers read it out as it appears.
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
@@ -944,7 +957,7 @@ class TripPlainHeader extends StatelessWidget {
 
   final String title;
 
-  /// Builds the back button with the large title below it.
+  /// Builds the back button with the large page title below it.
   @override
   Widget build(BuildContext context) => SafeArea(
     bottom: false,

@@ -1,4 +1,5 @@
-// Names the bundled photos and records who took them.
+// Names the bundled photos and records who took them. They all come from
+// Wikimedia Commons and were cropped and compressed.
 
 enum TripPhoto {
   sigiriya(

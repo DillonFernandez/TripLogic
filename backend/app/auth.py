@@ -26,10 +26,10 @@ def _unauthorized(detail: str) -> HTTPException:
     )
 
 
-# Checks the sign-in token and returns its data. The revocation check calls Google, so it runs
-# in a thread and does not hold up other requests. Ten seconds of tolerance cover a clock
-# slightly behind Google's. Access is also refused while Google cannot be reached, but as a
-# passing fault, because signing in again would not help.
+# Checks the sign-in token and returns its data. The revocation check calls Google, so it runs in a
+# thread and accepts a clock slightly behind Google's. While Google cannot be reached, access is
+# refused as a passing fault, because signing in again would not help. Only the start of a rejection
+# is logged, because the rest can repeat the token.
 async def get_current_user(
     credentials: Annotated[
         HTTPAuthorizationCredentials | None,

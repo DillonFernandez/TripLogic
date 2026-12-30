@@ -151,7 +151,8 @@ class AssistantText extends StatelessWidget {
 
   static const _headings = {'Worth checking before you go'};
 
-  /// Builds the text and shows known headings in bold.
+  /// Builds text of the assistant beside the logo and shows known headings in
+  /// bold.
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.bodyLarge;
@@ -191,7 +192,8 @@ class AssistantRow extends StatelessWidget {
 
   final Widget child;
 
-  /// Builds the row and lines the logo up with the first line of text.
+  /// Places something of the assistant beside the logo, which lines up with the
+  /// first line of text.
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,

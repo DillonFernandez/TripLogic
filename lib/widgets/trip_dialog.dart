@@ -22,7 +22,8 @@ class TripBanner extends StatelessWidget {
   final bool danger;
   final double height;
 
-  /// Builds the banner. The icon is red for actions that remove something.
+  /// Builds a photo with a round icon that overlaps its lower edge. The icon is
+  /// red for actions that remove something.
   @override
   Widget build(BuildContext context) {
     final colors = TripColors.of(context);
@@ -239,7 +240,7 @@ class TripPopupRow extends StatelessWidget {
   final VoidCallback onTap;
   final Color? iconColor;
 
-  /// Builds the row as a single button.
+  /// Builds a row that opens or chooses something as a single button.
   @override
   Widget build(BuildContext context) {
     final colors = TripColors.of(context);

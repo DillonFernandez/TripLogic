@@ -11,7 +11,8 @@ _COUNT_NOTICES = (
 )
 
 
-# Removes the number of travellers from older saved trips, because the app no longer keeps it.
+# Removes the number of travellers from older saved trips, because the app no longer keeps it. Old
+# questions about it are recognised by how they begin and dropped too.
 def normalize_legacy_party(data: dict) -> dict:
     cleaned = {key: value for key, value in data.items() if key not in RETIRED_COUNT_KEYS}
     for key in ("missingFields", "missing_fields", "uncertainties"):

@@ -3,6 +3,7 @@
 
 import java.util.Properties
 
+// The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
 plugins {
     id("com.android.application")
     id("com.google.gms.google-services")
@@ -16,6 +17,9 @@ if (!localVerification && uploadProperties.isFile) {
     uploadProperties.inputStream().use { signing.load(it) }
 }
 
+// TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+// You can update the version values in defaultConfig to match your application needs.
+// For more information, see: https://flutter.dev/to/review-gradle-config.
 android {
     namespace = "com.example.trip_logic"
     compileSdk = flutter.compileSdkVersion

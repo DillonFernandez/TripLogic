@@ -82,6 +82,7 @@ class ItineraryStep {
     return parts[0] * 60 + parts[1] + (parts.length > 2 ? parts[2] / 60 : 0);
   }
 
+  /// Whether the step is a visit to a place.
   bool get isVisit => _kind == _StepKind.visit;
 }
 
@@ -124,6 +125,7 @@ class Itinerary {
   final List<String> notes;
   final String? question;
 
+  /// Whether the plan has several days, each with a header line of its own.
   bool get isMultiDay => days.first.header != null;
 
   static final RegExp _timedLine = RegExp(
@@ -134,8 +136,10 @@ class Itinerary {
     r'The itinerary uses listed regular hours)',
   );
 
-  /// Sorts the lines into days, steps and notes. It returns null when the text
-  /// has no timeline. Opening-hours lines of older chats are left out.
+  /// Sorts the lines of the backend's text into days, steps and notes. Lines
+  /// that are not understood become notes, so nothing is lost, but
+  /// opening-hours lines of older chats are left out. It returns null when the
+  /// text has no timeline.
   static Itinerary? parse(String text) {
     final intro = <String>[];
     final days = <ItineraryDay>[];

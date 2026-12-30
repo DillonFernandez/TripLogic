@@ -26,9 +26,12 @@ class PlaceQuery {
   final String? address;
   final String? file;
 
+  /// Whether the coordinates are known. Then only photos taken right there are
+  /// accepted.
   bool get hasPoint => latitude != null && longitude != null;
 
-  /// Identifies the place in the cache. Points are rounded to about 100 m.
+  /// Identifies the place, or one known file on Wikimedia Commons, in the
+  /// cache. Points are rounded to about 100 m.
   String get key => file != null
       ? 'file:$file'
       : '${placeWords(name).join(' ')}'
@@ -52,7 +55,8 @@ class PlacePhoto {
     required this.licence,
   });
 
-  /// Reads a photo from the saved index.
+  /// Reads a photo from the saved index, with the details its licence asks to
+  /// show.
   static PlacePhoto? fromJson(Object? json) => switch (json) {
     {
       'title': final String title,
@@ -434,7 +438,8 @@ class PlacePhotoService {
     ];
   }
 
-  /// Whether the place covers a large area.
+  /// Whether the place covers a large area, so its photos are taken further
+  /// apart.
   static bool _isWide(PlaceQuery place) =>
       placeWords(place.name).intersection(_wide).isNotEmpty;
 
@@ -730,7 +735,9 @@ class PlacePhotoService {
   }
 
   /// Loads one address with a time limit and up to three tries. When the
-  /// service asks to slow down, every request waits for as long as it says.
+  /// service asks to slow down, every request waits for as long as it says. It
+  /// throws [_Unavailable] when the service could not be asked, so the answer
+  /// stays unknown.
   Future<Uint8List> _get(Uri uri) async {
     for (var attempt = 1; ; attempt++) {
       if (DateTime.now().isBefore(_pausedUntil)) throw _Unavailable();
@@ -789,7 +796,9 @@ class PlacePhotoService {
     );
   }
 
-  /// Loads an image that is not in memory and keeps it for later.
+  /// Loads an image that is not in memory and keeps it for later. A file that
+  /// cannot be read is loaded again, and a full phone only means that the photo
+  /// is not kept.
   Future<Uint8List?> _image(String url) async {
     final file = File('${_folder.path}/${_fileName(url)}');
     try {
@@ -873,7 +882,8 @@ class PlacePhotoService {
     unawaited(_trim());
   }
 
-  /// Saves the answers shortly after the last change.
+  /// Saves the answers shortly after the last change. A failure is ignored,
+  /// because they are only a cache and can be looked up again.
   void _saveIndex() {
     _saving?.cancel();
     _saving = Timer(const Duration(seconds: 1), () async {
@@ -894,7 +904,9 @@ class PlacePhotoService {
     });
   }
 
-  /// Deletes the images that were not used for the longest time.
+  /// Deletes the images that were not used for the longest time. A failure is
+  /// ignored, because Android also clears this folder by itself when space runs
+  /// out.
   Future<void> _trim() async {
     try {
       if (!await _folder.exists()) return;

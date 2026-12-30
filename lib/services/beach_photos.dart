@@ -1,4 +1,6 @@
-// Finds a well-known beach near one that has no free photo of its own.
+// Finds a well-known beach near one that has no free photo of its own. The
+// beaches and their photos on Wikimedia Commons come from Wikidata, which is
+// free to use without credit.
 
 import 'package:trip_logic/services/place_photos.dart';
 

@@ -19,7 +19,8 @@ class TripSummary {
   String? operator [](String label) =>
       details.where((item) => item.$1 == label).firstOrNull?.$2;
 
-  /// Reads the summary. It returns null when the text looks different from
+  /// Reads the summary from the backend's plain text. A detail without a label
+  /// keeps its full line. It returns null when the text looks different from
   /// what is expected, so that it can be shown as it is.
   static TripSummary? parse(String text) {
     final lines = text.split('\n').map((line) => line.trimRight()).toList();
@@ -75,6 +76,8 @@ class TripSummary {
 /// A bundled photo that fits a wish such as "temples", or null.
 TripPhoto? interestPhoto(String text) {
   final value = text.toLowerCase();
+
+  /// Whether the wish matches this pattern.
   bool has(String pattern) => RegExp(pattern).hasMatch(value);
   if (has('italian|chinese|thai|japanese|western')) return null;
   if (has('kovil|hindu')) return TripPhoto.kovil;

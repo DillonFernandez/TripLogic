@@ -368,7 +368,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
 class SignedOutPreferences extends StatelessWidget {
   const SignedOutPreferences({super.key});
 
-  /// Builds the photo with the request to sign in.
+  /// Builds the page for someone who is no longer signed in.
   @override
   Widget build(BuildContext context) => Scaffold(
     body: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -424,7 +424,8 @@ class _FacetPhoto extends StatelessWidget {
     0, 0, 0, 1, 0,
   ]);
 
-  /// Builds the photo, or a neutral icon for a type without one.
+  /// Builds the photo for a type of place, or a neutral icon when there is
+  /// none. Places to avoid and paused ones have no colour.
   @override
   Widget build(BuildContext context) {
     final photo = interestPhoto(label);
@@ -447,7 +448,7 @@ class _ChoiceLine extends StatelessWidget {
   final bool avoid;
   final bool paused;
 
-  /// Builds the line below the name of a place type.
+  /// Builds the word "Prefer" behind a heart or "Avoid" behind a stop sign.
   @override
   Widget build(BuildContext context) => Row(
     children: [
@@ -577,8 +578,9 @@ class _PreferenceDialogState extends State<_PreferenceDialog> {
       widget.choices.firstWhere((choice) => choice['id'] == _facet)['label']
           as String;
 
-  /// Builds the popup with its two choices. Its photo follows the chosen type
-  /// when one is changed.
+  /// Builds the popup with its two choices. The open list is 0 for the type and
+  /// 1 for the preference, and the photo follows the chosen type when one is
+  /// changed.
   @override
   Widget build(BuildContext context) => TripDialog(
     photo: widget.editing
@@ -768,7 +770,7 @@ class _ChoiceField extends StatelessWidget {
 class _RowBones extends StatelessWidget {
   const _RowBones();
 
-  /// Builds three rows.
+  /// Builds three placeholder rows for the list of manual preferences.
   @override
   Widget build(BuildContext context) => Column(
     children: [
@@ -810,7 +812,7 @@ class _RowBones extends StatelessWidget {
 class _TileBones extends StatelessWidget {
   const _TileBones();
 
-  /// Builds two tiles.
+  /// Builds two placeholder tiles for the learned preferences.
   @override
   Widget build(BuildContext context) => Row(
     children: [

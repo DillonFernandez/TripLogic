@@ -140,7 +140,8 @@ class _TripFieldState extends State<TripField> {
     );
   }
 
-  /// Builds the text field with its outline and the problem below it.
+  /// Builds the text field with its outline and the problem below it. A field
+  /// with text can show a shorter label.
   Widget _field(BuildContext context, String? error) {
     final text = Theme.of(context).textTheme;
     final colors = TripColors.of(context);
@@ -247,7 +248,7 @@ class _TripSearchFieldState extends State<TripSearchField> {
     super.dispose();
   }
 
-  /// Builds the box with its icon and outline.
+  /// Builds the pill-shaped search box with its icon and outline.
   @override
   Widget build(BuildContext context) {
     final colors = TripColors.of(context);

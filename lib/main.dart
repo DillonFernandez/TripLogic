@@ -60,7 +60,9 @@ class MyApp extends StatelessWidget {
 }
 
 class _KeyboardCloser extends NavigatorObserver {
-  /// Takes the focus from the text field and gives it to the new page.
+  /// Closes the keyboard for good when a page or popup opens, by giving the
+  /// focus to the new page. It would otherwise come back by itself when the
+  /// traveller returns.
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (route is! ModalRoute || previousRoute == null) return;

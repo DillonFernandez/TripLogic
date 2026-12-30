@@ -105,8 +105,9 @@ class _PlacePhotoViewState extends State<PlacePhotoView> {
     });
   }
 
-  /// Builds the photo over the neutral picture. A damaged image leaves the
-  /// neutral picture in place.
+  /// Builds the photo over a bundled picture or, without one, a neutral icon,
+  /// which stays when the image is missing or damaged. When allowed, a known
+  /// beach close by may stand in, clearly named.
   @override
   Widget build(BuildContext context) {
     final colors = TripColors.of(context);
@@ -198,7 +199,8 @@ class _NoPhoto extends StatelessWidget {
   final IconData icon;
   final bool large;
 
-  /// Builds the icon on soft arcs like the ones that show a day.
+  /// Builds the neutral picture for a place without a free photo, an icon on
+  /// soft arcs like the ones that show a day.
   @override
   Widget build(BuildContext context) {
     final colors = TripColors.of(context);
@@ -300,6 +302,8 @@ class _CreditButton extends StatelessWidget {
 TripPhoto? _bundled(String? name, Brightness brightness) {
   final words = placeWords(name ?? '');
   final dark = brightness == Brightness.dark;
+
+  /// Whether the name contains one of these words.
   bool has(Set<String> names) => words.intersection(names).isNotEmpty;
   if (has(const {'kandy'})) return TripPhoto.temple;
   if (has(const {'galle'}) && !has(const {'face'})) {
@@ -336,7 +340,9 @@ class DestinationPhoto extends StatelessWidget {
   final bool large;
   final Alignment alignment;
 
-  /// Chooses the bundled or the looked-up photo.
+  /// Shows the photo of a trip's area. Large towns have a bundled photo, other
+  /// places are looked up, and a trip without a place uses the chat name or a
+  /// scene from Sri Lanka.
   @override
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
@@ -361,7 +367,7 @@ class TripThumbnail extends StatelessWidget {
   final Widget child;
   final double size;
 
-  /// Cuts the picture to a rounded square.
+  /// Cuts the picture at the start or end of a row to a small rounded square.
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.all(Radius.circular(size * .26)),

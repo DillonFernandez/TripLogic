@@ -42,8 +42,8 @@ class RouteWarning {
     '^Remove (.+) to save $_time\\. (The best remaining order .+)\$',
   );
 
-  /// Reads the warning. It returns null when the text looks different from
-  /// what is expected, so that it can be shown as it is.
+  /// Reads the warning from the backend's text. It returns null when the text
+  /// looks different from what is expected, so that it can be shown as it is.
   static RouteWarning? parse(String text) {
     final lines = [
       for (final line in text.split('\n'))
