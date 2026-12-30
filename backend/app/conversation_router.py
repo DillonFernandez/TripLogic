@@ -538,6 +538,15 @@ def _has_current_confirmation_summary(context: TravelContext) -> bool:
     )
 
 
+# Keeps the saved cards usable after a change to the trip details that does not affect the search.
+def _pages_for_context(pages: dict, before: TravelContext, after: TravelContext) -> dict:
+    revised = {**pages, "contextKey": context_key(after)}
+    revised.setdefault("alternativeEvidenceKey", pages["contextKey"])
+    if constraint_ranking_key(before) != constraint_ranking_key(after):
+        revised.setdefault("constraintRankingKey", constraint_ranking_key(before))
+    return revised
+
+
 # Prepares the summary and waits for the traveller to confirm it.
 def _awaiting_confirmation(context: TravelContext) -> TravelContext:
     return TravelContext.model_validate({
@@ -1566,11 +1575,7 @@ async def _process_conversation_turn(
         if saved is not None:
             route_pages, route_groups = saved
             if route_pages["contextKey"] != context_key(updated_context):
-                revised = {**route_pages, "contextKey": context_key(updated_context)}
-                revised.setdefault("alternativeEvidenceKey", route_pages["contextKey"])
-                if constraint_ranking_key(state.context) != constraint_ranking_key(updated_context):
-                    revised.setdefault("constraintRankingKey", constraint_ranking_key(state.context))
-                page_update = (route_pages, revised)
+                page_update = (route_pages, _pages_for_context(route_pages, state.context, updated_context))
 
     if declined_overrun_page is not None:
         itinerary_notice = "I did not accept the overrun. Your selections are unchanged. Choose a removal or give a longer time window."
@@ -1647,6 +1652,7 @@ async def _process_conversation_turn(
                         "is_confirmed": False, "confirmation_summary": None,
                     }))
                     if route_context.missing_fields and (question := build_next_question(route_context, None)):
+                        selection_state = _pages_for_context(selection_state, updated_context, route_context)
                         updated_context, itinerary_notice = route_context, question
             except SelectionClarification as error:
                 selection_reply = str(error)
