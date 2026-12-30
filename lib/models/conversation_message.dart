@@ -237,7 +237,6 @@ class ConversationMessage {
     return isFromTraveller && type == ConversationMessageType.text;
   }
 
-  /// The place cards saved with this message, read once when first needed.
   late final List<RecommendationGroup> recommendationGroups =
       _readRecommendationGroups();
 

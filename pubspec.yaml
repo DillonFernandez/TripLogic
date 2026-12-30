@@ -20,8 +20,6 @@ dependencies:
 
   phone_form_field: ^10.0.18
   flutter_country_selector: ^1.0.19
-  # Kept below 9.1.0: newer versions add the local 0 in front of the number,
-  # which phone_form_field 10 shows next to the country code.
   phone_numbers_parser: ">=9.0.24 <9.1.0"
   shared_preferences: ^2.5.5
   http: ^1.6.0

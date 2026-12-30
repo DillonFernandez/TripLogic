@@ -6,7 +6,6 @@ import 'package:trip_logic/models/travel_context.dart';
 import 'package:trip_logic/services/place_photos.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 
-/// A place with the coordinates that the backend has checked.
 class TripSpot {
   const TripSpot(this.place, this.kind);
 

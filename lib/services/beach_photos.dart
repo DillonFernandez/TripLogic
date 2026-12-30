@@ -2,8 +2,6 @@
 
 import 'package:trip_logic/services/place_photos.dart';
 
-/// Coast photos on Wikimedia Commons. The names, places and photos come from
-/// Wikidata, which is free to use without credit.
 const _beaches = [
   ('Arugam Bay', 6.8500, 81.8333, 'Arugam bay beach.jpg'),
   ('Bentota', 6.4292, 79.9942, 'Sri Lanka, Bentota, beach (1).JPG'),
@@ -21,7 +19,6 @@ const _beaches = [
   ('Weligama', 5.9750, 80.4297, 'Weligama Beach in Sri Lanka.jpg'),
 ];
 
-/// Words that show that a business near the beach is meant.
 const _businesses = {
   'bar',
   'bungalow',

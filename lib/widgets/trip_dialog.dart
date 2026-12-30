@@ -6,7 +6,6 @@ import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
-/// A photo with a round icon that overlaps its lower edge.
 class TripBanner extends StatelessWidget {
   const TripBanner({
     super.key,
@@ -84,8 +83,6 @@ class TripDialog extends StatelessWidget {
   final Alignment alignment;
   final IconData icon;
   final String title;
-
-  /// Small text above the title.
   final String? overline;
   final String? message;
   final Widget? child;
@@ -228,7 +225,6 @@ Future<bool> confirmTripAction(
     ) ??
     false;
 
-/// A row of a popup that opens or chooses something.
 class TripPopupRow extends StatelessWidget {
   const TripPopupRow({
     super.key,

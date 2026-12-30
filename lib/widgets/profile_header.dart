@@ -24,8 +24,6 @@ class ProfileHeaderArt extends StatelessWidget {
   final String? uid;
   final String initials;
   final bool loading;
-
-  /// How much of the profile is filled in, from 0 to 1.
   final double completion;
 
   /// Builds the photo with the avatar on its lower edge. The ring around the
@@ -257,7 +255,6 @@ class ProfileRecentTrips extends StatelessWidget {
   );
 }
 
-/// The choice between the device, light and dark theme as three pictures.
 class ProfileThemeChoice extends StatelessWidget {
   const ProfileThemeChoice({
     super.key,
@@ -381,7 +378,6 @@ class _RightHalf extends CustomClipper<Rect> {
   bool shouldReclip(_RightHalf oldClipper) => false;
 }
 
-/// The photo card that opens the travel preferences.
 class ProfileTravelCard extends StatelessWidget {
   const ProfileTravelCard({super.key, required this.onTap});
 

@@ -18,7 +18,6 @@ class AppColors {
   static const Color transparent = Color(0x00000000);
 }
 
-/// The neutral colours that differ between the light and the dark theme.
 @immutable
 class TripColors extends ThemeExtension<TripColors> {
   const TripColors({
@@ -105,8 +104,6 @@ class TripColors extends ThemeExtension<TripColors> {
   final Color warningTint;
   final Color glass;
   final Color glassBorder;
-
-  /// Darkens photos in the dark theme so they do not glare.
   final Color photoShade;
 
   /// The colours of the theme around this widget.

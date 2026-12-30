@@ -369,7 +369,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         _profileEmail = refreshedEmail;
       });
     } on FirebaseException {
-      // Ignore profile sync failures; the UI can still load existing data.
+      // ignore: empty_catches
     }
   }
 
@@ -1251,8 +1251,6 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   }
 }
 
-/// The page title with the back and log out buttons. It lies on the photo and
-/// gets a blurred background once the page is scrolled.
 class _ProfileBar extends StatelessWidget {
   const _ProfileBar({
     required this.controller,

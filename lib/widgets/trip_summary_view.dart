@@ -8,14 +8,10 @@ import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
-/// The trip summary read from the backend's plain text.
 class TripSummary {
   const TripSummary(this.searches, this.details, this.closing);
 
-  /// The title and the lines of each search.
   final List<(String, List<String>)> searches;
-
-  /// The label and value of each trip detail, or a full line without a label.
   final List<(String?, String)> details;
   final String closing;
 

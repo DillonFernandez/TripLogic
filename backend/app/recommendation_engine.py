@@ -1070,7 +1070,6 @@ async def _collect_candidates(
             else locality_name
         )
 
-    # An equal search is sent only once. Only the words and the types can differ here.
     unique_provider_filters: list[PlaceFilter] = []
     unique_search_index_by_identity: dict[tuple[Any, ...], int] = {}
     logical_to_unique_search_indexes: list[int] = []

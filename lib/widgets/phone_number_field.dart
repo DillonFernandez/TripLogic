@@ -26,8 +26,6 @@ class PhoneNumberField extends StatefulWidget {
   final PhoneController controller;
   final bool enabled;
   final String? Function(PhoneNumber?) validator;
-
-  /// Receives the problem with the number, or null when it is fine.
   final ValueChanged<String?> onProblem;
 
   /// Creates the state that knows whether the field is being edited.
@@ -202,7 +200,7 @@ class _CountryPageState extends State<_CountryPage> {
   String _query = '';
 
   static const _plain = {
-    'å': 'a', 'ã': 'a', 'á': 'a', 'ä': 'a', 'ç': 'c', //
+    'å': 'a', 'ã': 'a', 'á': 'a', 'ä': 'a', 'ç': 'c',
     'é': 'e', 'è': 'e', 'í': 'i', 'ô': 'o', 'ó': 'o', 'ü': 'u',
   };
 

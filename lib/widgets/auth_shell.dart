@@ -46,9 +46,6 @@ class AuthFormLayout extends StatelessWidget {
 
   final TripPhoto photo;
   final Alignment alignment;
-
-  /// Leaves room for the title by placing the photo below a sky of this
-  /// colour.
   final Color? sky;
   final double horizon;
   final String title;

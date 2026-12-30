@@ -58,7 +58,6 @@ async def get_current_user(
         raise _unauthorized("This user account has been disabled.") from error
 
     except auth.InvalidIdTokenError as error:
-        # The text after the first colon can repeat the token, so it stays out of the log.
         logging.getLogger(__name__).warning("Rejected ID token: %s", str(error).partition(":")[0])
         raise _unauthorized("Invalid authentication token.") from error
 

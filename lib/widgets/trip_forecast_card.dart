@@ -33,8 +33,6 @@ class ForecastDay {
 
   final String label;
   final String conditions;
-
-  /// The range in °C, such as "21.9 to 26.6".
   final String? temperature;
   final String? rain;
   final String? note;
@@ -186,7 +184,7 @@ class TripForecast {
     if (day == null) return date;
     const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
     return '${weekdays[day.weekday - 1]} ${day.day} ${months[day.month - 1]}';

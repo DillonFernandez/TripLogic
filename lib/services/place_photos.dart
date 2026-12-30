@@ -10,14 +10,11 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:trip_logic/services/failure_log.dart';
 
-/// The place a photo is wanted for. With coordinates, only photos of a place
-/// right there are accepted.
 @immutable
 class PlaceQuery {
   const PlaceQuery(this.name, {this.latitude, this.longitude, this.address})
     : file = null;
 
-  /// Asks for one known photo on Wikimedia Commons.
   const PlaceQuery.file(this.name, String this.file)
     : latitude = null,
       longitude = null,
@@ -26,8 +23,6 @@ class PlaceQuery {
   final String name;
   final double? latitude;
   final double? longitude;
-
-  /// Helps to recognise photos that do not say where they were taken.
   final String? address;
   final String? file;
 
@@ -48,7 +43,6 @@ class PlaceQuery {
   int get hashCode => key.hashCode;
 }
 
-/// A photo with the details its licence asks to show.
 @immutable
 class PlacePhoto {
   const PlacePhoto({
@@ -92,8 +86,6 @@ class PlacePhoto {
   };
 }
 
-/// Words that name a kind of place. Two places are never matched by these
-/// words alone.
 const _kinds = {
   'attraction',
   'bar',
@@ -154,7 +146,6 @@ const _kinds = {
 };
 const _ignored = {'the', 'of', 'at', 'in', 'on', 'and', 'by', 'sri', 'lanka'};
 
-/// Places that cover a large area, so their photos are taken further apart.
 const _wide = {
   'beach',
   'fall',
@@ -168,7 +159,6 @@ const _wide = {
   'waterfall',
 };
 
-/// Parts of an address that do not tell where in the country a place is.
 const _addressWords = {
   'district',
   'lane',
@@ -231,7 +221,6 @@ double distanceBetween(double lat1, double lon1, double lat2, double lon2) {
 bool _inSriLanka(double latitude, double longitude) =>
     latitude > 5.8 && latitude < 9.95 && longitude > 79.4 && longitude < 82;
 
-/// Thrown when the service could not be asked, so the answer stays unknown.
 class _Unavailable implements Exception {}
 
 class PlacePhotoService {
@@ -243,7 +232,6 @@ class PlacePhotoService {
        _folder =
            folder ?? Directory('${Directory.systemTemp.path}/place_photos');
 
-  /// The service that the whole app shares.
   static PlacePhotoService instance = PlacePhotoService();
 
   static const _headers = {
@@ -815,7 +803,7 @@ class PlacePhotoService {
         }
       }
     } on FileSystemException {
-      // The photo is loaded again below.
+      // ignore: empty_catches
     }
     try {
       final bytes = await _get(Uri.parse(url));
@@ -825,7 +813,7 @@ class PlacePhotoService {
         await _folder.create(recursive: true);
         await file.writeAsBytes(bytes, flush: true);
       } on FileSystemException {
-        // A full phone only means that the photo is not kept.
+        // ignore: empty_catches
       }
       return bytes;
     } on _Unavailable {
@@ -901,7 +889,7 @@ class PlacePhotoService {
           }),
         );
       } on FileSystemException {
-        // The answers are only a cache and can be looked up again.
+        // ignore: empty_catches
       }
     });
   }
@@ -922,7 +910,7 @@ class PlacePhotoService {
         size -= stat.size;
       }
     } on FileSystemException {
-      // Android also clears this folder by itself when space runs out.
+      // ignore: empty_catches
     }
   }
 }

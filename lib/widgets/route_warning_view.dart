@@ -8,7 +8,6 @@ import 'package:trip_logic/widgets/trip_arc.dart';
 import 'package:trip_logic/widgets/trip_spots.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
-/// A stop that could be removed, with what that would change.
 class RemovalOption {
   const RemovalOption(this.name, this.saves, this.effect);
 
@@ -17,7 +16,6 @@ class RemovalOption {
   final String effect;
 }
 
-/// The warning about a route that is too long, read from the backend's text.
 class RouteWarning {
   const RouteWarning({
     required this.needed,

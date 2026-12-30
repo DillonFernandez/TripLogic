@@ -95,8 +95,6 @@ class _HomePageState extends State<HomePage> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final List<_ChatEntry> _chatHistory = [_ChatEntry('New Chat')];
   int _selectedChatIndex = 0;
-
-  /// The open chat while it is being deleted.
   String? _deletingOpenChatId;
   late final ApiService _apiService;
   late final ConversationStoreService _conversationStoreService;
@@ -2263,7 +2261,6 @@ class _HomePageState extends State<HomePage> {
       : 0;
 }
 
-/// The photo of the trip's area behind the top of a chat.
 class _HeaderPhoto extends StatelessWidget {
   const _HeaderPhoto({
     required this.height,
@@ -2395,7 +2392,6 @@ class _Composer extends StatelessWidget {
   }
 }
 
-/// The line below a message that was not delivered or has no known result.
 class _DeliveryNote extends StatelessWidget {
   const _DeliveryNote({required this.failed});
 
@@ -2588,8 +2584,6 @@ class _ChatStatusCard extends StatelessWidget {
   final Widget leading;
   final String text;
   final String actionLabel;
-
-  /// Without an action, only the text is shown.
   final VoidCallback? onAction;
   final IconData? actionIcon;
 

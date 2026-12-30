@@ -26,16 +26,10 @@ class AssistantMessageView extends StatelessWidget {
 
   final ConversationMessage message;
   final String text;
-
-  /// Whether the text is shown. Place cards often say the same already.
   final bool showText;
-
-  /// The places the traveller has chosen from a group.
   final Set<String> Function(RecommendationGroup) selectedPlaceIds;
   final Map<String, TripSpot> spots;
   final String? destination;
-
-  /// The button or note about opening the route in Google Maps.
   final Widget? navigation;
 
   /// Turns the message into text beside the logo and cards over the full
@@ -149,7 +143,6 @@ class AssistantMessageView extends StatelessWidget {
   }
 }
 
-/// Text of the assistant beside the logo.
 class AssistantText extends StatelessWidget {
   const AssistantText(this.text, {super.key, this.label});
 
@@ -193,7 +186,6 @@ class AssistantText extends StatelessWidget {
   }
 }
 
-/// Places something of the assistant beside the logo.
 class AssistantRow extends StatelessWidget {
   const AssistantRow({super.key, required this.child});
 

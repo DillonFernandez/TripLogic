@@ -85,7 +85,6 @@ class ItineraryStep {
   bool get isVisit => _kind == _StepKind.visit;
 }
 
-/// One day of an itinerary with its steps and the notes that follow them.
 class ItineraryDay {
   ItineraryDay(this.header);
 
@@ -116,8 +115,6 @@ class ItineraryDay {
       steps.where(test).fold(0.0, (sum, step) => sum + step.minutes).round();
 }
 
-/// An itinerary read from the backend's plain text. Nothing is left out: lines
-/// that are not understood appear as notes.
 class Itinerary {
   Itinerary._(this.intro, this.heading, this.days, this.notes, this.question);
 
@@ -257,7 +254,6 @@ class ItineraryView extends StatelessWidget {
   }
 }
 
-/// Shows the photo of the first place that has one.
 class _SpotPhoto extends StatefulWidget {
   const _SpotPhoto({super.key, required this.places, required this.otherwise});
 

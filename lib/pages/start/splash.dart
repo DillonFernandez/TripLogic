@@ -98,8 +98,6 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            // The top of the photo fades into the sky, which leaves a calm area
-            // for the headline.
             const TripSkyPhoto(TripPhoto.bridgeTall, sky: Color(0xFFD9E3EC)),
             SafeArea(
               child: LayoutBuilder(

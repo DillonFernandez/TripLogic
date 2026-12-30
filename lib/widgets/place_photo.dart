@@ -29,21 +29,11 @@ class PlacePhotoView extends StatefulWidget {
 
   final PlaceQuery place;
   final IconData icon;
-
-  /// A bundled photo to use while no photo of the place is available. Without
-  /// it, a neutral surface with an icon is shown.
   final TripPhoto? fallback;
-
-  /// Any other picture to use instead of the one above.
   final Widget? background;
   final bool large;
   final bool showCredit;
-
-  /// Whether a known beach close by may stand in, clearly named, when there is
-  /// no photo of the place itself.
   final bool nearbyBeach;
-
-  /// Tells what the photo shows when it is not the place itself.
   final String? caption;
   final Alignment alignment;
 
@@ -202,7 +192,6 @@ class _PlacePhotoViewState extends State<PlacePhotoView> {
   }
 }
 
-/// The neutral picture for a place without a free photo.
 class _NoPhoto extends StatelessWidget {
   const _NoPhoto({required this.icon, required this.large});
 
@@ -331,8 +320,6 @@ TripPhoto? _bundled(String? name, Brightness brightness) {
   return null;
 }
 
-/// The photo of a trip's area. Large towns have a bundled photo, other places
-/// are looked up, and a trip without a place shows a scene from Sri Lanka.
 class DestinationPhoto extends StatelessWidget {
   const DestinationPhoto({
     super.key,
@@ -344,8 +331,6 @@ class DestinationPhoto extends StatelessWidget {
   });
 
   final String? destination;
-
-  /// The name of the chat, which often holds the place.
   final String? title;
   final TripPhoto fallback;
   final bool large;
@@ -370,7 +355,6 @@ class DestinationPhoto extends StatelessWidget {
   }
 }
 
-/// A small rounded picture at the start or end of a row.
 class TripThumbnail extends StatelessWidget {
   const TripThumbnail({super.key, required this.child, this.size = 48});
 

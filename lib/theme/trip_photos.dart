@@ -1,7 +1,5 @@
 // Names the bundled photos and records who took them.
 
-/// A photo that ships with the app. They all come from Wikimedia Commons and
-/// were cropped and compressed.
 enum TripPhoto {
   sigiriya(
     'sigiriya',

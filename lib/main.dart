@@ -59,8 +59,6 @@ class MyApp extends StatelessWidget {
   }
 }
 
-/// Closes the keyboard for good when a page or popup opens, so that it does not
-/// come back by itself when the traveller returns.
 class _KeyboardCloser extends NavigatorObserver {
   /// Takes the focus from the text field and gives it to the new page.
   @override

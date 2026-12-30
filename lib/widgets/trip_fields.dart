@@ -79,8 +79,6 @@ class TripField extends StatefulWidget {
   });
 
   final String label;
-
-  /// A shorter label for a field that already has text.
   final String? filledLabel;
   final TextEditingController? controller;
   final String? initialValue;
@@ -217,7 +215,6 @@ class _TripFieldState extends State<TripField> {
   }
 }
 
-/// A pill-shaped search box.
 class TripSearchField extends StatefulWidget {
   const TripSearchField({
     super.key,

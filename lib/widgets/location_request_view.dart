@@ -7,7 +7,6 @@ import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
-/// What the traveller sees while a request waits for the phone's location.
 class LocationRequestState {
   const LocationRequestState._(this.title, this.message, this.icon);
 
@@ -83,13 +82,9 @@ class LocationRequestView extends StatelessWidget {
 
   final LocationFailureReason? failure;
   final String? notSaved;
-
-  /// Null while a new attempt would not be possible.
   final VoidCallback? onRetry;
   final VoidCallback onAppSettings;
   final VoidCallback onLocationSettings;
-
-  /// A small card for chats that already have messages.
   final bool compact;
 
   /// Builds the island with a pin above the explanation and its buttons.

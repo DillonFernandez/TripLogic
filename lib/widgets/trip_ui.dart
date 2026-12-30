@@ -10,8 +10,6 @@ import 'package:trip_logic/theme/trip_photos.dart';
 
 const String tripAppIconAsset = 'lib/assets/images/startup/app_icon.png';
 
-/// Shows one of the bundled photos, darker in the dark theme. Screen readers
-/// skip it, because it only decorates.
 class TripPhotoView extends StatelessWidget {
   const TripPhotoView(
     this.photo, {
@@ -56,8 +54,6 @@ class TripPhotoView extends StatelessWidget {
   }
 }
 
-/// A photo that stands on the bottom of its space below an open sky, which
-/// leaves a calm area for a headline.
 class TripSkyPhoto extends StatelessWidget {
   const TripSkyPhoto(
     this.photo, {
@@ -70,11 +66,7 @@ class TripSkyPhoto extends StatelessWidget {
 
   final TripPhoto photo;
   final Color sky;
-
-  /// Where the photo starts, as a share of the height.
   final double horizon;
-
-  /// How much of the height the sky needs to turn into the photo.
   final double blend;
   final Alignment alignment;
 
@@ -121,13 +113,10 @@ class TripSkyPhoto extends StatelessWidget {
   }
 }
 
-/// Fades whatever is behind it into the page, from clear to the page colour.
 class TripPhotoFade extends StatelessWidget {
   const TripPhotoFade({super.key, this.from = .5, this.veil = 0});
 
   final double from;
-
-  /// How strongly the top is softened so that text on the photo is readable.
   final double veil;
 
   /// Builds the fade over the full size of the photo.
@@ -155,7 +144,6 @@ class TripPhotoFade extends StatelessWidget {
   }
 }
 
-/// Darkens the lower part of a photo so that white text on it is readable.
 class TripTextScrim extends StatelessWidget {
   const TripTextScrim({super.key});
 
@@ -175,7 +163,6 @@ class TripTextScrim extends StatelessWidget {
   );
 }
 
-/// Keeps the phone's status bar readable while the page scrolls below it.
 class TripStatusVeil extends StatefulWidget {
   const TripStatusVeil({super.key, required this.child});
 
@@ -187,7 +174,6 @@ class TripStatusVeil extends StatefulWidget {
 }
 
 class _TripStatusVeilState extends State<TripStatusVeil> {
-  /// How far the page scrolls before the photo at its top has passed.
   static const _from = 150;
 
   bool _scrolled = false;
@@ -289,7 +275,6 @@ class TripCircleButton extends StatelessWidget {
   }
 }
 
-/// A see-through surface for controls that lie on a photo.
 class TripGlass extends StatelessWidget {
   const TripGlass({
     super.key,
@@ -388,7 +373,6 @@ class TripSpinner extends StatelessWidget {
   );
 }
 
-/// The round or triangular mark of a message that something worked or failed.
 class TripStatusMark extends StatelessWidget {
   const TripStatusMark(this.status, {super.key, this.size = 20});
 
@@ -466,7 +450,6 @@ class _StatusPainter extends CustomPainter {
       oldDelegate.status != status;
 }
 
-/// A word such as "Error" or "Warning" behind the mark of its status.
 class TripStatusLabel extends StatelessWidget {
   const TripStatusLabel(this.status, this.text, {super.key});
 
@@ -485,7 +468,6 @@ class TripStatusLabel extends StatelessWidget {
   );
 }
 
-/// The arrow of a row that opens something.
 class TripChevron extends StatelessWidget {
   const TripChevron({super.key});
 
@@ -498,7 +480,6 @@ class TripChevron extends StatelessWidget {
   );
 }
 
-/// The number of a stop or choice in a dark circle.
 class TripNumberMark extends StatelessWidget {
   const TripNumberMark(this.number, {super.key});
 
@@ -555,7 +536,6 @@ class TripCard extends StatelessWidget {
   );
 }
 
-/// A photo with a title on it, used for chats and trip ideas.
 class TripPhotoTile extends StatelessWidget {
   const TripPhotoTile({
     super.key,
@@ -694,7 +674,6 @@ class TripSectionTitle extends StatelessWidget {
   }
 }
 
-/// A line of text behind a small status mark, such as a form error.
 class TripStatusLine extends StatelessWidget {
   const TripStatusLine(
     this.text, {
@@ -840,7 +819,6 @@ class TripSegmentedControl<T> extends StatelessWidget {
   }
 }
 
-/// A round icon with a line of text for a page or list without content.
 class TripEmptyState extends StatelessWidget {
   const TripEmptyState({super.key, required this.icon, required this.title});
 
@@ -877,7 +855,6 @@ class TripEmptyState extends StatelessWidget {
   }
 }
 
-/// One grey placeholder that stands for content that is still loading.
 class TripBone extends StatelessWidget {
   const TripBone({
     super.key,
@@ -902,7 +879,6 @@ class TripBone extends StatelessWidget {
   );
 }
 
-/// The message shown inside the side menu, which would cover a normal one.
 class TripStatusBanner extends StatelessWidget {
   const TripStatusBanner({
     super.key,
@@ -963,7 +939,6 @@ void showTripMessage(
     ),
   );
 
-/// A page title under a back button on a plain page.
 class TripPlainHeader extends StatelessWidget {
   const TripPlainHeader(this.title, {super.key});
 

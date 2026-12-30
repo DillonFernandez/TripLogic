@@ -365,7 +365,6 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
   }
 }
 
-/// The page for someone who is no longer signed in.
 class SignedOutPreferences extends StatelessWidget {
   const SignedOutPreferences({super.key});
 
@@ -412,8 +411,6 @@ class SignedOutPreferences extends StatelessWidget {
   );
 }
 
-/// The photo for a type of place. Places to avoid and paused ones have no
-/// colour.
 class _FacetPhoto extends StatelessWidget {
   const _FacetPhoto(this.label, {this.grey = false});
 
@@ -421,7 +418,7 @@ class _FacetPhoto extends StatelessWidget {
   final bool grey;
 
   static const _greyscale = ColorFilter.matrix([
-    .2126, .7152, .0722, 0, 0, //
+    .2126, .7152, .0722, 0, 0,
     .2126, .7152, .0722, 0, 0,
     .2126, .7152, .0722, 0, 0,
     0, 0, 0, 1, 0,
@@ -444,7 +441,6 @@ class _FacetPhoto extends StatelessWidget {
   }
 }
 
-/// The word "Prefer" behind a heart or "Avoid" behind a stop sign.
 class _ChoiceLine extends StatelessWidget {
   const _ChoiceLine({required this.avoid, this.paused = false});
 
@@ -574,8 +570,6 @@ class _PreferenceDialog extends StatefulWidget {
 class _PreferenceDialogState extends State<_PreferenceDialog> {
   late String _facet = widget.choices.first['id'] as String;
   late String _value = widget.value;
-
-  /// The list that is open: 0 for the type, 1 for the preference.
   int? _open;
 
   /// The name of the chosen type.
@@ -771,7 +765,6 @@ class _ChoiceField extends StatelessWidget {
   }
 }
 
-/// Placeholders for the list of manual preferences.
 class _RowBones extends StatelessWidget {
   const _RowBones();
 
@@ -814,7 +807,6 @@ class _RowBones extends StatelessWidget {
   );
 }
 
-/// Placeholders for the learned preferences.
 class _TileBones extends StatelessWidget {
   const _TileBones();
 

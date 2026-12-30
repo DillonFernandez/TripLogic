@@ -45,8 +45,6 @@ class TravelRequestGroup {
   final String id;
   final bool hasSearchLocation;
   final List<String> selectedPlaceIds;
-
-  /// The area of this search, such as "Kandy".
   final String? searchPlace;
 }
 

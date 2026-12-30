@@ -8,7 +8,6 @@ import 'package:trip_logic/theme/app_theme.dart';
 
 enum ArcStyle { visit, travel, extra }
 
-/// One part of a day, measured in minutes.
 class ArcSegment {
   const ArcSegment(this.style, this.minutes, {this.number});
 
@@ -128,8 +127,6 @@ class _DayArcPainter extends CustomPainter {
       oldDelegate.segments != segments || oldDelegate.small != small;
 }
 
-/// An arc that is filled up to a share, such as a match score. The rest is
-/// drawn in a second colour.
 class ShareArc extends StatelessWidget {
   const ShareArc({
     super.key,
