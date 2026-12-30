@@ -254,7 +254,8 @@ class ConversationStoreService {
 
   /// Follows the messages of one chat. This is not an async* function, which
   /// would keep the database connection open after leaving the chat until
-  /// the next change.
+  /// the next change. Unchanged messages are reused, so their cards are not
+  /// read again.
   Stream<ConversationTranscriptSnapshot> watchMessages({
     required String uid,
     required String chatId,
@@ -276,23 +277,28 @@ class ConversationStoreService {
       );
     }
 
+    final known = <String, ConversationMessage>{};
+
     return _chatReferences(normalizedUid)
         .doc(normalizedChatId)
         .collection('messages')
         .orderBy('sequence')
         .snapshots(includeMetadataChanges: true)
-        .map(
-          (snapshot) => ConversationTranscriptSnapshot(
+        .map((snapshot) {
+          for (final change in snapshot.docChanges) {
+            known.remove(change.doc.id);
+          }
+          return ConversationTranscriptSnapshot(
             messages: [
               for (final document in snapshot.docs)
-                ConversationMessage.fromFirestore(
+                known[document.id] ??= ConversationMessage.fromFirestore(
                   id: document.id,
                   data: document.data(),
                 ),
             ],
             isFromCache: snapshot.metadata.isFromCache,
-          ),
-        )
+          );
+        })
         .handleError(
           (Object error) => throw switch (error) {
             FormatException() => const ConversationStoreException(

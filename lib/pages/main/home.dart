@@ -2051,7 +2051,8 @@ class _HomePageState extends State<HomePage> {
     final locating = entry.pendingGps != null && _selectedMessages.isEmpty;
     final welcome = _selectedMessages.isEmpty && entry.id == null;
     final spots = tripSpots(_selectedMessages);
-    final photoHeight = top + _headerSpace + 26;
+    final headerSpace = _headerSpace;
+    final photoHeight = top + headerSpace + 26;
 
     final photo = _HeaderPhoto(
       height: photoHeight,
@@ -2104,7 +2105,7 @@ class _HomePageState extends State<HomePage> {
                                 physics: const _ConversationScrollPhysics(),
                                 padding: EdgeInsets.fromLTRB(
                                   20,
-                                  top + _headerSpace,
+                                  top + headerSpace,
                                   20,
                                   0,
                                 ),
@@ -2156,7 +2157,7 @@ class _HomePageState extends State<HomePage> {
                 builder: (context, _) {
                   final plain = welcome || locating
                       ? 0.0
-                      : ((_scrolled - _headerSpace + 110) / 50).clamp(0.0, 1.0);
+                      : ((_scrolled - headerSpace + 110) / 50).clamp(0.0, 1.0);
                   return Stack(
                     children: [
                       Positioned.fill(

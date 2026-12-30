@@ -237,9 +237,13 @@ class ConversationMessage {
     return isFromTraveller && type == ConversationMessageType.text;
   }
 
-  /// The place cards saved with this message. A damaged group is skipped so the
-  /// others still appear.
-  List<RecommendationGroup> get recommendationGroups {
+  /// The place cards saved with this message, read once when first needed.
+  late final List<RecommendationGroup> recommendationGroups =
+      _readRecommendationGroups();
+
+  /// Reads the saved place cards. A damaged group is skipped so the others
+  /// still appear.
+  List<RecommendationGroup> _readRecommendationGroups() {
     final groups = <RecommendationGroup>[];
 
     for (final groupMap in mapList(data['recommendationGroups'])) {
