@@ -244,7 +244,6 @@ class ProfileRecentTrips extends StatelessWidget {
           photo: DestinationPhoto(
             destination: chat.context.destination,
             title: chat.title,
-            fallback: TripPhoto.ruins,
           ),
           title: chat.title,
           subtitle: MaterialLocalizations.of(

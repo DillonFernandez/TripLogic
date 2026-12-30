@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/recommendation_group.dart';
 import 'package:trip_logic/theme/app_colors.dart';
+import 'package:trip_logic/theme/city_photos.dart';
 import 'package:trip_logic/widgets/itinerary_text_view.dart';
 import 'package:trip_logic/widgets/recommendation_group_view.dart';
 import 'package:trip_logic/widgets/route_warning_view.dart';
@@ -20,8 +21,7 @@ class AssistantMessageView extends StatelessWidget {
     required this.showText,
     required this.selectedPlaceIds,
     this.spots = const {},
-    this.destination,
-    this.title,
+    this.photo,
     this.navigation,
   });
 
@@ -30,8 +30,7 @@ class AssistantMessageView extends StatelessWidget {
   final bool showText;
   final Set<String> Function(RecommendationGroup) selectedPlaceIds;
   final Map<String, TripSpot> spots;
-  final String? destination;
-  final String? title;
+  final CityPhoto? photo;
   final Widget? navigation;
 
   /// Turns the message into text and cards over the full width. Text that is not recognised is shown as it is.
@@ -70,13 +69,7 @@ class AssistantMessageView extends StatelessWidget {
       parts.add(ItineraryView(itinerary: itinerary, spots: spots));
     } else if (summary != null) {
       say(summary.intro);
-      parts.add(
-        TripSummaryCard(
-          summary: summary,
-          destination: destination,
-          title: title,
-        ),
-      );
+      parts.add(TripSummaryCard(summary: summary, photo: photo));
       say(summary.closing);
     } else if (warning != null) {
       say(warning.intro);

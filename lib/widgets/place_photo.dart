@@ -1,6 +1,7 @@
 // Shows the bundled photo of a trip's area.
 
 import 'package:flutter/material.dart';
+import 'package:trip_logic/theme/city_photos.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
@@ -41,30 +42,34 @@ TripPhoto? _bundled(String? name) {
   return null;
 }
 
+class ChatPhoto extends StatelessWidget {
+  const ChatPhoto(this.city, {super.key, this.alignment = Alignment.center});
+
+  final CityPhoto? city;
+  final Alignment alignment;
+
+  /// Shows the photo of a chat's destination in the chat, its side menu entry
+  /// and its trip summary, or the default photo when it has none.
+  @override
+  Widget build(BuildContext context) =>
+      TripPhotoView(city ?? TripPhoto.hills, alignment: alignment);
+}
+
 class DestinationPhoto extends StatelessWidget {
-  const DestinationPhoto({
-    super.key,
-    required this.destination,
-    this.title,
-    this.fallback = TripPhoto.temple,
-    this.alignment = Alignment.center,
-  });
+  const DestinationPhoto({super.key, required this.destination, this.title});
 
   final String? destination;
   final String? title;
-  final TripPhoto fallback;
-  final Alignment alignment;
 
-  /// Shows the photo of a trip's area. Well-known areas have their own photo,
-  /// other places show the hills, and a trip without a place uses the chat name
-  /// or a scene from Sri Lanka.
+  /// Shows the photo of a trip's area in the chat search and on the profile.
+  /// Well-known areas have their own photo, other places show the hills, and a
+  /// trip without a place uses the chat name or a scene from Sri Lanka.
   @override
   Widget build(BuildContext context) {
     final bundled =
         _bundled(destination) ?? (destination == null ? _bundled(title) : null);
     return TripPhotoView(
-      bundled ?? (destination == null ? fallback : TripPhoto.hills),
-      alignment: alignment,
+      bundled ?? (destination == null ? TripPhoto.ruins : TripPhoto.hills),
     );
   }
 }

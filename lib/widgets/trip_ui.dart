@@ -21,7 +21,7 @@ class TripPhotoView extends StatelessWidget {
     this.shade = true,
   });
 
-  final TripPhoto photo;
+  final BundledPhoto photo;
   final Alignment alignment;
   final bool shade;
 

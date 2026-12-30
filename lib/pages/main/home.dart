@@ -21,6 +21,7 @@ import 'package:trip_logic/services/itinerary_navigation.dart';
 import 'package:trip_logic/services/open_conversation_transcript.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/theme/city_photos.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/assistant_message.dart';
@@ -1670,8 +1671,7 @@ class _HomePageState extends State<HomePage> {
                         : message.displayText,
                     showText: showText,
                     spots: spots,
-                    destination: _selectedChat.travelContext.destination,
-                    title: _selectedChat.title,
+                    photo: _selectedChat.travelContext.photo,
                     selectedPlaceIds: (group) => _selectedChat
                         .travelContext
                         .requestGroups
@@ -1999,13 +1999,7 @@ class _HomePageState extends State<HomePage> {
             minVerticalPadding: 8,
             horizontalTitleGap: 13,
             contentPadding: const EdgeInsets.only(left: 10),
-            leading: TripThumbnail(
-              child: DestinationPhoto(
-                destination: entry.travelContext.destination,
-                title: entry.title,
-                fallback: TripPhoto.ruins,
-              ),
-            ),
+            leading: TripThumbnail(child: ChatPhoto(entry.travelContext.photo)),
             title: Row(
               children: [
                 Flexible(
@@ -2102,8 +2096,7 @@ class _HomePageState extends State<HomePage> {
 
     final photo = _HeaderPhoto(
       height: photoHeight,
-      destination: entry.travelContext.destination,
-      title: entry.title,
+      photo: entry.travelContext.photo,
     );
 
     final page = Scaffold(
@@ -2314,15 +2307,10 @@ class _HomePageState extends State<HomePage> {
 }
 
 class _HeaderPhoto extends StatelessWidget {
-  const _HeaderPhoto({
-    required this.height,
-    required this.destination,
-    required this.title,
-  });
+  const _HeaderPhoto({required this.height, required this.photo});
 
   final double height;
-  final String? destination;
-  final String title;
+  final CityPhoto? photo;
 
   /// Builds the photo of the trip's area behind the top of a chat and fades it
   /// into the page.
@@ -2333,11 +2321,7 @@ class _HeaderPhoto extends StatelessWidget {
       children: [
         Positioned.fill(
           bottom: 1,
-          child: DestinationPhoto(
-            destination: destination,
-            title: title,
-            alignment: const Alignment(0, -.25),
-          ),
+          child: ChatPhoto(photo, alignment: const Alignment(0, -.25)),
         ),
         TripPhotoFade(from: height < 260 ? .4 : .55, veil: .2),
       ],
@@ -3004,7 +2988,6 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
             photo: DestinationPhoto(
               destination: chat.destination,
               title: chat.title,
-              fallback: TripPhoto.ruins,
             ),
             title: chat.title,
             subtitle: _details(context, chat),
@@ -3044,7 +3027,6 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
           child: DestinationPhoto(
             destination: chat.destination,
             title: chat.title,
-            fallback: TripPhoto.ruins,
           ),
         ),
         title: Text(chat.title),

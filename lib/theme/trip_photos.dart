@@ -1,7 +1,12 @@
 // Names the bundled photos and records who took them and under which licence.
 // They were cropped and compressed.
 
-enum TripPhoto {
+abstract interface class BundledPhoto {
+  /// Where the photo is stored in the app.
+  String get asset;
+}
+
+enum TripPhoto implements BundledPhoto {
   sigiriya(
     'screens/sigiriya_trips',
     'Sigiriya rock',
@@ -364,5 +369,6 @@ enum TripPhoto {
   final String? link;
 
   /// Where the photo is stored in the app.
+  @override
   String get asset => 'lib/assets/images/photos/$file.webp';
 }

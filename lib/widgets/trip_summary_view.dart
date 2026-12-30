@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
+import 'package:trip_logic/theme/city_photos.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
@@ -90,13 +91,11 @@ class TripSummaryCard extends StatelessWidget {
   const TripSummaryCard({
     super.key,
     required this.summary,
-    required this.destination,
-    this.title,
+    required this.photo,
   });
 
   final TripSummary summary;
-  final String? destination;
-  final String? title;
+  final CityPhoto? photo;
 
   static const _shownAbove = {
     'Date',
@@ -135,9 +134,8 @@ class TripSummaryCard extends StatelessWidget {
                 alignment: Alignment.bottomLeft,
                 children: [
                   Positioned.fill(
-                    child: DestinationPhoto(
-                      destination: destination,
-                      title: title,
+                    child: ChatPhoto(
+                      photo,
                       alignment: const Alignment(0, -.25),
                     ),
                   ),

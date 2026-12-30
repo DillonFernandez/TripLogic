@@ -79,7 +79,7 @@ The phone loads forecasts itself. While a message is being processed, it collect
 ```text
 android/                     Android project, permissions and signing setup
 backend/app/                 API, conversation logic, recommendations and itineraries
-backend/app/data/            Sri Lanka boundary data
+backend/app/data/            Sri Lanka boundary and the covered destinations
 backend/app/ml/              Fixed research models and their notes
 backend/app/venue_evidence/  Accessibility records and their sources
 backend/data/                Place indexes and licence notices
@@ -226,7 +226,7 @@ The repository has no automated tests, so check changes by running the app and t
 
 Place and boundary data keep their own licences. See [the place data notices](backend/data/places-20261222/README.md), [the boundary notice](backend/app/data/sri_lanka.NOTICE.txt) and [the accessibility records](backend/app/venue_evidence/README.md). The ranking studies are described in [research/ML.md](research/ML.md).
 
-The Inter font uses the [SIL Open Font License 1.1](lib/assets/fonts/Inter-OFL.txt) and the Phosphor icons use the [MIT License](lib/assets/fonts/Phosphor-LICENSE.txt). The authors and licences of the bundled photos are listed in [trip_photos.dart](lib/theme/trip_photos.dart).
+The Inter font uses the [SIL Open Font License 1.1](lib/assets/fonts/Inter-OFL.txt) and the Phosphor icons use the [MIT License](lib/assets/fonts/Phosphor-LICENSE.txt). The authors and licences of the bundled photos are listed in [trip_photos.dart](lib/theme/trip_photos.dart) and [city_photos.dart](lib/theme/city_photos.dart).
 
 ---
 

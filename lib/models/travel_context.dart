@@ -1,6 +1,7 @@
 // Describes the trip details the app needs from a chat.
 
 import 'package:trip_logic/models/json_values.dart';
+import 'package:trip_logic/theme/city_photos.dart';
 
 enum TravelRequestKind { attraction, hotel, restaurant, unknown }
 
@@ -54,6 +55,7 @@ class TravelContext {
     this.hasStartingLocation = false,
     this.requestGroups = const <TravelRequestGroup>[],
     this.startingPlace,
+    this.photo,
   });
 
   /// Reads the trip details the app needs. A later group with the same ID
@@ -77,6 +79,9 @@ class TravelContext {
       hasStartingLocation: json['startingLocation'] is Map,
       startingPlace: _placeName(json['startingLocation']),
       requestGroups: List.unmodifiable(requestGroups.values),
+      photo: json['destinationImage'] == null
+          ? _savedPhoto(json)
+          : CityPhoto.byKey(stringValue(json['destinationImage'])),
     );
   }
 
@@ -85,10 +90,40 @@ class TravelContext {
   final List<TravelRequestGroup> requestGroups;
   final String? startingPlace;
 
+  /// The photo of the trip's destination, shared by every place that shows it.
+  final CityPhoto? photo;
+
   /// The area the trip is about, used to choose its photo.
   String? get destination =>
       requestGroups.map((group) => group.searchPlace).nonNulls.firstOrNull ??
       startingPlace;
+}
+
+/// Finds the photo for a trip saved before the server chose one. It belongs to
+/// the first planned place, which is never only the start or end of the trip.
+CityPhoto? _savedPhoto(Map<String, dynamic> json) {
+  final places = [
+    for (final group in mapList(json['requestGroups']))
+      mapValue(group['searchLocation']) ?? mapValue(json['startingLocation']),
+    for (final place in mapList(json['fixedPlaces']))
+      if (place['role'] == 'requiredStop') mapValue(place['location']),
+  ];
+  for (final place in places.nonNulls) {
+    final latitude = place['latitude'];
+    final longitude = place['longitude'];
+    if (place['verified'] != true || latitude is! num || longitude is! num) {
+      continue;
+    }
+    final id = stringValue(place['providerPlaceId']) ?? '';
+    return CityPhoto.forPlace(
+      name: _placeName(place) ?? '',
+      latitude: latitude.toDouble(),
+      longitude: longitude.toDouble(),
+      isTown:
+          place['source'] == 'searched' && !id.startsWith(RegExp('osm:|ov:')),
+    );
+  }
+  return null;
 }
 
 /// Reads the short name of a place. The phone's own location has none.
