@@ -21,7 +21,13 @@ _COMMAND = re.compile(r"^(?:please\s+)?(choose|select|pick|include|add|remove|dr
 _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
              "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
              "eighteenth", "nineteenth")
-_NUMBER = re.compile(r"^(?:(?:number|option|rank|card) )?(\d{1,3})(?:st|nd|rd|th)?(?:\s+|$)")
+_BUILD = (r"(?:(?:please|now|then)\s+)*(?:build|make|create|plan|generate|prepare)\s+(?:me\s+)?(?:(?:the|my|our|an|a)\s+)?"
+          r"(?:(?:full|complete|day)\s+)?(?:itinerary|route|schedule|plan)")
+_CHOOSE_THEN_BUILD = re.compile(
+    rf"(.+?)(?:\s*[,.;]\s*(?:and\s+)?|\s+and\s+|\s+then\s+){_BUILD}(?:\s+(?:with|from|using)\s+(?:them|these|those|it|both))?", re.I)
+_BUILD_WITH = re.compile(rf"{_BUILD}\s+(?:with|using|including)\s+(.+)", re.I)
+_NUMBERS_ONLY = re.compile(r"(?:(?:number|option|card)s? )?\d{1,2}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)\d{1,2})*", re.I)
+_NUMBER = re.compile(r"^(?:(?:number|option|rank|card)s? )?(\d{1,3})(?:st|nd|rd|th)?(?:\s+|$)")
 _KIND_WORDS = {
     "hotel": "hotel", "accommodation": "hotel",
     "restaurant": "restaurant", "food": "restaurant",
@@ -53,7 +59,7 @@ class SelectionClarification(ValueError):
 def selection_command(text: str, *, explicit_action: bool = False) -> str | None:
     if "?" in text:
         return None
-    command = re.sub(r"^(?:i(?:'d| would) like to|i want to|let's)\s+", "", text.strip(), flags=re.I)
+    command = re.sub(r"^(?:i(?:'d| would) like to|i want to|let's|i(?:'ll| will)?)\s+", "", text.strip(), flags=re.I)
     match = _COMMAND.fullmatch(command)
     if not match:
         return None
@@ -70,9 +76,23 @@ def selection_command(text: str, *, explicit_action: bool = False) -> str | None
     return command
 
 
+# Returns the choice in a message that also asks for the itinerary, such as "I choose 1 and 2, please
+# build the itinerary" or "Build an itinerary with the lake and the temple".
+def selection_with_itinerary(text: str) -> str | None:
+    request = re.sub(r"^(?:(?:can|could|would) you (?=.*\?$)|please\s+)", "", text.strip(), flags=re.I)
+    request = re.sub(r"[\s,]*(?:please)?[\s.!?]*$", "", request, flags=re.I)
+    if match := _CHOOSE_THEN_BUILD.fullmatch(request):
+        chosen = f"choose {match[1]}" if _NUMBERS_ONLY.fullmatch(match[1]) else match[1]
+        return selection_command(chosen, explicit_action=True)
+    if match := _BUILD_WITH.fullmatch(request):
+        return None if _normalize(match[1]) in {"them", "these", "those", "it"} else f"choose {match[1]}"
+    return None
+
+
 # Splits a message into single commands, but not inside quotes or inside a place name
 # that contains "and".
 def _commands(text: str, results: list[Result]) -> list[tuple[str, str]]:
+    text = re.sub(r"(?<=\d)\s*&\s*(?=\d)", " and ", text)
     full = _COMMAND.fullmatch(text)
     if full and any(_normalize(full[2]) == _normalize(result.name) for result in results):
         return [(full[1].casefold(), full[2])]
@@ -437,7 +457,7 @@ def apply_selections(
         verb = "sit" if len(set(coastal)) > 1 else "sits"
         notice = f"{names} {verb} outside the area I can plan routes in."
         raise SelectionClarification(f"{notice} Nothing was changed. Which other displayed places in Sri Lanka should I use?")
-    reply = ". ".join(acknowledged) + "."
+    reply = ". ".join(dict.fromkeys(acknowledged)) + "."
     if concerns:
         reply += "\n\nWorth checking before you go\n" + "\n".join(concerns.values())
     if questions:

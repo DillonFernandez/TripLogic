@@ -22,6 +22,10 @@ mentions.json counts, for 330 sights, how many different names within 2.5 km con
 python -m tools.build_place_mentions data/places-20261222
 ```
 
+## Sights
+
+The sights lists in app/data/destinations.json name what a destination is known for. Most names come from the 76 places in the [Tourist Reviews of Sri Lankan Destinations Dataset](https://doi.org/10.5281/zenodo.10073091), Taniya Sewwandi, 2023, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), matched to the spelling in the two indexes. For Polonnaruwa, which the dataset lists as one place, three of its monuments are named. No reviews, ratings or counts are included.
+
 ## Reproduction and operation
 
 Use a separate build environment with Python, requests, PyArrow 27.0.0, osmium 4.4.0 and Shapely 2.2.0. From the repository root, save the matching OSM extract as input/lk.pbf and the [S3 listing](https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/?list-type=2&prefix=release/2026-12-16.0/theme=places/type=place/) as input/list.xml in a fresh input directory. Run these commands without Python optimisation so integrity assertions run.

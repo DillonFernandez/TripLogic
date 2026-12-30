@@ -30,8 +30,8 @@ def rank_open_peers(cards, request, tier):
     if request.recommendation_type != "attraction" or not request.usual_preferences:
         return
     if getattr(request, "fyp_demo", False):
-        from app.ml.fyp import apply_forecast
-        apply_forecast(cards, request, tier)
+        from app.ml.fyp import apply_ranking
+        apply_ranking(cards, request, tier)
         return
     if not _isolated():
         return

@@ -238,6 +238,7 @@ class RecommendationRequest(BaseModel):
     _accessibility_needs: tuple[str, ...] = PrivateAttr(default=())
     _custom_constraints: tuple[TripConstraint, ...] = PrivateAttr(default=())
     _usual_preferences: dict[str, str] = PrivateAttr(default_factory=dict)
+    _usual_choices: dict[str, tuple[int, int]] = PrivateAttr(default_factory=dict)
     _fyp_demo: bool = PrivateAttr(default=False)
     _party_context: tuple[str | None, tuple[int, ...]] | None = PrivateAttr(default=None)
     _provider_filters: tuple[PlaceFilter, ...] = PrivateAttr(
@@ -573,9 +574,13 @@ class RecommendationRequest(BaseModel):
     def attach_custom_constraints(self, items: tuple[TripConstraint, ...]) -> None:
         self._custom_constraints = items
 
-    # Adds the usual preferences and whether this account may see the demonstration.
-    def attach_usual_preferences(self, values: dict[str, str], *, fyp_demo: bool = False) -> None:
+    # Adds the usual preferences, the choices behind them and whether this account may see the
+    # demonstration.
+    def attach_usual_preferences(
+        self, values: dict[str, str], *, choices: dict[str, tuple[int, int]] | None = None, fyp_demo: bool = False,
+    ) -> None:
         self._usual_preferences = values
+        self._usual_choices = choices or {}
         self._fyp_demo = fyp_demo
 
     # Tells whether this account may see the demonstration.
@@ -587,6 +592,11 @@ class RecommendationRequest(BaseModel):
     @property
     def usual_preferences(self) -> dict[str, str]:
         return self._usual_preferences
+
+    # Returns how often each kind of place was liked and avoided, counted up to two.
+    @property
+    def usual_choices(self) -> dict[str, tuple[int, int]]:
+        return self._usual_choices
 
     # Returns the special requirements.
     @property

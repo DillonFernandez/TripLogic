@@ -19,7 +19,7 @@ from app.recommendation_engine import (
     generate_recommendations,
     with_wishes_notice,
 )
-from app.traveller_preferences import usual_preferences
+from app.traveller_preferences import choice_counts, usual_preferences
 
 
 # Runs the searches of all groups at the same time. Groups of one kind can reach the same places, so
@@ -37,6 +37,7 @@ async def generate_conversation_recommendations(
         for task in tasks:
             task.request.attach_usual_preferences(
                 usual_preferences(traveller_preferences, context, groups[task.request_group_id]),
+                choices=choice_counts(traveller_preferences),
                 fyp_demo=fyp_demo and traveller_preferences.get("learningEnabled", True) is True,
             )
 

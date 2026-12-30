@@ -70,6 +70,15 @@ def activated(learning: dict) -> dict[str, str]:
     return result
 
 
+# Counts the likes and avoidances behind the learned preferences. A single choice is not a preference yet,
+# but the category ranking may use it.
+def choice_counts(profile: dict) -> dict[str, tuple[int, int]]:
+    if not profile.get("learningEnabled", True):
+        return {}
+    return {key: tuple(min(len(choices.get(polarity, [])), 2) for polarity in ("like", "avoid"))
+            for key, choices in profile.get("learning", {}).items() if key in FACETS}
+
+
 # Adds new choices to the learned ones. One message counts once for each kind, and two are enough,
 # which also limits the data that is kept.
 def aggregate_events(profile: dict, events: list[tuple[str, str, tuple[str, ...]]]) -> dict | None:

@@ -16,7 +16,8 @@
       "Little Adams Peak",
       "Ella Rock",
       "Ravana Falls"
-    ]
+    ],
+    "sights": ["Halpewatte Tea Factory"]
   },
   {
     "key": "galle",
@@ -28,7 +29,8 @@
     "draw": "Historic fort and old town",
     "themes": ["heritage", "beach", "city", "museum"],
     "aliases": ["Galle City"],
-    "areas": ["Galle Fort"]
+    "areas": ["Galle Fort"],
+    "sights": ["Galle Fort", "Galle Mahamodara"]
   },
   {
     "key": "sigiriya",
@@ -40,7 +42,8 @@
     "draw": "Rock fortress and cultural heritage",
     "themes": ["heritage", "hiking", "scenic"],
     "areas": ["Lion Rock", "Sigiriya Rock"],
-    "landmarks": ["Pidurangala"]
+    "landmarks": ["Pidurangala"],
+    "sights": ["Sigiriya", "Sigiriya Museum"]
   },
   {
     "key": "nuwara_eliya",
@@ -57,7 +60,8 @@
       "Nuwareliya",
       "Nuwara Eliya Town"
     ],
-    "landmarks": ["Hakgala", "Gregory Lake"]
+    "landmarks": ["Hakgala", "Gregory Lake"],
+    "sights": ["Lovers Leap", "Victoria Park"]
   },
   {
     "key": "kandy",
@@ -69,7 +73,13 @@
     "draw": "Temple of the Tooth, lake",
     "themes": ["temple", "heritage", "scenic", "city"],
     "aliases": ["Mahanuwara", "Kandy City", "Senkadagala"],
-    "landmarks": ["Temple of the Tooth", "Temple of the Sacred Tooth Relic"]
+    "landmarks": ["Temple of the Tooth", "Temple of the Sacred Tooth Relic"],
+    "sights": [
+      "Ceylon Tea Museum",
+      "Kandy Lake",
+      "Udawatta Kele",
+      "International Buddhist Museum"
+    ]
   },
   {
     "key": "colombo",
@@ -97,7 +107,8 @@
       "Kotahena",
       "Mutwal",
       "Maradana"
-    ]
+    ],
+    "sights": ["National Museum of Colombo", "Gangarama Temple", "Galle Face"]
   },
   {
     "key": "negombo",
@@ -108,7 +119,8 @@
     "longitude": 79.8331,
     "draw": "Beach, fishing heritage, airport-area stays",
     "themes": ["beach", "fishing", "city"],
-    "aliases": ["Migamuwa", "Negambo", "Negombo Beach"]
+    "aliases": ["Migamuwa", "Negambo", "Negombo Beach"],
+    "sights": ["Negombo Beach"]
   },
   {
     "key": "mirissa",
@@ -119,7 +131,8 @@
     "longitude": 80.4558,
     "draw": "Whale watching and beach",
     "themes": ["beach", "whales", "surfing"],
-    "aliases": ["Mirisa", "Mirissa Beach"]
+    "aliases": ["Mirisa", "Mirissa Beach"],
+    "sights": ["Mirissa Beach"]
   },
   {
     "key": "unawatuna",
@@ -131,7 +144,8 @@
     "draw": "Beach holidays and snorkelling",
     "themes": ["beach", "snorkelling"],
     "aliases": ["Unawatuna Beach", "Unawattuna"],
-    "areas": ["Jungle Beach"]
+    "areas": ["Jungle Beach"],
+    "sights": ["Jungle Beach"]
   },
   {
     "key": "hikkaduwa",
@@ -142,7 +156,12 @@
     "longitude": 80.1028,
     "draw": "Coral reefs and beach resorts",
     "themes": ["beach", "snorkelling", "surfing"],
-    "aliases": ["Hikkaduwa Beach", "Hikkadua"]
+    "aliases": ["Hikkaduwa Beach", "Hikkadua"],
+    "sights": [
+      "Hikkaduwa Beach",
+      "Tsunami Photo Museum",
+      "Community Tsunami Museum"
+    ]
   },
   {
     "key": "bentota",
@@ -153,7 +172,8 @@
     "longitude": 79.9979,
     "draw": "Beach and river resorts",
     "themes": ["beach", "boating"],
-    "aliases": ["Bentota Beach", "Bentara"]
+    "aliases": ["Bentota Beach", "Bentara"],
+    "sights": ["Bentota Beach", "Brief Garden"]
   },
   {
     "key": "anuradhapura",
@@ -164,7 +184,17 @@
     "longitude": 80.4106,
     "draw": "Sacred ancient city",
     "themes": ["heritage", "temple"],
-    "aliases": ["Anuradapura", "Anuradhapura Town"]
+    "aliases": ["Anuradapura", "Anuradhapura Town"],
+    "sights": [
+      "Abhayagiriya Dagoba",
+      "Thuparamaya",
+      "Isurumuniya Temple",
+      "Jaya Sri Maha Bodhi",
+      "Jetavanaramaya",
+      "Ruwanwelisaya",
+      "Samadhi",
+      "Kuttam Pokuna"
+    ]
   },
   {
     "key": "dambulla",
@@ -175,7 +205,12 @@
     "longitude": 80.6511,
     "draw": "Cave temple complex",
     "themes": ["temple", "heritage"],
-    "areas": ["Dambulla Cave Temple"]
+    "areas": ["Dambulla Cave Temple"],
+    "sights": [
+      "Dambulla Cave Temple",
+      "Golden Temple of Dambulla",
+      "Golden Temple"
+    ]
   },
   {
     "key": "polonnaruwa",
@@ -187,7 +222,8 @@
     "draw": "Ancient royal city",
     "themes": ["heritage", "temple"],
     "aliases": ["Polonnaruva", "Pollonnaruwa"],
-    "areas": ["Kaduruwela"]
+    "areas": ["Kaduruwela"],
+    "sights": ["Gal Viharaya", "Royal Palace", "Vatadage"]
   },
   {
     "key": "trincomalee",
@@ -198,7 +234,8 @@
     "longitude": 81.2345,
     "draw": "Harbour, coastal temples and beaches",
     "themes": ["beach", "temple", "heritage"],
-    "aliases": ["Trinco", "Trincomale", "Tirukonamalai", "Thirukonamalai"]
+    "aliases": ["Trinco", "Trincomale", "Tirukonamalai", "Thirukonamalai"],
+    "sights": ["Koneswaram Kovil", "Marble Beach"]
   },
   {
     "key": "weligama",
@@ -210,7 +247,8 @@
     "draw": "Surfing and fishing bay",
     "themes": ["surfing", "beach", "fishing"],
     "aliases": ["Weligama Beach"],
-    "areas": ["Weligama Bay"]
+    "areas": ["Weligama Bay"],
+    "sights": ["Mirissa Beach"]
   },
   {
     "key": "arugam_bay",
@@ -221,7 +259,8 @@
     "longitude": 81.83,
     "draw": "Surfing and beach holidays",
     "themes": ["surfing", "beach"],
-    "aliases": ["Arugambay", "Arugam", "Arugam Bay Beach"]
+    "aliases": ["Arugambay", "Arugam", "Arugam Bay Beach"],
+    "sights": ["Arugam Bay Beach"]
   },
   {
     "key": "tissamaharama",
@@ -233,7 +272,8 @@
     "draw": "Lake, Yala and Bundala safari base",
     "themes": ["wildlife", "lake"],
     "aliases": ["Tissa", "Thissamaharama", "Thissa", "Tissamaharamaya"],
-    "landmarks": ["Yala", "Bundala"]
+    "landmarks": ["Yala", "Bundala"],
+    "sights": ["Tissa Wewa"]
   },
   {
     "key": "udawalawe",
@@ -256,7 +296,8 @@
     "longitude": 80.0093,
     "draw": "Fort, temples and northern culture",
     "themes": ["heritage", "temple", "city"],
-    "aliases": ["Yapanaya", "Yalpanam", "Yazhpanam", "Jaffna Town"]
+    "aliases": ["Yapanaya", "Yalpanam", "Yazhpanam", "Jaffna Town"],
+    "sights": ["Jaffna Fort", "Nallur Kandaswamy Kovil"]
   },
   {
     "key": "nilaveli",
@@ -268,7 +309,8 @@
     "draw": "Beach and Pigeon Island access",
     "themes": ["beach", "snorkelling"],
     "aliases": ["Nilaweli", "Nilaveli Beach"],
-    "landmarks": ["Pigeon Island"]
+    "landmarks": ["Pigeon Island"],
+    "sights": ["Nilaveli Beach"]
   },
   {
     "key": "passikudah",
@@ -285,7 +327,8 @@
       "Passekudah",
       "Passikuda",
       "Pasikudah Beach"
-    ]
+    ],
+    "sights": ["Pasikudah"]
   },
   {
     "key": "kalpitiya",
@@ -330,7 +373,8 @@
     "longitude": 80.3623,
     "draw": "Surf breaks and coastal stays",
     "themes": ["surfing", "beach"],
-    "aliases": ["Ahangama Beach"]
+    "aliases": ["Ahangama Beach"],
+    "sights": ["Handunugoda Tea"]
   },
   {
     "key": "haputale",
@@ -342,7 +386,8 @@
     "draw": "Tea country and Lipton's Seat access",
     "themes": ["tea", "scenic", "hiking"],
     "aliases": ["Haputhale", "Haputalle"],
-    "landmarks": ["Liptons Seat"]
+    "landmarks": ["Liptons Seat"],
+    "sights": ["Dambatenne Tea Factory"]
   },
   {
     "key": "hatton",
@@ -376,7 +421,8 @@
     "draw": "Elephant safari gateway",
     "themes": ["wildlife"],
     "aliases": ["Minneria"],
-    "landmarks": ["Minneriya National Park"]
+    "landmarks": ["Minneriya National Park"],
+    "sights": ["Kaudulla National Park"]
   },
   {
     "key": "habarana",
@@ -387,7 +433,8 @@
     "longitude": 80.7565,
     "draw": "Cultural Triangle safari base",
     "themes": ["wildlife", "heritage"],
-    "aliases": ["Habarane"]
+    "aliases": ["Habarane"],
+    "sights": ["Ritigala", "Minneriya National Park", "Kaudulla National Park"]
   },
   {
     "key": "pinnawala",
@@ -443,7 +490,8 @@
     "longitude": 79.9834,
     "draw": "Beach holiday resorts",
     "themes": ["beach"],
-    "aliases": ["Beruwela", "Berwala"]
+    "aliases": ["Beruwela", "Berwala"],
+    "sights": ["Brief Garden"]
   },
   {
     "key": "hambantota",
@@ -454,7 +502,8 @@
     "longitude": 81.1243,
     "draw": "Coast and southern wildlife corridor",
     "themes": ["beach", "wildlife"],
-    "aliases": ["Hambanthota", "Hambantota Town"]
+    "aliases": ["Hambanthota", "Hambantota Town"],
+    "sights": ["Bundala"]
   },
   {
     "key": "kalutara",
@@ -476,7 +525,8 @@
     "longitude": 81.5604,
     "draw": "Coastal resort area",
     "themes": ["beach"],
-    "aliases": ["Kalkuda", "Kalkudah Beach"]
+    "aliases": ["Kalkuda", "Kalkudah Beach"],
+    "sights": ["Pasikudah"]
   },
   {
     "key": "mannar",
@@ -533,7 +583,12 @@
     "draw": "City beach and zoo",
     "themes": ["beach", "zoo", "city", "family"],
     "aliases": ["Mount Lavinia Beach", "Dehiwala Mount Lavinia"],
-    "areas": ["Dehiwala", "Dehiwela", "Mount Lavinia", "Mt Lavinia", "Galkissa"]
+    "areas": ["Dehiwala", "Dehiwela", "Mount Lavinia", "Mt Lavinia", "Galkissa"],
+    "sights": [
+      "Mount Lavinia Beach",
+      "National Zoological Gardens",
+      "Dehiwala Zoological Gardens"
+    ]
   },
   {
     "key": "peradeniya",
@@ -544,7 +599,13 @@
     "longitude": 80.5931,
     "draw": "Royal Botanical Gardens",
     "themes": ["garden", "nature"],
-    "aliases": ["Peradenia"]
+    "aliases": ["Peradenia"],
+    "sights": [
+      "Royal Botanical Gardens",
+      "Royal Botanic Gardens",
+      "New Ranweli Spice Garden",
+      "Ceylon Tea Museum"
+    ]
   },
   {
     "key": "matale",
@@ -567,7 +628,8 @@
     "longitude": 80.029,
     "draw": "Kandaswamy Temple and festival",
     "themes": ["temple"],
-    "aliases": ["Nalloor"]
+    "aliases": ["Nalloor"],
+    "sights": ["Nallur Kandaswamy Kovil", "Jaffna Fort"]
   },
   {
     "key": "koggala",
@@ -578,7 +640,8 @@
     "longitude": 80.3226,
     "draw": "Lagoon and cultural museum",
     "themes": ["lagoon", "museum", "beach"],
-    "aliases": ["Koggala Beach"]
+    "aliases": ["Koggala Beach"],
+    "sights": ["Martin Wickramasinghe", "Handunugoda Tea"]
   },
   {
     "key": "dikwella",
@@ -623,7 +686,8 @@
     "longitude": 80.392,
     "draw": "Surf breaks and beach stays",
     "themes": ["surfing", "beach"],
-    "aliases": ["Midigama Beach"]
+    "aliases": ["Midigama Beach"],
+    "sights": ["Handunugoda Tea"]
   },
   {
     "key": "ambalangoda",
@@ -634,7 +698,12 @@
     "longitude": 80.0541,
     "draw": "Traditional masks and coastal heritage",
     "themes": ["masks", "heritage", "beach"],
-    "aliases": ["Ambalangoda Town"]
+    "aliases": ["Ambalangoda Town"],
+    "sights": [
+      "Ariyapala Masks Museum",
+      "Community Tsunami Museum",
+      "Tsunami Photo Museum"
+    ]
   },
   {
     "key": "ahungalla",
@@ -679,7 +748,8 @@
     "longitude": 80.0106,
     "draw": "Quiet beach resorts",
     "themes": ["beach"],
-    "aliases": ["Induruwa Beach"]
+    "aliases": ["Induruwa Beach"],
+    "sights": ["Bentota Beach"]
   },
   {
     "key": "aluthgama",
@@ -690,7 +760,8 @@
     "longitude": 79.9989,
     "draw": "River and nearby coastal resorts",
     "themes": ["boating", "beach"],
-    "aliases": ["Alutgama", "Aluthgama Town"]
+    "aliases": ["Alutgama", "Aluthgama Town"],
+    "sights": ["Bentota Beach", "Brief Garden"]
   },
   {
     "key": "wadduwa",
@@ -746,7 +817,8 @@
     "longitude": 81.83,
     "draw": "East-coast surf-region gateway",
     "themes": ["surfing", "beach", "lagoon"],
-    "aliases": ["Pothuvil", "Potuvil"]
+    "aliases": ["Pothuvil", "Potuvil"],
+    "sights": ["Arugam Bay"]
   },
   {
     "key": "panama",
@@ -769,7 +841,8 @@
     "longitude": 81.2174,
     "draw": "Beach stays north of Trincomalee",
     "themes": ["beach"],
-    "aliases": ["Uppuweli", "Uppuveli Beach"]
+    "aliases": ["Uppuweli", "Uppuveli Beach"],
+    "sights": ["Marble Beach", "Koneswaram Kovil", "Pigeon Island"]
   },
   {
     "key": "kuchchaveli",
@@ -870,7 +943,8 @@
     "longitude": 80.5122,
     "draw": "Ancient pilgrimage complex",
     "themes": ["heritage", "temple", "hiking"],
-    "aliases": ["Mihinthale", "Mihintalaya"]
+    "aliases": ["Mihinthale", "Mihintalaya"],
+    "sights": ["Mihintale", "Mihinthale"]
   },
   {
     "key": "kurunegala",
@@ -904,7 +978,8 @@
     "draw": "Buduruwagala heritage access",
     "themes": ["heritage", "temple"],
     "aliases": ["Wellawaya Town"],
-    "landmarks": ["Buduruwagala"]
+    "landmarks": ["Buduruwagala"],
+    "sights": ["Diyaluma Falls"]
   },
   {
     "key": "badulla",
@@ -938,7 +1013,8 @@
     "longitude": 80.8138,
     "draw": "Dairy farms and upland scenery",
     "themes": ["scenic", "farm", "family"],
-    "aliases": ["Ambewella"]
+    "aliases": ["Ambewella"],
+    "sights": ["Hakgala Botanical Garden", "Horton Plains", "Bakers Falls"]
   },
   {
     "key": "maskeliya",
@@ -971,7 +1047,8 @@
     "latitude": 7.0557,
     "longitude": 80.7004,
     "draw": "Waterfalls and tea country",
-    "themes": ["waterfall", "tea"]
+    "themes": ["waterfall", "tea"],
+    "sights": ["Glenloch Tea Plantation", "Ramboda Falls"]
   },
   {
     "key": "gampola",
@@ -994,7 +1071,8 @@
     "longitude": 80.6615,
     "draw": "Tea estates and waterfall stops",
     "themes": ["tea", "waterfall"],
-    "aliases": ["Thalawakele", "Talawakelle"]
+    "aliases": ["Thalawakele", "Talawakelle"],
+    "sights": ["St Clairs Falls", "St Clairs"]
   },
   {
     "key": "kadugannawa",
@@ -1051,7 +1129,8 @@
     "latitude": 6.4404,
     "longitude": 80.4208,
     "draw": "Sinharaja rainforest entrance locality",
-    "themes": ["rainforest", "nature", "hiking"]
+    "themes": ["rainforest", "nature", "hiking"],
+    "sights": ["Sinharaja"]
   },
   {
     "key": "belihuloya",
@@ -1084,7 +1163,8 @@
     "longitude": 81.326,
     "draw": "Hilltop seaside temple",
     "themes": ["temple", "beach"],
-    "aliases": ["Kirinda Beach"]
+    "aliases": ["Kirinda Beach"],
+    "sights": ["Bundala"]
   },
   {
     "key": "weerawila",
@@ -1095,7 +1175,8 @@
     "longitude": 81.2281,
     "draw": "Wetland and birdwatching stays",
     "themes": ["birdwatching", "nature"],
-    "aliases": ["Wirawila"]
+    "aliases": ["Wirawila"],
+    "sights": ["Bundala"]
   },
   {
     "key": "devinuwara_dondra",
@@ -1129,7 +1210,8 @@
     "longitude": 80.7045,
     "draw": "Lake and heritage-region stays",
     "themes": ["lake", "nature"],
-    "areas": ["Kandalama Lake"]
+    "areas": ["Kandalama Lake"],
+    "sights": ["Dambulla Cave Temple"]
   },
   {
     "key": "kelaniya",
@@ -1140,7 +1222,8 @@
     "longitude": 79.9172,
     "draw": "Historic Buddhist temple",
     "themes": ["temple", "heritage"],
-    "areas": ["Kelaniya Temple"]
+    "areas": ["Kelaniya Temple"],
+    "sights": ["Kelaniya Raja Maha Viharaya"]
   },
   {
     "key": "mulkirigala",
@@ -1163,6 +1246,7 @@
     "draw": "Diyaluma Falls access",
     "themes": ["waterfall", "nature"],
     "aliases": ["Koslande"],
-    "landmarks": ["Diyaluma"]
+    "landmarks": ["Diyaluma"],
+    "sights": ["Dambatenne Tea Factory", "Liptons Seat"]
   }
 ]

@@ -15,6 +15,7 @@ from app.sri_lanka_boundary import is_near_coast
 SAME_NAME_KM = 15.0
 TOWN_KM = 2.5
 SURROUNDINGS_KM = 10.0
+LANDMARK_KM = 40
 LANDMARK_KM = 60.0
 IMAGE_KM = 6.0
 ALTERNATIVE_KM = 60.0
@@ -77,6 +78,7 @@ class Destination:
     aliases: tuple[str, ...] = ()
     areas: tuple[str, ...] = ()
     landmarks: tuple[str, ...] = ()
+    sights: tuple[str, ...] = ()
 
     # Returns the destination as a verified location of a trip.
     @property
@@ -207,12 +209,28 @@ def is_covered_point(latitude: float, longitude: float) -> bool:
     return _nearest(latitude, longitude)[0] <= SURROUNDINGS_KM
 
 
-# Lists the kinds of sight and the landmarks the destination around a point is known for.
+# Lists the kinds of sight and the landmarks the destination around a point is known for. Sights only
+# raise a suggestion. Unlike landmarks they never decide which destination a name belongs to.
 def known_sights(latitude: float, longitude: float) -> tuple[frozenset[str], tuple[str, ...]]:
     distance, place = _nearest(latitude, longitude)
     if distance > SURROUNDINGS_KM:
         return frozenset(), ()
-    return frozenset().union(*(_KNOWN_FOR.get(theme, ()) for theme in place.themes)), place.landmarks
+    return frozenset().union(*(_KNOWN_FOR.get(theme, ()) for theme in place.themes)), (*place.landmarks, *place.sights)
+
+
+# Returns the words of all destination names, such as "arugam" and "talpe".
+@lru_cache(maxsize=1)
+def destination_words() -> frozenset[str]:
+    return frozenset(word for place in destinations() for name in (place.name, *place.aliases)
+                     for word in _plain(name).split() if len(word) > 3)
+
+
+# Tells whether a record carries the name of a landmark but lies far from every destination known for it,
+# such as a pin for Pigeon Island National Park at Habarana.
+def far_from_landmark(name: str, latitude: float, longitude: float) -> bool:
+    words = f" {_plain(name)} "
+    known = [place for place in destinations() if any(f" {_plain(value)} " in words for value in place.landmarks)]
+    return bool(known) and all(_distance(latitude, longitude, place) > LANDMARK_KM for place in known)
 
 
 # Names the photo of the destination a location belongs to. A phone or venue farther out gets none,

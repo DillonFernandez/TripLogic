@@ -1,4 +1,4 @@
-"""Orders places the traveller has said nothing about with the trained category forecast."""
+"""Orders places the traveller has said nothing about with the trained category ranking."""
 
 from functools import lru_cache
 import hashlib
@@ -11,9 +11,9 @@ import time
 
 from app.traveller_preferences import card_facets
 
-VERSION = "category-forecast-2"
+VERSION = "category-ranking-1"
 MODEL = Path(__file__).with_name(VERSION + ".json")
-DIGEST = "3a8753bcdf81ce9b71996603c48f9bb073a5b409a22c85f1b9b59f5cbdd586be"
+DIGEST = "4c11d698e285b161be45aaa29a9e7b7f9b77088df5b7bdfef1fce1a5b447621c"
 CLOSE_SCORE = 2.5
 
 
@@ -34,33 +34,37 @@ def _model():
     with MODEL.open(encoding="ascii") as source:
         raw = source.read(4097)
     if len(raw) > 4096 or hashlib.sha256(raw.strip().encode()).hexdigest() != DIGEST:
-        raise ValueError("Invalid forecast digest")
+        raise ValueError("Invalid model digest")
     model = json.loads(raw)
     if model["version"] != VERSION:
         raise ValueError("Unexpected model")
     return model
 
 
-# Returns how likely each kind of place is the next one enjoyed, given the kinds the traveller likes
-# and avoids. Returns None without a like, or with one the training data did not cover well enough.
-def predict(preferences):
+# Returns how likely each kind of place is the next one enjoyed, given the traveller's choices so far and
+# the kinds on offer. Returns None without a like, or with one the training data did not cover well enough.
+def predict(preferences, choices, offered):
     model = _model()
-    known = {key: preferences.get(key) for key in model["inputs"]}
-    liked = [key for key, value in known.items() if value == "like"]
-    if not liked or not set(liked) <= set(model["supported"]):
+    kinds = model["inputs"]
+    liked = {key for key in kinds if preferences.get(key) == "like"}
+    if not liked or not liked <= set(model["supported"]):
         return None
-    likes = [float(value == "like") for value in known.values()]
-    row = [*likes]
-    if model["features"] != "likes":
-        row += [float(value == "avoid") for value in known.values()]
-    if model["features"] == "pairs":
-        row += [likes[a] * likes[b] for a in range(len(likes)) for b in range(a + 1, len(likes))]
+    good, bad = [], []
+    for key in kinds:
+        known = preferences.get(key)
+        likes, avoids = choices.get(key, (0, 0))
+        # A preference counts as two choices, also when the traveller set it by hand.
+        likes, avoids = (2, min(avoids, 1)) if known == "like" else (min(likes, 1), 2) if known == "avoid" else (likes, avoids)
+        good.append(likes / 2)
+        bad.append(avoids / 2)
+    here = [float(key in offered) for key in kinds]
+    row = [*good, *bad, *here, *(here[a] * here[b] for a in range(len(here)) for b in range(a + 1, len(here)))]
     logits = [bias + sum(weight * value for weight, value in zip(weights, row, strict=True))
               for bias, weights in zip(model["intercept"], model["coef"], strict=True)]
     peak = max(logits)
     weights = [math.exp(value - peak) for value in logits]
     total = sum(weights)
-    return {key: weight / total for key, weight in zip(model["outputs"], weights, strict=True)}
+    return {key: weight / total for key, weight in zip(kinds, weights, strict=True)}
 
 
 # Mixes the kinds in proportion to their probability, so the likeliest one leads without hiding the
@@ -80,16 +84,17 @@ def _mixed(cohort, probabilities):
     return ordered
 
 
-# Reorders attractions with practically the same score by the forecast. It never overrides the
+# Reorders attractions with practically the same score by the model. It never overrides the
 # traveller's own choices, warnings, weather or a clear difference in the score, and any error keeps
 # the normal order.
-def apply_forecast(cards, request, tier):
+def apply_ranking(cards, request, tier):
     preferences = request.usual_preferences
     if (request.custom_constraints or request.accessibility_needs
             or any(value not in ("like", "avoid") for value in preferences.values())):
         return
     try:
-        probabilities = predict(preferences)
+        offered = set().union(*(card_facets(card, "attraction") for card in cards))
+        probabilities = predict(preferences, request.usual_choices, offered)
         if probabilities is None:
             return
         cohorts, latest = [], {}
@@ -119,4 +124,4 @@ def apply_forecast(cards, request, tier):
                 ordered[index] = card
         cards[:] = ordered
     except (OSError, ValueError, TypeError, LookupError, ArithmeticError, AttributeError):
-        logging.getLogger(__name__).warning("Category forecast unavailable, keeping the normal order")
+        logging.getLogger(__name__).warning("Category ranking unavailable, keeping the normal order")

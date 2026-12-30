@@ -93,6 +93,7 @@ from app.conversation_recommendation_pages import (
 from app.conversation_selections import (
     displayed_cards, structured_command,
     SelectionClarification, accepted_recommendations, apply_selections, current_route_selections, selection_command,
+    selection_with_itinerary,
 )
 from app.conversation_destinations import (
     confirm_uncovered, coverage_message, decline_alternatives, declines_offer, hold_uncovered_places, named_alternative,
@@ -902,7 +903,9 @@ async def _process_conversation_turn(
         page_target = None
     if alternatives is not None:
         page_target = ""
-    selection_text = selection_command(planning_text) if page_target is None and evidence_notice is None else None
+    build_choice = selection_with_itinerary(planning_text) if page_target is None and evidence_notice is None else None
+    selection_text = build_choice or (
+        selection_command(planning_text) if page_target is None and evidence_notice is None else None)
     if (selection_text is None and evidence_notice is None and _is_simple_confirmation(planning_text) and state.recent_messages
             and (offered := re.search(r"Would you like me to add ([^?\n]+)\?$", state.recent_messages[-1]))):
         selection_text = f"add {offered[1]}"
@@ -947,8 +950,9 @@ async def _process_conversation_turn(
             apply_selections(selection_text, state.context, *saved_results)
         except SelectionClarification as error:
             selection_text = None
-            if saved_results is not None and not str(error).startswith("I could not match"):
+            if saved_results is not None and build_choice is None and not str(error).startswith("I could not match"):
                 card_question = str(error)
+            build_choice = None
 
     # Asks the AI to read the message with the trip, recent messages and cards on screen. Saved
     # results are loaded only when a finished summary exists.
@@ -1154,6 +1158,8 @@ async def _process_conversation_turn(
                 rejected_group = page_target
         elif card_actions and saved_results is not None:
             resolved_selection = structured_command(card_actions)
+            if resolved_selection and interpretation.action is ConversationInterpretationAction.REQUEST_ITINERARY:
+                build_choice = resolved_selection
             selection_text = selection_command(planning_text, explicit_action=True) or resolved_selection
         if page_target is not None or selection_text is not None:
             interpretation = interpretation.model_copy(update={"recommendation_actions": []})
@@ -1628,9 +1634,17 @@ async def _process_conversation_turn(
                     except SelectionClarification:
                         applied = apply_selections(selection_text, updated_context, page_state, saved_groups, partial=True)
                 updated_context, selection_reply, selection_state = applied
+                asks_for_route = build_choice is not None and "?" not in selection_reply and _has_selected_cards(updated_context)
+                builds_now = (asks_for_route and updated_context.requires_complete_itinerary
+                              and updated_context.is_ready_for_confirmation
+                              and _has_recorded_summary_acceptance(updated_context, state.recent_messages))
+                if asks_for_route and not builds_now:
+                    itinerary_notice = "Would you like me to build an itinerary with these places?"
             except SelectionClarification as error:
                 selection_reply = str(error)
             else:
+                if builds_now and selection_state == page_state:
+                    route_pages, route_groups, recompute_after_removal = page_state, saved_groups, True
                 if selection_state != page_state:
                     page_update = (page_state, selection_state)
                     removed = set(state.context.selected_place_ids) - set(updated_context.selected_place_ids)
@@ -1640,7 +1654,7 @@ async def _process_conversation_turn(
                         earlier = page_state.get("selectedResults", {}).get(group_id, {})
                         learning_cards.extend((group_kinds[group_id], identity, "like", card)
                                               for identity, card in cards.items() if identity not in earlier)
-                    if page_state.get("routeOverrun") is True and removed and not added:
+                    if (page_state.get("routeOverrun") is True and removed and not added) or builds_now:
                         route_pages = page_state
                         route_groups = saved_groups
                         recompute_after_removal = True

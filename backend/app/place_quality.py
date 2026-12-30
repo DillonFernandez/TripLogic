@@ -45,8 +45,9 @@ _FOOD = re.compile(
 _NOT_A_SIGHT = re.compile(
     r"\b(?:apartments?|home\s?stay|guest\s?house|electronics|motors|fashion(?:\s+house)?|garments?|constructions?|"
     r"construction chemicals|gym|bank|plant nursery|tattoo studio|tatoo studio|book\s?store|mobiles?|accessories|"
-    r"school (?:play\s?)?ground|(?:safari )?jeeps?(?: safaris?)?(?: booking| service)?)[.,!]*(?:\s*,.*)?$|"
-    r"\bjeep safaris?\b|\bsafari jeeps?\b|\bcondos?\b", re.IGNORECASE)
+    r"transmission tow(?:er)?|main office|training cent(?:re|er)|class(?:es)?|army camp(?: \(\w+\))?|garrison|"
+    r"cricket play area|school (?:play\s?)?ground|(?:safari )?jeeps?(?: safaris?)?(?: booking| service)?)[.,!]*(?:\s*,.*)?$|"
+    r"\bjeep safaris?\b|\bmpcs\b|\bsafari jeeps?\b|\bcondos?\b", re.IGNORECASE)
 
 
 # Tells whether a shop or office is filed as a place to eat. Any word about food keeps the place.
@@ -86,6 +87,7 @@ _GENERIC = set("""a an and at the of in on my new old sri lanka lankan ancient b
     family tea juice pizza rice seafood sea center centre place spot
     murugan pillaiyar pillayar vinayagar ganesh ganesha amman mariamman mariyamman kali kaliamman sivan shiva
     vishnu ayyanar bodhiya""".split())
+_AGE = {"old", "dutch", "new"}
 _FILLER = {"the", "of", "and", "a", "an", "in", "at", "on", "by", "to", "sri", "lanka", "srilanka"}
 SAME_PLACE_METERS = 150
 SAME_BEACH_METERS = 3500
@@ -159,6 +161,42 @@ _FALLS = {"falls", "fall", "waterfall", "waterfalls"}
 _HILL_LABELS = {"Mountain", "Hill", "Hiking Trail"}
 _BROAD_LABELS = {"Historic and Protected Site", "Tourist Attraction", "Scenic Lookout"}
 _NUMERALS = {"i", "ii", "iii", "iv", "v", "vi", "one", "two", "three", "north", "south", "east", "west", "upper", "lower"}
+_SIGHT_KINDS = {**dict.fromkeys(("lake", "wewa", "tank", "reservoir"), "lake"),
+                **dict.fromkeys(("falls", "fall", "waterfall", "waterfalls"), "falls"),
+                **dict.fromkeys(("viewpoint", "view", "viewing", "point", "lookout"), "view"),
+                **dict.fromkeys(("park", "beach", "bridge", "rock", "cave", "museum", "fort"), None)}
+_VAGUE = _GENERIC | _WORSHIP | {"lagoon", "lighthouse", "clock", "clocktower", "tower", "forest", "river", "safari",
+                     "vihara", "chaitya", "dewalaya", "maha", "stupa", "sthupa", "sacred", "st", "saint"}
+
+
+# Turns the name of a sight into a key that ignores word order, plurals and the town it stands in, so
+# "Lake Gregory" and "Gregory Lake, Nuwara Eliya" match. Returns None when nothing of its own is left.
+@lru_cache(maxsize=50_000)
+def sight_key(name, towns):
+    words = [word for word in _latin_words(name) or () if word not in _FILLER and word not in _AGE and word not in towns]
+    kinds = frozenset(_SIGHT_KINDS.get(word) or word for word in words if word in _SIGHT_KINDS)
+    own = frozenset(_fold(re.sub(r"(?<=[cs]h)es$|(?<=[a-z]{3}[^s])s$", "", word))
+                    for word in words if word not in _SIGHT_KINDS and word not in _VAGUE)
+    return (kinds, own) if max(map(len, own), default=0) > 3 else None
+
+
+# Tells whether a sight has no name of its own, such as "Kovil", "View Point" or only the name of a town.
+def vague_sight(name, towns):
+    words = [word for word in _latin_words(name) or () if word not in _FILLER]
+    spelled = _folded_towns(towns)
+    return bool(words) and (all(word in _VAGUE for word in words) or all(_fold(word) in spelled for word in words))
+
+
+@lru_cache(maxsize=2)
+def _folded_towns(towns):
+    return frozenset(_fold(town) for town in towns)
+
+
+# Counts the words of a name that are towns or ordinary words for a sight.
+def known_words(name, towns):
+    return sum(word not in _FILLER and (word in towns or word in _VAGUE) for word in _latin_words(name) or ())
+
+
 NEARBY_COPY_METERS, NEARBY_TYPO_METERS, NEARBY_VARIANT_METERS = 100, 75, 30
 _ONE_SPELLING = {"guesthouse": "guest house", "homestay": "home stay", "hotels": "hotel", "villas": "villa",
                  "resorts": "resort", "rooms": "room", "bungalows": "bungalow", "cabanas": "cabana",

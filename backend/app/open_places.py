@@ -22,9 +22,11 @@ from app.place_quality import (
     _fold,
     confirmed_metres, confirmed_names, disputed_attraction, disputed_eatery, disputed_place, distinct_words,
     folded_words, kept_apart, plain_name,
-    repeated_name_metres, same_place, same_place_metres, spelling_key, true_label, without_town,
+    repeated_name_metres, same_place, same_place_metres, sight_key, spelling_key, true_label,
+    known_words, vague_sight, without_town,
 )
 from app.sri_lanka_boundary import is_near_coast
+from app.supported_destinations import destination_words, far_from_landmark
 
 DEFAULT_SEARCH_RADIUS_METERS = 15000
 MISPLACED_COPY_METERS = 5000
@@ -41,6 +43,8 @@ _AGE_WORDS = folded_words("old dutch")
 MENTION_POINTS = 2.0
 MAXIMUM_MENTION_POINTS = 10.0
 BOTH_MAPS_POINTS = 2.0
+VAGUE_NAME_POINTS = -4.0
+SAME_SIGHT_METERS = 1500
 KNOWN_FOR_POINTS = 2.0
 LANDMARK_POINTS = 6.0
 INTEREST_POINTS_PER_KM = 0.7
@@ -302,11 +306,36 @@ def _mentions(overture):
         return {}
 
 
+# Adds a repeated record to the one that is kept. The record most places around it are named after is shown,
+# so "Weligama Beach" is chosen over "Waligama Beach". After a tie the name with more known words wins.
+def _join(known, row, dist, mentions, priority, towns):
+    if (mentions, known_words(row[1], towns)) > (known["mentions"], known_words(known["shown"][2][1], towns)):
+        known.update(mentions=mentions, shown=(priority, row[0], row, dist))
+
+
+# Drops a sight when a closer one with the same name is already listed.
+def _without_same_names(unique):
+    kept, seen = [], {}
+    for item in sorted(unique, key=lambda item: item[1]):
+        _,_,_,_,row,note = item
+        spots = seen.setdefault(_key(row[1]), [])
+        same = next((other for y,x,other in spots if distance_metres(row[5],row[4],y,x) <= SAME_NAME_METERS), None)
+        if same is None or vague_sight(row[1], frozenset()):
+            spots.append((row[5],row[4],note))
+            kept.append(item)
+        else:
+            same["mentions"] = max(same["mentions"], note["mentions"])
+            same["sources"] |= note["sources"]
+    return kept
+
+
 # Returns the points for a sight that is well known where it stands: nearby places are named after it,
-# both maps list it, or the destination is known for this kind of place.
-def _interest(mentions, sources, label, known_for):
-    return (min(MAXIMUM_MENTION_POINTS, MENTION_POINTS * math.log2(1 + mentions))
+# both maps list it, or the destination is known for this kind of
+# place. A sight without a name of its own loses points.
+def _interest(mentions, sources, label, known_for, vague):
+    return (min(MAXIMUM_MENTION_POINTS, MENTION_POINTS * math.log2(1 + mentions) * (not vague))
             + (BOTH_MAPS_POINTS if sources > 1 else 0)
+            + (VAGUE_NAME_POINTS if vague else 0)
             + (KNOWN_FOR_POINTS if label in known_for else 0))
 
 
@@ -519,6 +548,8 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=None):
                 uid,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
                 if uid in left_out or disputed_place(uid, name, label):
                     continue
+                if sort == "INTEREST" and _ONE_OF_A_KIND.search(name) and far_from_landmark(name, y, x):
+                    continue
                 if (kind == "attraction" and disputed_attraction(uid, name, label)
                         or kind == "restaurant" and disputed_eatery(name, label)):
                     continue
@@ -530,7 +561,8 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=None):
                 matches = len(terms & words)
                 if not ids and (not terms or matches != len(terms)):
                     continue
-                if near and _has_conflicting_locality({"locality":locality}, expected_locality=near):
+                # The town of a sight is often a village, such as Thisawewa for Isurumuniya, so sights go by distance.
+                if near and sort != "INTEREST" and _has_conflicting_locality({"locality":locality}, expected_locality=near):
                     continue
                 identity = _key(name)
                 relevance = (int(wanted_name != identity), -matches) if sort == "RELEVANCE" else ()
@@ -540,6 +572,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=None):
     seen, places = {}, {}
     unique, well_known = [], []
     mentions = _mentions(settings.overture_index) if sort == "INTEREST" else {}
+    towns, sights = _town_words(*indexes) | destination_words(), {}
     for priority, relevance, dist, uid, identity, row in sorted(
             rows, key=lambda r: (r[1][:1], bool(town) and town not in r[4],
                                 r[5][3] != true_label(r[5][1], r[5][3]), *r)):
@@ -549,7 +582,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=None):
         same = places.get(family) or places.setdefault(family, _KeptPlaces(family))
         known = next((note for a,b,note in nearby if distance_metres(y,x,a,b) <= 35), None) or same.find(name, label, y, x)
         if known:
-            known["mentions"] = max(known["mentions"], mentions.get(uid, 0))
+            _join(known, row, dist, mentions.get(uid, 0), priority, towns)
             known["sources"].add(priority)
             continue
         others = confirmed_names(name) if sort == "INTEREST" else ()
@@ -559,10 +592,19 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=None):
             known = next((note for words,other,a,b,note in well_known
                           if (alike == words or other in others) and distance_metres(y,x,a,b) <= reach), None)
             if known:
-                known["mentions"] = max(known["mentions"], mentions.get(uid, 0))
+                _join(known, row, dist, mentions.get(uid, 0), priority, towns)
                 known["sources"].add(priority)
                 continue
-        note = dict(mentions=mentions.get(uid, 0), sources={priority})
+        named = sight_key(name, towns) if sort == "INTEREST" else None
+        if named:
+            known = next((note for a,b,note in sights.get(named, ()) if distance_metres(y,x,a,b) <= SAME_SIGHT_METERS), None)
+            if known:
+                _join(known, row, dist, mentions.get(uid, 0), priority, towns)
+                known["sources"].add(priority)
+                continue
+        note = dict(mentions=mentions.get(uid, 0), sources={priority}, shown=(priority, uid, row, dist))
+        if named:
+            sights.setdefault(named, []).append((y,x,note))
         if notable:
             well_known.append((alike,plain_name(name),y,x,note))
         nearby.append((y,x,note))
@@ -571,7 +613,11 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=None):
     interest = {}
     if sort == "INTEREST":
         labels, landmarks = known_for
-        interest = {uid: _interest(note["mentions"], len(note["sources"]), row[3], labels)
+        unique = [(relevance, note["shown"][3], note["shown"][0], note["shown"][1], note["shown"][2], note)
+                  for relevance,_,_,_,_,note in unique]
+        unique = _without_same_names(unique)
+        interest = {uid: _interest(note["mentions"], len(note["sources"]), row[3], labels,
+                                   vague_sight(row[1], towns))
                     for _,_,_,uid,row,note in unique}
         for landmark in landmarks:
             wanted = re.compile(rf"\b{re.escape(_key(landmark))}s?\b")

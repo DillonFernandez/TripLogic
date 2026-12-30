@@ -7,7 +7,9 @@ SCOPE_NOTICE = (
     "bookings, payments or room availability."
 )
 
-_AMOUNT = r"(?:[$€£]\s*\d[\d,.]*|(?:lkr|usd|eur|gbp|rs\.?|rupees?)\s*\d[\d,.]*|\d[\d,.]*\s*(?:lkr|usd|eur|gbp|rupees?))"
+# The currency must be a word of its own, or "numbers 1" would read as "Rs 1".
+_AMOUNT = (r"(?:[$€£]\s*\d[\d,.]*|(?<![a-z])(?:lkr|usd|eur|gbp|rs\.?|rupees?)\s*\d[\d,.]*|"
+           r"\d[\d,.]*\s*(?:lkr|usd|eur(?:os?)?|gbp|rupees?)(?![a-z]))")
 _PRICE_MODIFIER = re.compile(
     r"\b(?:(?:with|on|within) (?:a |our |my |the )?budget (?:of|around|under|up to)|"
     r"(?:that )?costs? (?:under|below|up to|less than|at most)|costing|"
