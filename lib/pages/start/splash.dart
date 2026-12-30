@@ -64,15 +64,17 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     );
   }
 
-  /// Continues to the sign-in page, but only after the terms were accepted.
-  void _handleExplore() {
+  /// Continues to the sign-in page, but only after the terms were accepted. It
+  /// ends when the traveller comes back.
+  Future<void> _handleExplore() async {
     if (!_hasAcceptedLegal.value) {
       _showTermsRequiredDialog();
       return;
     }
 
-    unawaited(
-      Navigator.push<void>(context, noTransitionRoute<void>(const LoginPage())),
+    await Navigator.push<void>(
+      context,
+      noTransitionRoute<void>(const LoginPage()),
     );
   }
 
@@ -175,7 +177,7 @@ class _SplashPanel extends StatelessWidget {
   });
 
   final ValueNotifier<bool> acceptedLegal;
-  final VoidCallback onExplore;
+  final Future<void> Function() onExplore;
   final VoidCallback onOpenTerms;
   final VoidCallback onOpenPrivacy;
 
@@ -295,7 +297,7 @@ class _LegalNotice extends StatelessWidget {
 class _SlideToExplore extends StatefulWidget {
   const _SlideToExplore({required this.onCompleted, this.resetSignal = false});
 
-  final VoidCallback onCompleted;
+  final Future<void> Function() onCompleted;
   final bool resetSignal;
 
   /// Creates the state that holds the position of the slider.
@@ -318,11 +320,29 @@ class _SlideToExploreState extends State<_SlideToExplore> {
   void didUpdateWidget(covariant _SlideToExplore oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (widget.resetSignal && !oldWidget.resetSignal) {
-      _dragPosition = 0;
-      _isDragging = false;
-      _isCompleted = false;
-    }
+    if (widget.resetSignal && !oldWidget.resetSignal) _reset();
+  }
+
+  /// Puts the handle back at the start.
+  void _reset() {
+    _dragPosition = 0;
+    _isDragging = false;
+    _isCompleted = false;
+  }
+
+  /// Continues, and puts the handle back when the traveller returns to
+  /// this page.
+  Future<void> _continue() async {
+    if (!mounted) return;
+    await widget.onCompleted();
+    if (mounted && _isCompleted) setState(_reset);
+  }
+
+  /// Continues without a drag, for screen readers, switches and keyboards.
+  void _activate() {
+    if (_isCompleted) return;
+    unawaited(HapticFeedback.mediumImpact());
+    unawaited(_continue());
   }
 
   /// Starts the drag with a light vibration.
@@ -374,15 +394,12 @@ class _SlideToExploreState extends State<_SlideToExplore> {
 
     unawaited(HapticFeedback.mediumImpact());
     unawaited(
-      Future<void>.delayed(const Duration(milliseconds: 280), () {
-        if (mounted) {
-          widget.onCompleted();
-        }
-      }),
+      Future<void>.delayed(const Duration(milliseconds: 280), _continue),
     );
   }
 
-  /// Builds the slider, whose text fades as the handle passes over it.
+  /// Builds the slider, whose text fades as the handle passes over it. Screen
+  /// readers, switches and keyboards use it as a button.
   @override
   Widget build(BuildContext context) {
     final colors = TripColors.of(context);
@@ -395,113 +412,125 @@ class _SlideToExploreState extends State<_SlideToExplore> {
       ],
     );
 
-    return Semantics(
-      label: 'Slide to explore',
-      hint: 'Drag the circular handle to the right',
-      value: _isCompleted ? 'Completed' : 'Not completed',
-      child: LayoutBuilder(
-        builder: (_, constraints) {
-          final maxDrag = (constraints.maxWidth - _thumbSize - (_padding * 2))
-              .clamp(0.0, double.infinity)
-              .toDouble();
+    return FocusableActionDetector(
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) => _activate(),
+        ),
+      },
+      child: Semantics(
+        button: true,
+        label: 'Slide to explore',
+        hint: 'Drag the circular handle to the right',
+        value: _isCompleted ? 'Completed' : 'Not completed',
+        onTap: _activate,
+        excludeSemantics: true,
+        child: LayoutBuilder(
+          builder: (_, constraints) {
+            final maxDrag = (constraints.maxWidth - _thumbSize - (_padding * 2))
+                .clamp(0.0, double.infinity)
+                .toDouble();
 
-          return RepaintBoundary(
-            child: Container(
-              height: _height,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: colors.surface2,
-                borderRadius: AppRadii.pillAll,
-              ),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(end: _dragPosition),
-                duration: _isDragging
-                    ? Duration.zero
-                    : const Duration(milliseconds: 300),
-                curve: Curves.easeOutCubic,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  dragStartBehavior: DragStartBehavior.down,
-                  onHorizontalDragStart: _startDragging,
-                  onHorizontalDragUpdate: (details) =>
-                      _updateDragging(details, maxDrag),
-                  onHorizontalDragEnd: (_) => _finishDragging(maxDrag),
-                  onHorizontalDragCancel: () => _finishDragging(maxDrag),
-                  child: Container(
-                    width: _thumbSize,
-                    height: _thumbSize,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.primary,
-                    ),
-                    child: Icon(
-                      _isCompleted ? TripIcons.check : TripIcons.forward,
-                      size: 21,
-                      color: AppColors.white,
+            return RepaintBoundary(
+              child: Container(
+                height: _height,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: colors.surface2,
+                  borderRadius: AppRadii.pillAll,
+                ),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(end: _dragPosition),
+                  duration: _isDragging
+                      ? Duration.zero
+                      : const Duration(milliseconds: 300),
+                  curve: Curves.easeOutCubic,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    dragStartBehavior: DragStartBehavior.down,
+                    onHorizontalDragStart: _startDragging,
+                    onHorizontalDragUpdate: (details) =>
+                        _updateDragging(details, maxDrag),
+                    onHorizontalDragEnd: (_) => _finishDragging(maxDrag),
+                    onHorizontalDragCancel: () => _finishDragging(maxDrag),
+                    child: Container(
+                      width: _thumbSize,
+                      height: _thumbSize,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.primary,
+                      ),
+                      child: Icon(
+                        _isCompleted ? TripIcons.check : TripIcons.forward,
+                        size: 21,
+                        color: AppColors.white,
+                      ),
                     ),
                   ),
-                ),
-                builder: (_, animatedDrag, thumb) {
-                  final progress = maxDrag == 0
-                      ? 0.0
-                      : (animatedDrag / maxDrag).clamp(0.0, 1.0).toDouble();
-                  final textOpacity = (1 - (progress - .1) / .18)
-                      .clamp(0.0, 1.0)
-                      .toDouble();
+                  builder: (_, animatedDrag, thumb) {
+                    final progress = maxDrag == 0
+                        ? 0.0
+                        : (animatedDrag / maxDrag).clamp(0.0, 1.0).toDouble();
+                    final textOpacity = (1 - (progress - .1) / .18)
+                        .clamp(0.0, 1.0)
+                        .toDouble();
 
-                  return Stack(
-                    alignment: Alignment.centerLeft,
-                    children: [
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: progress == 0
-                            ? 0
-                            : _thumbSize + (_padding * 2) + animatedDrag,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary.withValues(alpha: .55),
-                            borderRadius: AppRadii.pillAll,
+                    return Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: progress == 0
+                              ? 0
+                              : _thumbSize + (_padding * 2) + animatedDrag,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: AppColors.secondary.withValues(alpha: .55),
+                              borderRadius: AppRadii.pillAll,
+                            ),
                           ),
                         ),
-                      ),
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              painter: _TravelIconsPainter(
-                                thumbCenter:
-                                    _padding + animatedDrag + (_thumbSize / 2),
-                                color: colors.text,
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: RepaintBoundary(
+                              child: CustomPaint(
+                                painter: _TravelIconsPainter(
+                                  thumbCenter:
+                                      _padding +
+                                      animatedDrag +
+                                      (_thumbSize / 2),
+                                  color: colors.text,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      Positioned.fill(
-                        left: _thumbSize,
-                        child: IgnorePointer(
-                          child: Center(
-                            child: Opacity(
-                              opacity: _isCompleted ? 0 : textOpacity,
-                              child: label,
+                        Positioned.fill(
+                          left: _thumbSize,
+                          child: IgnorePointer(
+                            child: Center(
+                              child: Opacity(
+                                opacity: _isCompleted ? 0 : textOpacity,
+                                child: label,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Positioned(
-                        left: _padding + animatedDrag,
-                        top: _padding,
-                        child: thumb!,
-                      ),
-                    ],
-                  );
-                },
+                        Positioned(
+                          left: _padding + animatedDrag,
+                          top: _padding,
+                          child: thumb!,
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
