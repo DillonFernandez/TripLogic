@@ -59,6 +59,7 @@ class _ChatEntry {
   String preview = '';
   PendingGpsRequest? pendingGps;
   String? gpsExplanation;
+  String? unsentText;
   bool pinned;
   bool titleManuallyRenamed = false;
   bool titleAutomaticallyAssigned = false;
@@ -405,7 +406,8 @@ class _HomePageState extends State<HomePage> {
 
   /// Saves a request that needs the phone's location before asking for it, so
   /// it survives if Android closes the app. A new chat gets its ID early, so
-  /// the chat list keeps it.
+  /// the chat list keeps it. The ID also stays after a timeout, because the
+  /// phone still saves the chat once it is online.
   Future<void> _requestGps(_ChatEntry entry, String uid, String text) async {
     setState(() => _gpsInProgress = true);
     try {
@@ -420,6 +422,8 @@ class _HomePageState extends State<HomePage> {
             chatId,
             entry.title,
           );
+        } on TimeoutException {
+          rethrow;
         } catch (_) {
           entry.id = null;
           await _gpsIntents.clear(uid, chatId);
@@ -716,12 +720,11 @@ class _HomePageState extends State<HomePage> {
           if (createChat && selectedChat.updatedAt == null) {
             selectedChat.id = null;
           }
-          if (deviceLocation == null &&
-              identical(_selectedChat, selectedChat)) {
-            _messageController.text = messageText;
-            _messageController.selection = TextSelection.collapsed(
-              offset: messageText.length,
-            );
+          if (deviceLocation == null) {
+            selectedChat.unsentText = messageText;
+            if (identical(_selectedChat, selectedChat)) {
+              _restoreUnsentText(selectedChat);
+            }
           }
         });
         showTripMessage(
@@ -739,6 +742,16 @@ class _HomePageState extends State<HomePage> {
         if (identical(_selectedChat, selectedChat)) _scrollToLatestMessage();
       }
     }
+  }
+
+  /// Puts a message that could not be sent back into the message box, above
+  /// anything typed since.
+  void _restoreUnsentText(_ChatEntry entry) {
+    final unsent = entry.unsentText;
+    if (unsent == null) return;
+    final typed = _messageController.text;
+    entry.unsentText = null;
+    _useIdea(typed.trim().isEmpty ? unsent : '$unsent\n$typed');
   }
 
   /// Whether a reply for this turn is still on its way, so it must not be shown
@@ -891,12 +904,13 @@ class _HomePageState extends State<HomePage> {
 
   /// Follows the messages of the open chat. A chat that was just opened starts
   /// at its newest message, because the list would keep the scroll position of
-  /// the previous one.
+  /// the previous one. It also gets back its unsent text if the box is empty.
   void _watchSelectedTranscript() {
     final entry = _selectedChat;
     if (!identical(entry, _shownChat)) {
       _shownChat = entry;
       if (entry.messages.isNotEmpty) _scrollToLatestMessage();
+      if (_messageController.text.trim().isEmpty) _restoreUnsentText(entry);
     }
     final chatId = entry.id;
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -1085,12 +1099,14 @@ class _HomePageState extends State<HomePage> {
   /// Deletes a chat on the server and then from the list. A new chat opens when
   /// the deleted one was open. Its live connection stops first, because a
   /// deleted chat can no longer be read, which would look like lost internet.
-  Future<void> _deleteChat(int index, {bool fromDrawer = false}) async {
-    if (index < 0 || index >= _chatHistory.length) {
+  Future<void> _deleteChat(
+    _ChatEntry chatEntry, {
+    bool fromDrawer = false,
+  }) async {
+    if (!_chatHistory.contains(chatEntry)) {
       return;
     }
 
-    final chatEntry = _chatHistory[index];
     final chatId = chatEntry.id;
 
     if (chatId != null) {
@@ -1181,19 +1197,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// Asks for confirmation before a chat is deleted.
-  Future<bool> _confirmDeleteChat(int index) async {
-    if (index < 0 || index >= _chatHistory.length) return false;
-    return confirmTripAction(
-      context,
-      photo: TripPhoto.tea,
-      icon: TripIcons.delete,
-      title: 'Delete chat',
-      message: 'Are you sure you want to delete this chat?',
-      actionLabel: 'Delete',
-    );
-  }
+  Future<bool> _confirmDeleteChat() => confirmTripAction(
+    context,
+    photo: TripPhoto.tea,
+    icon: TripIcons.delete,
+    title: 'Delete chat',
+    message: 'Are you sure you want to delete this chat?',
+    actionLabel: 'Delete',
+  );
 
-  /// Offers to rename, pin or delete a chat and carries out the choice.
+  /// Offers to rename, pin or delete a chat and carries out the choice. The
+  /// list can change order while a dialog is open, so the choice goes to the
+  /// chat itself and not to its position.
   Future<void> _showChatActionsPopup(
     int index, {
     bool fromDrawer = false,
@@ -1241,27 +1256,26 @@ class _HomePageState extends State<HomePage> {
     if (result == null) return;
     switch (result) {
       case 'rename':
-        _renameChat(index, fromDrawer: fromDrawer);
+        _renameChat(chatEntry, fromDrawer: fromDrawer);
         break;
       case 'pin':
       case 'unpin':
-        _pinChat(index, fromDrawer: fromDrawer);
+        _pinChat(chatEntry, fromDrawer: fromDrawer);
         break;
       case 'delete':
-        if (await _confirmDeleteChat(index)) {
-          await _deleteChat(index, fromDrawer: fromDrawer);
+        if (await _confirmDeleteChat()) {
+          await _deleteChat(chatEntry, fromDrawer: fromDrawer);
         }
         break;
     }
   }
 
   /// Pins or unpins a chat at once and puts it back if saving fails.
-  Future<void> _pinChat(int index, {bool fromDrawer = false}) async {
-    if (index < 0 || index >= _chatHistory.length) {
+  Future<void> _pinChat(_ChatEntry chatEntry, {bool fromDrawer = false}) async {
+    if (!_chatHistory.contains(chatEntry)) {
       return;
     }
 
-    final chatEntry = _chatHistory[index];
     final previousPinnedValue = chatEntry.pinned;
     final newPinnedValue = !previousPinnedValue;
     final selectedChatId = _selectedChat.id;
@@ -1351,12 +1365,14 @@ class _HomePageState extends State<HomePage> {
 
   /// Asks for a new chat name and saves it. The old name returns
   /// if saving fails.
-  Future<void> _renameChat(int index, {bool fromDrawer = false}) async {
-    if (index < 0 || index >= _chatHistory.length) {
+  Future<void> _renameChat(
+    _ChatEntry chatEntry, {
+    bool fromDrawer = false,
+  }) async {
+    if (!_chatHistory.contains(chatEntry)) {
       return;
     }
 
-    final chatEntry = _chatHistory[index];
     final controller = TextEditingController(text: chatEntry.title);
 
     final newTitle = await showDialog<String?>(

@@ -1,5 +1,7 @@
 // Reads and updates the traveller's chats in Firestore.
 
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:trip_logic/models/chat_title.dart';
 import 'package:trip_logic/models/conversation_message.dart';
@@ -167,27 +169,32 @@ class ConversationStoreService {
       _chatReferences(uid).doc(chatId).collection('requests').doc().id;
 
   /// Saves an empty chat while its first message waits for the phone's
-  /// location. A sequence of -1 marks it as having no messages.
+  /// location. A sequence of -1 marks it as having no messages. Without a
+  /// connection the wait ends with a [TimeoutException], and the phone saves the
+  /// chat later.
   Future<void> createGpsDraftChat(
     String uid,
     String chatId,
     String title,
   ) async {
     final now = Timestamp.now();
-    await _chatReferences(uid).doc(chatId).set({
-      'uid': uid,
-      'title': title,
-      'titleManuallyRenamed': false,
-      'titleAutomaticallyAssigned': false,
-      'pinned': false,
-      'contextRevision': 0,
-      'travelContext': null,
-      'nextAction': 'none',
-      'lastSequence': -1,
-      'lastMessageText': '',
-      'createdAt': now,
-      'updatedAt': now,
-    });
+    await _chatReferences(uid)
+        .doc(chatId)
+        .set({
+          'uid': uid,
+          'title': title,
+          'titleManuallyRenamed': false,
+          'titleAutomaticallyAssigned': false,
+          'pinned': false,
+          'contextRevision': 0,
+          'travelContext': null,
+          'nextAction': 'none',
+          'lastSequence': -1,
+          'lastMessageText': '',
+          'createdAt': now,
+          'updatedAt': now,
+        })
+        .timeout(const Duration(seconds: 15));
   }
 
   /// Points to the chats that belong to this account.
