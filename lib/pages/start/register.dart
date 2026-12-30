@@ -41,8 +41,9 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   /// Checks the form, creates the account and saves the profile. If the profile
-  /// cannot be saved, the new account is removed so the traveller can register
-  /// again with the same email.
+  /// is refused, the new account is removed so the traveller can register again
+  /// with the same email. Without an answer the account stays, because the phone
+  /// saves the profile later.
   Future<void> _register() async {
     if (_isLoading.value) return;
 
@@ -101,13 +102,7 @@ class _RegisterPageState extends State<RegisterPage> {
               'createdAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp(),
             })
-            .timeout(
-              const Duration(seconds: 15),
-              onTimeout: () => throw FirebaseException(
-                plugin: 'cloud_firestore',
-                code: 'deadline-exceeded',
-              ),
-            );
+            .timeout(const Duration(seconds: 15), onTimeout: () {});
       } on FirebaseException {
         try {
           await user.delete();
