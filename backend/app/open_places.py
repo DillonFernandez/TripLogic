@@ -552,12 +552,19 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=(frozense
             known["mentions"] = max(known["mentions"], mentions.get(uid, 0))
             known["sources"].add(priority)
             continue
-        if sort == "INTEREST" and (mentions.get(uid) or _ONE_OF_A_KIND.search(name)):
+        others = confirmed_names(name) if sort == "INTEREST" else ()
+        notable = sort == "INTEREST" and (others or mentions.get(uid) or _ONE_OF_A_KIND.search(name))
+        if notable:
             alike, reach = folded_words(name) - _AGE_WORDS, FAR_PIN_METERS if _ONE_OF_A_KIND.search(name) else SAME_NAME_METERS
-            if any(alike == words and distance_metres(y,x,a,b) <= reach for words,a,b in well_known):
+            known = next((note for words,other,a,b,note in well_known
+                          if (alike == words or other in others) and distance_metres(y,x,a,b) <= reach), None)
+            if known:
+                known["mentions"] = max(known["mentions"], mentions.get(uid, 0))
+                known["sources"].add(priority)
                 continue
-            well_known.append((alike,y,x))
         note = dict(mentions=mentions.get(uid, 0), sources={priority})
+        if notable:
+            well_known.append((alike,plain_name(name),y,x,note))
         nearby.append((y,x,note))
         same.add(name, label, y, x, note)
         unique.append((relevance, dist, priority, uid, row, note))

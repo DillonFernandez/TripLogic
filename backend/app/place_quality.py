@@ -216,6 +216,16 @@ _CONFIRMED_SAME = _pairs("""
     little adams peak ella sri lanka | little adams peak
     little adams peak ella sri lanka | small adams peak
     little adams peak ella sri lanka | little adams peak end point
+    sigiriya rock | citadel of sigiriya lions rock sri lanka
+    sigiriya rock | lion rock
+    citadel of sigiriya lions rock sri lanka | lion rock
+    gregory lake nuwara eliya | lake gregory
+    colombo lotus tower | lotus tower
+    sorabora lake | sorabora wewa
+    martin wickramasinghe folk museum | martin wickramasinghe folk museum complex
+    nainativu nagapooshani amman temple | nainativu nagapooshani amman
+    devils staircase | devils starcase
+    ambuluwawa | ambuluwaawa
 """)
 _CONFIRMED_NAMES = {name: frozenset().union(*(pair for pair in _CONFIRMED_SAME if name in pair)) - {name}
                     for pair in _CONFIRMED_SAME for name in pair}
