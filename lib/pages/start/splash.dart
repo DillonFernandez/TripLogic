@@ -338,9 +338,10 @@ class _SlideToExploreState extends State<_SlideToExplore> {
     if (mounted && _isCompleted) setState(_reset);
   }
 
-  /// Continues without a drag, for screen readers, switches and keyboards.
+  /// Continues without a drag, for screen readers, switches and keyboards. A
+  /// second activation is ignored once the next page or message is on top.
   void _activate() {
-    if (_isCompleted) return;
+    if (_isCompleted || ModalRoute.of(context)?.isCurrent == false) return;
     unawaited(HapticFeedback.mediumImpact());
     unawaited(_continue());
   }
