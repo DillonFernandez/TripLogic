@@ -42,6 +42,8 @@ class TripFieldGroup extends StatelessWidget {
     return Material(
       color: onPopup ? colors.popupField : colors.surface1,
       borderRadius: AppRadii.fieldAll,
+      // Rounds a field's fill only where it meets the corners of the card.
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -76,6 +78,7 @@ class TripField extends StatefulWidget {
     this.onSubmitted,
     this.minLines,
     this.maxLines = 1,
+    this.tinted = false,
   });
 
   final String label;
@@ -96,6 +99,7 @@ class TripField extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
   final int? minLines;
   final int? maxLines;
+  final bool tinted;
 
   /// Creates the state that knows whether the field is being edited.
   @override
@@ -141,70 +145,100 @@ class _TripFieldState extends State<TripField> {
   }
 
   /// Builds the text field with its outline and the problem below it. A field
-  /// with text can show a shorter label.
+  /// with text can show a shorter label. A tinted field marks editing with a
+  /// soft fill and a side bar in place of the outline.
   Widget _field(BuildContext context, String? error) {
     final text = Theme.of(context).textTheme;
     final colors = TripColors.of(context);
     final filled = _controller.text.isNotEmpty;
     final password = widget.password;
+    final tint = widget.tinted && _focus.hasFocus && error == null;
+
+    final box = Container(
+      // Always decorated: adding one on focus would rebuild the text field.
+      decoration: BoxDecoration(
+        color: tint ? colors.messageTint : AppColors.transparent,
+      ),
+      foregroundDecoration: tripFieldOutline(
+        context,
+        focused: _focus.hasFocus && !widget.tinted,
+        failed: error != null,
+      ),
+      constraints: const BoxConstraints(minHeight: 58),
+      padding: EdgeInsets.only(left: 18, right: password ? 6 : 18),
+      alignment: Alignment.centerLeft,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                focusNode: _focus,
+                enabled: widget.enabled,
+                obscureText: password && _hidden,
+                autocorrect: !password && widget.keyboardType == null,
+                enableSuggestions: !password && widget.keyboardType == null,
+                keyboardType: widget.keyboardType,
+                textInputAction: widget.textInputAction,
+                textCapitalization: widget.textCapitalization,
+                autofillHints: widget.autofillHints,
+                inputFormatters: widget.inputFormatters,
+                onChanged: widget.onChanged,
+                onSubmitted: widget.onSubmitted,
+                minLines: widget.minLines,
+                maxLines: widget.maxLines,
+                style: text.bodyLarge?.copyWith(
+                  height: 1.25,
+                  color: widget.enabled ? null : colors.secondaryText,
+                ),
+                decoration: InputDecoration(
+                  labelText: filled
+                      ? widget.filledLabel ?? widget.label
+                      : widget.label,
+                  hintText: widget.hint,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                ),
+              ),
+            ),
+            if (password)
+              IconButton(
+                tooltip: _hidden ? 'Show password' : 'Hide password',
+                onPressed: widget.enabled
+                    ? () => setState(() => _hidden = !_hidden)
+                    : null,
+                icon: Icon(
+                  _hidden ? TripIcons.eyeOff : TripIcons.eye,
+                  size: 22,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          foregroundDecoration: tripFieldOutline(
-            context,
-            focused: _focus.hasFocus,
-            failed: error != null,
-          ),
-          constraints: const BoxConstraints(minHeight: 58),
-          padding: EdgeInsets.only(left: 18, right: password ? 6 : 18),
-          alignment: Alignment.centerLeft,
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  focusNode: _focus,
-                  enabled: widget.enabled,
-                  obscureText: password && _hidden,
-                  autocorrect: !password && widget.keyboardType == null,
-                  enableSuggestions: !password && widget.keyboardType == null,
-                  keyboardType: widget.keyboardType,
-                  textInputAction: widget.textInputAction,
-                  textCapitalization: widget.textCapitalization,
-                  autofillHints: widget.autofillHints,
-                  inputFormatters: widget.inputFormatters,
-                  onChanged: widget.onChanged,
-                  onSubmitted: widget.onSubmitted,
-                  minLines: widget.minLines,
-                  maxLines: widget.maxLines,
-                  style: text.bodyLarge?.copyWith(
-                    height: 1.25,
-                    color: widget.enabled ? null : colors.secondaryText,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: filled
-                        ? widget.filledLabel ?? widget.label
-                        : widget.label,
-                    hintText: widget.hint,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 9),
+        Stack(
+          children: [
+            box,
+            if (tint)
+              Positioned(
+                left: 0,
+                top: 14,
+                bottom: 14,
+                child: Container(
+                  width: 4,
+                  decoration: BoxDecoration(
+                    color: colors.link,
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(4),
+                    ),
                   ),
                 ),
               ),
-              if (password)
-                IconButton(
-                  tooltip: _hidden ? 'Show password' : 'Hide password',
-                  onPressed: widget.enabled
-                      ? () => setState(() => _hidden = !_hidden)
-                      : null,
-                  icon: Icon(
-                    _hidden ? TripIcons.eyeOff : TripIcons.eye,
-                    size: 22,
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
         if (error != null)
           Padding(

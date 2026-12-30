@@ -235,28 +235,27 @@ class ConversationStoreService {
       );
     }
 
-    return _chatReferences(normalizedUid)
-        .orderBy('updatedAt', descending: true)
-        .snapshots()
-        .map((snapshot) {
-          final chats = snapshot.docs
-              .map(StoredConversationSummary.fromDocument)
-              .toList();
+    return _chatReferences(
+      normalizedUid,
+    ).orderBy('updatedAt', descending: true).snapshots().map((snapshot) {
+      final chats = snapshot.docs
+          .map(StoredConversationSummary.fromDocument)
+          .toList();
 
-          chats.sort((first, second) {
-            if (first.pinned && !second.pinned) {
-              return -1;
-            }
+      chats.sort((first, second) {
+        if (first.pinned && !second.pinned) {
+          return -1;
+        }
 
-            if (!first.pinned && second.pinned) {
-              return 1;
-            }
+        if (!first.pinned && second.pinned) {
+          return 1;
+        }
 
-            return second.updatedAt.compareTo(first.updatedAt);
-          });
+        return second.updatedAt.compareTo(first.updatedAt);
+      });
 
-          return chats;
-        });
+      return chats;
+    });
   }
 
   /// Follows the messages of one chat. This is not an async* function, which
@@ -341,7 +340,9 @@ class ConversationStoreService {
       });
     } on FirebaseException catch (error) {
       logFailure('Unable to rename the conversation.', error);
-      throw const ConversationStoreException('Unable to rename the conversation.');
+      throw const ConversationStoreException(
+        'Unable to rename the conversation.',
+      );
     }
   }
 
@@ -360,7 +361,9 @@ class ConversationStoreService {
       });
     } on FirebaseException catch (error) {
       logFailure('Unable to update the conversation pin.', error);
-      throw const ConversationStoreException('Unable to update the conversation pin.');
+      throw const ConversationStoreException(
+        'Unable to update the conversation pin.',
+      );
     }
   }
 
@@ -531,7 +534,9 @@ class ConversationStoreService {
       rethrow;
     } on FirebaseException catch (error) {
       logFailure('Unable to prepare the conversation message.', error);
-      throw const ConversationStoreException('Unable to prepare the conversation message.');
+      throw const ConversationStoreException(
+        'Unable to prepare the conversation message.',
+      );
     }
   }
 }

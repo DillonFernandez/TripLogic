@@ -200,8 +200,17 @@ class _CountryPageState extends State<_CountryPage> {
   String _query = '';
 
   static const _plain = {
-    'å': 'a', 'ã': 'a', 'á': 'a', 'ä': 'a', 'ç': 'c',
-    'é': 'e', 'è': 'e', 'í': 'i', 'ô': 'o', 'ó': 'o', 'ü': 'u',
+    'å': 'a',
+    'ã': 'a',
+    'á': 'a',
+    'ä': 'a',
+    'ç': 'c',
+    'é': 'e',
+    'è': 'e',
+    'í': 'i',
+    'ô': 'o',
+    'ó': 'o',
+    'ü': 'u',
   };
 
   /// Writes a name in small letters without accents, so "aland" finds "Åland".

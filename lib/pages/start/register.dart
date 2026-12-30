@@ -191,10 +191,8 @@ class _RegisterPageState extends State<RegisterPage> {
   @override
   Widget build(BuildContext context) {
     return AuthFormLayout(
-      photo: TripPhoto.palms,
-      alignment: const Alignment(-.9, 0),
-      sky: const Color(0xFFCFE2F5),
-      horizon: .4,
+      photo: TripPhoto.elephants,
+      alignment: const Alignment(.2, 0),
       title: 'Create your\naccount.',
       subtitle: 'Create an account and start planning your next trip.',
       onBack: _goBack,
@@ -209,6 +207,7 @@ class _RegisterPageState extends State<RegisterPage> {
               children: [
                 TripField(
                   label: 'Full name',
+                  tinted: true,
                   controller: _nameController,
                   keyboardType: TextInputType.name,
                   textInputAction: TextInputAction.next,
@@ -217,6 +216,7 @@ class _RegisterPageState extends State<RegisterPage> {
                 ),
                 TripField(
                   label: 'Email address',
+                  tinted: true,
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
@@ -224,6 +224,7 @@ class _RegisterPageState extends State<RegisterPage> {
                 ),
                 TripField(
                   label: 'Password',
+                  tinted: true,
                   controller: _passwordController,
                   password: true,
                   textInputAction: TextInputAction.next,
@@ -231,6 +232,7 @@ class _RegisterPageState extends State<RegisterPage> {
                 ),
                 TripField(
                   label: 'Confirm password',
+                  tinted: true,
                   controller: _confirmPasswordController,
                   password: true,
                   textInputAction: TextInputAction.done,

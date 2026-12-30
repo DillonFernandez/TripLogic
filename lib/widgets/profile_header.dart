@@ -40,15 +40,12 @@ class ProfileHeaderArt extends StatelessWidget {
         children: [
           Positioned.fill(
             bottom: 10,
-            child: const TripSkyPhoto(
-              TripPhoto.bridge,
-              sky: Color(0xFFD9E3EC),
-              horizon: .16,
-              blend: .3,
-              alignment: Alignment(-.3, -.1),
+            child: const TripHeadlinePhoto(
+              TripPhoto.stiltFishers,
+              alignment: Alignment(-.5, 0),
             ),
           ),
-          const Positioned.fill(child: TripPhotoFade(from: .58)),
+          const Positioned.fill(child: TripPhotoFade(from: .46)),
           CustomPaint(
             painter: _RingPainter(
               loading ? 0 : completion,
@@ -77,7 +74,12 @@ class ProfileHeaderArt extends StatelessWidget {
                               child: Text(
                                 initials,
                                 style: Theme.of(context).textTheme.headlineLarge
-                                    ?.copyWith(fontWeight: FontWeight.w600),
+                                    ?.copyWith(
+                                      color: uid == null
+                                          ? null
+                                          : AppColors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                               ),
                             ),
                           ),
@@ -285,9 +287,9 @@ class ProfileThemeChoice extends StatelessWidget {
     final colors = TripColors.of(context);
     final chosen = mode == selected;
     const photo = TripPhotoView(
-      TripPhoto.sigiriya,
+      TripPhoto.temple,
       shade: false,
-      alignment: Alignment(0, .35),
+      alignment: Alignment(.2, 0),
     );
     const night = ColorFiltered(
       colorFilter: ColorFilter.mode(Color(0xA6202438), BlendMode.srcATop),
@@ -399,7 +401,10 @@ class ProfileTravelCard extends StatelessWidget {
             alignment: Alignment.bottomLeft,
             children: [
               const Positioned.fill(
-                child: TripPhotoView(TripPhoto.sigiriyaGarden),
+                child: TripPhotoView(
+                  TripPhoto.sigiriyaGarden,
+                  alignment: Alignment(0, -.35),
+                ),
               ),
               const Positioned.fill(child: TripTextScrim()),
               Padding(

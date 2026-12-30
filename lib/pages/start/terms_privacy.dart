@@ -6,7 +6,6 @@ import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
-import 'package:trip_logic/widgets/photo_credits.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 enum _LegalDocument { terms, privacy }
@@ -112,22 +111,11 @@ class _TermsPrivacyPageState extends State<TermsPrivacyPage> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            if (dark)
-                              const TripPhotoView(
-                                TripPhoto.lighthouseDusk,
-                                alignment: Alignment(-.55, 0),
-                              )
-                            else
-                              const TripSkyPhoto(
-                                TripPhoto.lighthouse,
-                                sky: Color(0xFFD3DADF),
-                                horizon: .36,
-                                alignment: Alignment(-.5, 0),
-                              ),
-                            TripPhotoFade(
-                              from: dark ? .5 : .58,
-                              veil: dark ? .42 : 0,
+                            const TripHeadlinePhoto(
+                              TripPhoto.teaHills,
+                              alignment: Alignment.center,
                             ),
+                            TripPhotoFade(from: dark ? .5 : .58),
                           ],
                         ),
                       ),
@@ -389,7 +377,7 @@ class _ContactSection extends StatelessWidget {
 
   final String description;
 
-  /// Builds the card with the support contact and the photo credits.
+  /// Builds the card with the support contact.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -404,21 +392,6 @@ class _ContactSection extends StatelessWidget {
           const _ContactRow(label: 'Support', value: 'Trip Logic Support'),
           const SizedBox(height: 14),
           const _ContactRow(label: 'Email', value: 'support@triplogic.app'),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Photos', style: text.bodySmall),
-              TextButton(
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  textStyle: text.labelMedium,
-                ),
-                onPressed: () => showPhotoCredits(context),
-                child: const Text('View photo credits'),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -608,7 +581,7 @@ const _termsSections = <_LegalSectionData>[
     paragraphs: [
       'Trip Logic depends on third-party services for maps, location data, places, routes, weather, and recommendation explanations.',
       'Place data comes from the Overture Maps Foundation (CDLA-Permissive-2.0 and CC0-1.0, docs.overturemaps.org/attribution) and © OpenStreetMap contributors (ODbL 1.0, openstreetmap.org/copyright), using the Sri Lanka extract by Geofabrik. Records were filtered, categorised and deduplicated. The data and licence terms are at github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222.',
-      'Place photos come from Wikimedia Commons and Wikidata. Each photo belongs to its author and is used under the free licence shown in the photo credits.',
+      'Each photo in the app belongs to its author and is used under its licence.',
       'We are not responsible for errors, service interruptions, delays, losses, or injuries resulting from inaccurate third-party information or decisions made using the application.',
     ],
   ),
@@ -658,7 +631,6 @@ const _privacySections = <_LegalSectionData>[
     title: 'Sharing With External Services',
     paragraphs: [
       'Limited information can be shared with trusted third-party services when required for place searches, maps, routes, weather information, and recommendation explanations.',
-      'To find photos, the app sends the names and coordinates of places to Wikimedia. Your own location is never sent for this.',
       'Trip Logic does not sell your personal information.',
     ],
   ),

@@ -1,18 +1,16 @@
-// Finds the coordinates of places that a chat mentions by name.
+// Finds the kind of each place that a chat mentions by name.
 
 import 'package:flutter/material.dart';
 import 'package:trip_logic/models/conversation_message.dart';
 import 'package:trip_logic/models/travel_context.dart';
-import 'package:trip_logic/services/place_photos.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 
 class TripSpot {
-  const TripSpot(this.place, this.kind);
+  const TripSpot(this.kind);
 
-  final PlaceQuery place;
   final TravelRequestKind kind;
 
-  /// The neutral icon for a place without a photo.
+  /// The icon for this kind of place.
   IconData get icon => placeKindIcon(kind);
 }
 
@@ -24,52 +22,10 @@ IconData placeKindIcon(TravelRequestKind kind) => switch (kind) {
   TravelRequestKind.unknown => TripIcons.place,
 };
 
-/// The icon that fits the type of a place best, such as waves for a beach.
-IconData placeIcon(TravelRequestKind kind, String types) {
-  final words = placeWords(types);
-
-  /// Whether the types contain one of these words.
-  bool has(Set<String> names) => words.intersection(names).isNotEmpty;
-  if (has(const {'cafe', 'coffee', 'tea', 'bakery'})) return TripIcons.coffee;
-  if (kind != TravelRequestKind.attraction) return placeKindIcon(kind);
-  if (has(const {'beach', 'waterfall', 'lake', 'river'})) {
-    return TripIcons.waves;
-  }
-  if (has(const {'aquarium'})) return TripIcons.fish;
-  if (has(const {
-    'temple',
-    'spiritual',
-    'monastery',
-    'church',
-    'mosque',
-    'stupa',
-  })) {
-    return TripIcons.lotus;
-  }
-  if (has(const {
-    'museum',
-    'gallery',
-    'palace',
-    'historic',
-    'monument',
-    'fort',
-    'castle',
-  })) {
-    return TripIcons.museum;
-  }
-  if (has(const {'park', 'garden', 'nature', 'forest', 'zoo'})) {
-    return TripIcons.tree;
-  }
-  if (has(const {'mountain', 'lookout', 'hiking', 'cave'})) {
-    return TripIcons.mountains;
-  }
-  return placeKindIcon(kind);
-}
-
 final _cache = Expando<Map<String, TripSpot>>();
 
-/// Collects the places of one message from its cards and its itinerary, with
-/// the coordinates that the backend has checked.
+/// Collects the places of one message from its cards and its itinerary.
+/// Only places with coordinates that the backend has checked count.
 Map<String, TripSpot> _spotsOf(
   ConversationMessage message,
 ) => _cache[message] ??= () {
@@ -79,17 +35,12 @@ Map<String, TripSpot> _spotsOf(
   void add(Object? value) {
     if (value case {
       'name': final String name,
-      'latitude': final num latitude,
-      'longitude': final num longitude,
+      'latitude': num(),
+      'longitude': num(),
     }) {
       spots.putIfAbsent(
         name.trim(),
         () => TripSpot(
-          PlaceQuery(
-            name.trim(),
-            latitude: latitude.toDouble(),
-            longitude: longitude.toDouble(),
-          ),
           TravelRequestKind.values.asNameMap()[value['recommendationType'] ??
                   (value['kind'] == 'hotel' ? 'hotel' : null)] ??
               TravelRequestKind.unknown,
@@ -101,14 +52,7 @@ Map<String, TripSpot> _spotsOf(
   for (final group in message.recommendationGroups) {
     for (final place in group.result.allRecommendations) {
       if (place.latitude == null || place.longitude == null) continue;
-      spots[place.name.trim()] = TripSpot(
-        PlaceQuery(
-          place.name.trim(),
-          latitude: place.latitude,
-          longitude: place.longitude,
-        ),
-        group.recommendationType,
-      );
+      spots[place.name.trim()] = TripSpot(group.recommendationType);
     }
   }
   if (message.data['itinerary'] case final Map itinerary) {

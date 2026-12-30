@@ -122,10 +122,7 @@ class _StartScreen extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const TripPhotoView(
-              TripPhoto.sigiriya,
-              alignment: Alignment(0, .2),
-            ),
+            const TripPhotoView(TripPhoto.temple, alignment: Alignment(.2, 0)),
             SafeArea(
               child: Column(
                 children: [

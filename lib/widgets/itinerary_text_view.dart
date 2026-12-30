@@ -1,11 +1,9 @@
 // Shows a plain-text itinerary as a readable timeline.
 
 import 'package:flutter/material.dart';
-import 'package:trip_logic/services/place_photos.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
-import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/trip_arc.dart';
 import 'package:trip_logic/widgets/trip_spots.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
@@ -197,12 +195,10 @@ class ItineraryView extends StatelessWidget {
     super.key,
     required this.itinerary,
     this.spots = const {},
-    this.destination,
   });
 
   final Itinerary itinerary;
   final Map<String, TripSpot> spots;
-  final String? destination;
 
   /// Builds the overview, then the timeline of each day and the notes.
   @override
@@ -211,12 +207,12 @@ class ItineraryView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Overview(itinerary: itinerary, photo: _photo(itinerary.days)),
-        for (final day in itinerary.days) ...[
-          const SizedBox(height: 26),
+        _Overview(itinerary: itinerary),
+        for (final (index, day) in itinerary.days.indexed) ...[
+          SizedBox(height: multi ? 34 : 22),
           if (day.header case final header?) ...[
-            _DayCard(header: header, photo: _photo([day])),
-            const SizedBox(height: 20),
+            _DayCard(header: header, number: index + 1),
+            const SizedBox(height: 12),
           ],
           _Timeline(day: day, spots: spots),
           if (day.notes.isNotEmpty) ...[
@@ -236,87 +232,17 @@ class ItineraryView extends StatelessWidget {
       ],
     );
   }
-
-  /// The photo of a visit on the first of these days with known places, or the
-  /// area of the trip.
-  Widget _photo(List<ItineraryDay> days) {
-    final area = DestinationPhoto(destination: destination, large: true);
-    for (final day in days) {
-      final places = [
-        for (final step in day.steps)
-          if (step.isVisit) ?spots[step.placeName]?.place,
-      ];
-      if (places.isNotEmpty) {
-        return _SpotPhoto(
-          key: ValueKey(places.map((place) => place.key).join()),
-          places: places,
-          otherwise: area,
-        );
-      }
-    }
-    return area;
-  }
-}
-
-class _SpotPhoto extends StatefulWidget {
-  const _SpotPhoto({super.key, required this.places, required this.otherwise});
-
-  final List<PlaceQuery> places;
-  final Widget otherwise;
-
-  /// Creates the state that holds the chosen place.
-  @override
-  State<_SpotPhoto> createState() => _SpotPhotoState();
-}
-
-class _SpotPhotoState extends State<_SpotPhoto> {
-  PlaceQuery? _chosen;
-
-  /// Starts looking through the places.
-  @override
-  void initState() {
-    super.initState();
-    _choose();
-  }
-
-  /// Takes the first place with a photo.
-  Future<void> _choose() async {
-    for (final place in widget.places) {
-      final photo = await PlacePhotoService.instance.find(place);
-      if (!mounted) return;
-      if (photo != null) {
-        setState(() => _chosen = place);
-        return;
-      }
-    }
-  }
-
-  /// Builds the photo of the place, or the area of the trip until then.
-  @override
-  Widget build(BuildContext context) => switch (_chosen) {
-    final place? => PlacePhotoView(
-      place: place,
-      large: true,
-      background: widget.otherwise,
-    ),
-    null => widget.otherwise,
-  };
 }
 
 class _Overview extends StatelessWidget {
-  const _Overview({required this.itinerary, required this.photo});
+  const _Overview({required this.itinerary});
 
   final Itinerary itinerary;
-  final Widget photo;
 
-  /// Builds the photo card with the time span and the arc of the trip.
+  /// Builds the card with the time span and the arc of the trip.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final light = text.apply(
-      bodyColor: AppColors.white,
-      displayColor: AppColors.white,
-    );
     final multi = itinerary.isMultiDay;
     final day = itinerary.days.first;
     final local = RegExp(r'^(.*?) \((.*)\)$').firstMatch(itinerary.heading);
@@ -330,128 +256,106 @@ class _Overview extends StatelessWidget {
           Text.rich(
             TextSpan(
               text: '$minutes',
-              children: [
-                TextSpan(
-                  text: ' min',
-                  style: light.labelSmall?.copyWith(color: AppColors.white),
-                ),
-              ],
+              children: [TextSpan(text: ' min', style: text.labelSmall)],
             ),
-            style: light.titleMedium?.copyWith(height: 1.2),
+            style: text.titleMedium?.copyWith(height: 1.2),
           ),
-          Text(
-            label,
-            style: light.labelSmall?.copyWith(color: AppColors.white),
-          ),
+          Text(label, style: text.labelSmall),
         ],
       ),
     );
 
-    return ClipRRect(
-      borderRadius: AppRadii.photoAll,
-      child: Stack(
+    return TripCard(
+      padding: const EdgeInsets.all(20),
+      radius: AppRadii.photoAll,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Positioned.fill(child: photo),
-          Positioned.fill(
-            child: ColoredBox(color: AppColors.ink.withValues(alpha: .66)),
+          Text(
+            multi
+                ? local?.group(2) ?? 'Sri Lanka local time'
+                : itinerary.heading,
+            style: text.labelMedium,
           ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  multi
-                      ? local?.group(2) ?? 'Sri Lanka local time'
-                      : itinerary.heading,
-                  style: light.labelMedium,
-                ),
-                const SizedBox(height: 2),
-                Semantics(
-                  header: true,
-                  child: Text(
-                    multi
-                        ? local?.group(1) ?? itinerary.heading
-                        : '${day.steps.first.start} to ${day.steps.last.end ?? day.steps.last.start}',
-                    style: multi ? light.headlineSmall : light.headlineMedium,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                if (multi)
-                  LayoutBuilder(
-                    builder: (context, constraints) => Wrap(
-                      spacing: 10,
-                      runSpacing: 16,
-                      children: [
-                        for (final day in itinerary.days)
-                          SizedBox(
-                            width: (constraints.maxWidth - 20) / 3,
-                            child: _SmallDay(day),
-                          ),
-                      ],
-                    ),
-                  )
-                else ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: SizedBox(
-                      height: 112,
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            bottom: 12,
-                            child: DayArc(segments: day.segments),
-                          ),
-                          Positioned(
-                            left: 40,
-                            right: 40,
-                            bottom: 0,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                children: [
-                                  figure(
-                                    day.total((step) => step.isVisit),
-                                    'Visits',
-                                  ),
-                                  figure(
-                                    day.total(
-                                      (step) => step._kind == _StepKind.travel,
-                                    ),
-                                    'Travel',
-                                  ),
-                                  figure(
-                                    day.total(
-                                      (step) =>
-                                          step.label.startsWith('Extra time'),
-                                    ),
-                                    'Extra time',
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(day.steps.first.start, style: light.labelMedium),
-                      Text(
-                        day.steps.last.end ?? day.steps.last.start,
-                        style: light.labelMedium,
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 16),
-                const _Legend(),
-              ],
+          const SizedBox(height: 2),
+          Semantics(
+            header: true,
+            child: Text(
+              multi
+                  ? local?.group(1) ?? itinerary.heading
+                  : '${day.steps.first.start} to ${day.steps.last.end ?? day.steps.last.start}',
+              style: multi ? text.headlineSmall : text.headlineMedium,
             ),
           ),
+          const SizedBox(height: 18),
+          if (multi)
+            LayoutBuilder(
+              builder: (context, constraints) => Wrap(
+                spacing: 10,
+                runSpacing: 16,
+                children: [
+                  for (final day in itinerary.days)
+                    SizedBox(
+                      width: (constraints.maxWidth - 20) / 3,
+                      child: _SmallDay(day),
+                    ),
+                ],
+              ),
+            )
+          else ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: SizedBox(
+                height: 112,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      bottom: 12,
+                      child: DayArc(segments: day.segments),
+                    ),
+                    Positioned(
+                      left: 40,
+                      right: 40,
+                      bottom: 0,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          children: [
+                            figure(day.total((step) => step.isVisit), 'Visits'),
+                            figure(
+                              day.total(
+                                (step) => step._kind == _StepKind.travel,
+                              ),
+                              'Travel',
+                            ),
+                            figure(
+                              day.total(
+                                (step) => step.label.startsWith('Extra time'),
+                              ),
+                              'Extra time',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(day.steps.first.start, style: text.labelMedium),
+                Text(
+                  day.steps.last.end ?? day.steps.last.start,
+                  style: text.labelMedium,
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 16),
+          const _Legend(),
         ],
       ),
     );
@@ -483,7 +387,7 @@ class _SmallDay extends StatelessWidget {
               Text(
                 _shortDate(day.header!),
                 textScaler: TextScaler.noScaling,
-                style: text.titleSmall?.copyWith(color: AppColors.white),
+                style: text.titleSmall,
               ),
             ],
           ),
@@ -494,7 +398,9 @@ class _SmallDay extends StatelessWidget {
             fit: BoxFit.scaleDown,
             child: Text(
               '${first.start} to ${last.end ?? last.start}',
-              style: text.labelSmall?.copyWith(color: AppColors.white),
+              style: text.labelSmall?.copyWith(
+                color: TripColors.of(context).text,
+              ),
             ),
           ),
       ],
@@ -514,7 +420,8 @@ class _Legend extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = Theme.of(
       context,
-    ).textTheme.labelMedium?.copyWith(color: AppColors.white, fontSize: 13);
+    ).textTheme.labelMedium?.copyWith(fontSize: 13);
+    final colors = TripColors.of(context);
 
     /// Builds one sample with its meaning.
     Widget item(Widget sample, String label) => Row(
@@ -538,8 +445,8 @@ class _Legend extends StatelessWidget {
       spacing: 20,
       runSpacing: 4,
       children: [
-        item(line(AppColors.secondary, 7), 'Visits'),
-        item(line(AppColors.white, 2), 'Travel'),
+        item(line(colors.link, 7), 'Visits'),
+        item(line(colors.text, 2), 'Travel'),
         item(
           Row(
             children: [
@@ -548,8 +455,8 @@ class _Legend extends StatelessWidget {
                   width: 2.5,
                   height: 2.5,
                   margin: const EdgeInsets.symmetric(horizontal: 1),
-                  decoration: const BoxDecoration(
-                    color: AppColors.white,
+                  decoration: BoxDecoration(
+                    color: colors.secondaryText,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -563,58 +470,96 @@ class _Legend extends StatelessWidget {
 }
 
 class _DayCard extends StatelessWidget {
-  const _DayCard({required this.header, required this.photo});
+  const _DayCard({required this.header, required this.number});
 
   final String header;
-  final Widget photo;
+  final int number;
 
-  /// Builds the photo at the start of a day with its date and route.
+  /// Builds the card at the start of a day with its date, start and end.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final route = header.split(' · ').skip(1).join(' · ');
+    final colors = TripColors.of(context);
+    var route = header.split(' · ').skip(1).join(' · ');
     final limit = RegExp(r'^(.*) \((limit .*)\)$').firstMatch(route);
+    if (limit != null) route = limit[1]!;
+    final ends = route.split(' → ');
+    final timeWidth = MediaQuery.textScalerOf(context).scale(56);
+
+    /// Builds the start or the end of the day on a line of its own.
+    Widget end(String label, String value) {
+      final match = RegExp(r'^(\d{1,2}:\d{2}) (.+)$').firstMatch(value);
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 46, child: Text(label, style: text.bodySmall)),
+          SizedBox(
+            width: timeWidth,
+            child: Text(
+              match?[1] ?? '',
+              style: text.titleSmall?.copyWith(
+                fontSize: 14.5,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          Expanded(child: Text(match?[2] ?? value, style: text.labelMedium)),
+        ],
+      );
+    }
+
     return MergeSemantics(
       child: Semantics(
         header: true,
-        child: ClipRRect(
-          borderRadius: AppRadii.photoAll,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 168),
-            child: Stack(
-              alignment: Alignment.bottomLeft,
-              children: [
-                Positioned.fill(child: photo),
-                const Positioned.fill(child: TripTextScrim()),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 60, 20, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _shortDate(header),
-                        style: text.headlineMedium?.copyWith(
-                          color: AppColors.white,
-                        ),
-                      ),
-                      Text(
-                        limit?[1] ?? route,
-                        style: text.labelMedium?.copyWith(
-                          color: AppColors.white,
-                        ),
-                      ),
-                      if (limit != null)
+        child: TripCard(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          'L${limit[2]!.substring(1)}',
-                          style: text.labelSmall?.copyWith(
-                            color: AppColors.white,
-                          ),
+                          'Day $number',
+                          style: text.labelMedium?.copyWith(color: colors.link),
                         ),
-                    ],
+                        Text(_shortDate(header), style: text.headlineSmall),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
+                  if (limit != null)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.surface2,
+                        borderRadius: AppRadii.pillAll,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        child: Text(
+                          'L${limit[2]!.substring(1)}',
+                          style: text.labelSmall,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Divider(),
+              ),
+              if (ends.length == 2) ...[
+                end('From', ends[0]),
+                const SizedBox(height: 6),
+                end('To', ends[1]),
+              ] else
+                Text(route, style: text.labelMedium),
+            ],
           ),
         ),
       ),
@@ -647,6 +592,16 @@ class _Timeline extends StatelessWidget {
   }
 }
 
+/// Writes a length of time such as "1 hr 15 min".
+String _duration(double minutes) {
+  final total = minutes.round();
+  if (total < 1) return 'Under 1 min';
+  return [
+    if (total >= 60) '${total ~/ 60} hr',
+    if (total % 60 > 0) '${total % 60} min',
+  ].join(' ');
+}
+
 class _TimelineRow extends StatelessWidget {
   const _TimelineRow({
     required this.step,
@@ -664,18 +619,19 @@ class _TimelineRow extends StatelessWidget {
 
   static const _railWidth = 30.0;
 
-  /// Builds one step with its time, marker and text. The rail lies behind the
-  /// row and takes its height, so the row is measured only once.
+  /// Builds one step. A visit is a card with its length and the icon of its
+  /// kind. Travel and waiting are quiet lines with their length at the end.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final colors = TripColors.of(context);
     final visit = step.isVisit;
     final end = step._kind == _StepKind.start || step._kind == _StepKind.finish;
-    final major = visit || end;
+    final travel = step._kind == _StepKind.travel;
     final (title, note) = step.titleAndNote;
     final timeWidth = MediaQuery.textScalerOf(context).scale(56);
     final time = step.end == null ? step.start : '${step.start} to ${step.end}';
+    final length = step.end == null ? null : _duration(step.minutes);
     const tabular = [FontFeature.tabularFigures()];
 
     final marker = visit
@@ -698,21 +654,116 @@ class _TimelineRow extends StatelessWidget {
             width: 26,
             height: 26,
             color: colors.background,
-            child: Icon(step.icon, size: 16, color: colors.secondaryText),
+            child: Icon(
+              step.icon,
+              size: travel ? 18 : 16,
+              color: travel ? colors.text : colors.secondaryText,
+            ),
           );
+
+    final Widget body;
+    if (visit) {
+      body = TripCard(
+        radius: AppRadii.fieldAll,
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: text.titleSmall),
+                  if (note != null) Text(note, style: text.bodySmall),
+                  if (length != null) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          TripIcons.clock,
+                          size: 15,
+                          color: colors.secondaryText,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(length, style: text.labelMedium),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: colors.messageTint,
+                borderRadius: AppRadii.thumbAll,
+              ),
+              child: Icon(
+                spot?.icon ?? TripIcons.place,
+                size: 20,
+                color: colors.link,
+              ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      body = Padding(
+        padding: EdgeInsets.only(
+          left: 14,
+          right: 12,
+          top: end ? 8 : 6,
+          bottom: end ? 8 : 6,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: end
+                    ? text.titleSmall
+                    : travel
+                    ? text.labelMedium
+                    : text.bodySmall,
+              ),
+            ),
+            if (length != null) ...[
+              const SizedBox(width: 10),
+              Text(
+                length,
+                style: (travel ? text.titleSmall : text.bodySmall)?.copyWith(
+                  fontSize: 13.5,
+                  fontFeatures: tabular,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    /// Builds one half of the rail, left out before the first and after the
+    /// last step.
+    Widget rail(bool shown) => Expanded(
+      child: shown
+          ? ColoredBox(color: colors.surface3, child: const SizedBox(width: 2))
+          : const SizedBox(width: 2),
+    );
 
     return MergeSemantics(
       child: Stack(
         children: [
           PositionedDirectional(
             start: timeWidth + _railWidth / 2 - 1,
-            top: isFirst ? 22 : 0,
-            bottom: isLast ? 22 : 0,
+            top: 0,
+            bottom: 0,
             width: 2,
-            child: ColoredBox(color: colors.surface3),
+            child: Column(children: [rail(!isFirst), rail(!isLast)]),
           ),
           Padding(
-            padding: EdgeInsets.symmetric(vertical: visit ? 11 : 4),
+            padding: EdgeInsets.symmetric(vertical: visit ? 6 : 1),
             child: Row(
               children: [
                 SizedBox(
@@ -725,8 +776,12 @@ class _TimelineRow extends StatelessWidget {
                       children: [
                         Text(
                           step.start,
-                          style: (major ? text.titleSmall : text.bodySmall)
-                              ?.copyWith(fontSize: 14.5, fontFeatures: tabular),
+                          style:
+                              (visit || end ? text.titleSmall : text.bodySmall)
+                                  ?.copyWith(
+                                    fontSize: 14.5,
+                                    fontFeatures: tabular,
+                                  ),
                         ),
                         if (visit && step.end != null)
                           Text(
@@ -744,25 +799,7 @@ class _TimelineRow extends StatelessWidget {
                   child: Center(child: marker),
                 ),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: major ? text.titleSmall : text.bodySmall,
-                      ),
-                      if (note != null) Text(note, style: text.bodySmall),
-                    ],
-                  ),
-                ),
-                if (spot case final spot?) ...[
-                  const SizedBox(width: 12),
-                  TripThumbnail(
-                    size: 60,
-                    child: PlacePhotoView(place: spot.place, icon: spot.icon),
-                  ),
-                ],
+                Expanded(child: body),
               ],
             ),
           ),

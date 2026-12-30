@@ -118,27 +118,42 @@ class ApiService {
     }
 
     if (response.requestId != request.requestId) {
-      logFailure('Rejected reply', 'The conversation response used an unexpected request ID.');
+      logFailure(
+        'Rejected reply',
+        'The conversation response used an unexpected request ID.',
+      );
       throw const ApiException(_unreadableReply);
     }
 
     if (response.chatId != request.chatId) {
-      logFailure('Rejected reply', 'The conversation response used an unexpected chat ID.');
+      logFailure(
+        'Rejected reply',
+        'The conversation response used an unexpected chat ID.',
+      );
       throw const ApiException(_unreadableReply);
     }
 
     if (response.turnId != request.turnId) {
-      logFailure('Rejected reply', 'The conversation response used an unexpected turn ID.');
+      logFailure(
+        'Rejected reply',
+        'The conversation response used an unexpected turn ID.',
+      );
       throw const ApiException(_unreadableReply);
     }
 
     if (response.acceptedTravellerMessageId != request.travellerMessageId) {
-      logFailure('Rejected reply', 'The server accepted an unexpected traveller message.');
+      logFailure(
+        'Rejected reply',
+        'The server accepted an unexpected traveller message.',
+      );
       throw const ApiException(_unreadableReply);
     }
 
     if (response.contextRevision < request.expectedContextRevision) {
-      logFailure('Rejected reply', 'The server returned an outdated travel context.');
+      logFailure(
+        'Rejected reply',
+        'The server returned an outdated travel context.',
+      );
       throw const ApiException(_unreadableReply);
     }
 
@@ -274,10 +289,7 @@ class ApiService {
       final idToken = await user.getIdToken(forceRefresh);
 
       if (idToken == null || idToken.trim().isEmpty) {
-        throw const ApiException(
-          _signInUnconfirmed,
-          statusCode: 401,
-        );
+        throw const ApiException(_signInUnconfirmed, statusCode: 401);
       }
 
       return idToken.trim();

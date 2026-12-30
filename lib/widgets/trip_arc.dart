@@ -36,13 +36,15 @@ class DayArc extends StatelessWidget {
   Widget build(BuildContext context) => ExcludeSemantics(
     child: CustomPaint(
       size: Size.infinite,
-      painter: _DayArcPainter(segments, small),
+      painter: _DayArcPainter(segments, small, TripColors.of(context)),
     ),
   );
 }
 
 class _DayArcPainter extends CustomPainter {
-  const _DayArcPainter(this.segments, this.small);
+  const _DayArcPainter(this.segments, this.small, this.colors);
+
+  final TripColors colors;
 
   final List<ArcSegment> segments;
   final bool small;
@@ -52,7 +54,17 @@ class _DayArcPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final total = segments.fold(0.0, (sum, part) => sum + part.minutes);
-    if (total <= 0) return;
+    if (total <= 0) {
+      canvas.drawPath(
+        _halfOval(size, small ? 4 : 14),
+        Paint()
+          ..color = colors.surface3
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 1.8,
+      );
+      return;
+    }
     final metric = _halfOval(size, small ? 4 : 14).computeMetrics().first;
     final gap = small ? 1.6 : 3.0;
     final wide = small ? 5.0 : 9.0;
@@ -69,7 +81,7 @@ class _DayArcPainter extends CustomPainter {
           canvas.drawPath(
             metric.extractPath(start + inset, end - inset),
             Paint()
-              ..color = AppColors.secondary
+              ..color = colors.link
               ..style = PaintingStyle.stroke
               ..strokeCap = StrokeCap.round
               ..strokeWidth = wide,
@@ -82,7 +94,7 @@ class _DayArcPainter extends CustomPainter {
           canvas.drawPath(
             metric.extractPath(start + gap, math.max(start + gap, end - gap)),
             Paint()
-              ..color = AppColors.white
+              ..color = colors.text
               ..style = PaintingStyle.stroke
               ..strokeCap = StrokeCap.round
               ..strokeWidth = small ? 1.8 : 2.4,
@@ -95,23 +107,23 @@ class _DayArcPainter extends CustomPainter {
             canvas.drawCircle(
               point.position,
               small ? .9 : 1.3,
-              Paint()..color = AppColors.white,
+              Paint()..color = colors.secondaryText,
             );
           }
       }
     }
 
     for (final (centre, number) in labels) {
-      canvas.drawCircle(centre, 12, Paint()..color = AppColors.white);
+      canvas.drawCircle(centre, 12, Paint()..color = colors.text);
       final text = TextPainter(
         textDirection: TextDirection.ltr,
         text: TextSpan(
           text: '$number',
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: AppTheme.font,
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: colors.background,
           ),
         ),
       )..layout();

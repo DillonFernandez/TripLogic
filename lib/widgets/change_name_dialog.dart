@@ -88,7 +88,7 @@ class _ChangeNameDialogState extends State<ChangeNameDialog> {
   /// Builds the dialog, which cannot be closed while the name is being saved.
   @override
   Widget build(BuildContext context) => TripDialog(
-    photo: TripPhoto.sigiriyaGarden,
+    photo: TripPhoto.caveShrine,
     icon: TripIcons.name,
     title: 'Change name',
     busy: _busy,

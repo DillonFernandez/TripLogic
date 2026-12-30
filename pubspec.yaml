@@ -72,7 +72,10 @@ flutter:
     - lib/assets/images/startup/icons8-facebook.svg
     - lib/assets/images/startup/icons8-google.svg
     - lib/assets/images/startup/app_icon.png
-    - lib/assets/images/photos/
+    - lib/assets/images/photos/popup_banners/
+    - lib/assets/images/photos/preferences/
+    - lib/assets/images/photos/screens/
+    - lib/assets/images/photos/trips/
 
   # Fonts for the text and for the icons.
   fonts:

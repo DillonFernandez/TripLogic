@@ -2,10 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
-import 'package:trip_logic/theme/trip_icons.dart';
-import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/trip_arc.dart';
-import 'package:trip_logic/widgets/trip_spots.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 class RemovalOption {
@@ -24,6 +21,7 @@ class RouteWarning {
     required this.explanation,
     required this.options,
     required this.closing,
+    this.intro = '',
   });
 
   final String needed;
@@ -32,6 +30,7 @@ class RouteWarning {
   final String explanation;
   final List<RemovalOption> options;
   final String closing;
+  final String intro;
 
   static const _time = r'((?:\d+ (?:hr|min|sec) ?)+)';
   static final _summary = RegExp(
@@ -42,19 +41,20 @@ class RouteWarning {
     '^Remove (.+) to save $_time\\. (The best remaining order .+)\$',
   );
 
-  /// Reads the warning from the backend's text. It returns null when the text
+  /// Reads the warning from the backend's text, keeping words before it apart.
+  /// It returns null when the text
   /// looks different from what is expected, so that it can be shown as it is.
   static RouteWarning? parse(String text) {
     final lines = [
       for (final line in text.split('\n'))
         if (line.trim().isNotEmpty) line.trim(),
     ];
-    if (lines.isEmpty) return null;
-    final summary = _summary.firstMatch(lines.first);
-    if (summary == null) return null;
+    final start = lines.indexWhere(_summary.hasMatch);
+    if (start < 0) return null;
+    final summary = _summary.firstMatch(lines[start])!;
     final options = <RemovalOption>[];
     final closing = <String>[];
-    for (final line in lines.skip(1)) {
+    for (final line in lines.skip(start + 1)) {
       if (line == 'Removal options') continue;
       final option = _option.firstMatch(line);
       if (option != null) {
@@ -67,12 +67,13 @@ class RouteWarning {
       needed: summary[1]!.trim(),
       available: summary[2]!.trim(),
       more: summary[3]!.trim(),
-      explanation: lines.first.replaceFirst(
+      explanation: lines[start].replaceFirst(
         RegExp(r' You need [^.]* more\.$'),
         '',
       ),
       options: options,
       closing: closing.join('\n\n'),
+      intro: lines.take(start).join('\n\n'),
     );
   }
 
@@ -92,16 +93,12 @@ class RouteWarning {
 }
 
 class RouteWarningView extends StatelessWidget {
-  const RouteWarningView({
-    super.key,
-    required this.warning,
-    this.spots = const {},
-  });
+  const RouteWarningView({super.key, required this.warning});
 
   final RouteWarning warning;
-  final Map<String, TripSpot> spots;
 
-  /// Builds the card with the arc, then the stops that could be removed.
+  /// Builds the card with the arc, then one card with the stops that could be
+  /// removed.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -204,59 +201,38 @@ class RouteWarningView extends StatelessWidget {
           const SizedBox(height: 26),
           const TripSectionTitle('Removal options'),
           const SizedBox(height: 14),
-          for (final (index, option) in warning.options.indexed) ...[
-            if (index > 0)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 13),
-                child: Divider(indent: 86),
-              ),
-            MergeSemantics(
-              child: Row(
-                children: [
-                  TripThumbnail(
-                    size: 72,
-                    child: _picture(context, option.name),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Remove ${option.name}', style: text.titleSmall),
-                        Text(option.effect, style: text.bodySmall),
-                        const SizedBox(height: 4),
-                        TripStatusLine(
-                          'Saves ${option.saves}',
-                          status: AppStatus.success,
-                          markSize: 15,
-                        ),
-                      ],
+          TripCard(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, option) in warning.options.indexed) ...[
+                  if (index > 0) const Divider(),
+                  MergeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Remove ${option.name}', style: text.titleSmall),
+                          const SizedBox(height: 2),
+                          Text(option.effect, style: text.bodySmall),
+                          const SizedBox(height: 8),
+                          TripStatusLine(
+                            'Saves ${option.saves}',
+                            status: AppStatus.success,
+                            markSize: 15,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
-          ],
+          ),
         ],
       ],
-    );
-  }
-
-  /// The photo of a stop, or of the first one when several are named. A stop
-  /// without coordinates gets a neutral picture.
-  Widget _picture(BuildContext context, String name) {
-    final spot =
-        spots[name] ??
-        spots.entries
-            .where((entry) => name.startsWith(entry.key))
-            .firstOrNull
-            ?.value;
-    if (spot != null) return PlacePhotoView(place: spot.place, icon: spot.icon);
-
-    final colors = TripColors.of(context);
-    return ColoredBox(
-      color: colors.surface2,
-      child: Icon(TripIcons.place, color: colors.secondaryText),
     );
   }
 }

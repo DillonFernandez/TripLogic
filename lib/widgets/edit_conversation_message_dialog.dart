@@ -62,7 +62,7 @@ class _MessageSheet extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const TripBanner(photo: TripPhoto.kandyLake, icon: TripIcons.chat),
+          const TripBanner(photo: TripPhoto.bodhisattva, icon: TripIcons.chat),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
             child: Column(
@@ -130,7 +130,7 @@ class _EditConversationMessageDialogState
   /// Builds the dialog and warns that all later messages will be removed.
   @override
   Widget build(BuildContext context) => TripDialog(
-    photo: TripPhoto.kandyLake,
+    photo: TripPhoto.missionHouse,
     icon: TripIcons.edit,
     title: 'Edit message',
     actionLabel: 'Save',

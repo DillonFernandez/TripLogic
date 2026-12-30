@@ -4,33 +4,41 @@ import 'package:flutter/material.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
-import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 class TripSummary {
-  const TripSummary(this.searches, this.details, this.closing);
+  const TripSummary(
+    this.searches,
+    this.details,
+    this.closing, {
+    this.intro = '',
+  });
 
   final List<(String, List<String>)> searches;
   final List<(String?, String)> details;
   final String closing;
+  final String intro;
 
   /// Returns the first detail with one of these labels.
   String? operator [](String label) =>
       details.where((item) => item.$1 == label).firstOrNull?.$2;
 
   /// Reads the summary from the backend's plain text. A detail without a label
-  /// keeps its full line. It returns null when the text looks different from
+  /// keeps its full line, and words before the summary are kept apart. It returns null when the text looks different from
   /// what is expected, so that it can be shown as it is.
   static TripSummary? parse(String text) {
     final lines = text.split('\n').map((line) => line.trimRight()).toList();
-    if (lines.first.trim() != 'Please confirm these trip details:') return null;
+    final heading = lines.indexWhere(
+      (line) => line.trim() == 'Please confirm these trip details:',
+    );
+    if (heading < 0) return null;
     final searches = <(String, List<String>)>[];
     final details = <(String?, String)>[];
     final closing = <String>[];
     var section = '';
 
-    for (final raw in lines.skip(1)) {
+    for (final raw in lines.skip(heading + 1)) {
       final line = raw.trim();
       if (line.isEmpty) continue;
       if (line == 'Trip details') {
@@ -69,47 +77,13 @@ class TripSummary {
       }
     }
     if (searches.isEmpty && details.isEmpty) return null;
-    return TripSummary(searches, details, closing.join('\n'));
+    return TripSummary(
+      searches,
+      details,
+      closing.join('\n'),
+      intro: lines.take(heading).join('\n').trim(),
+    );
   }
-}
-
-/// A bundled photo that fits a wish such as "temples", or null.
-TripPhoto? interestPhoto(String text) {
-  final value = text.toLowerCase();
-
-  /// Whether the wish matches this pattern.
-  bool has(String pattern) => RegExp(pattern).hasMatch(value);
-  if (has('italian|chinese|thai|japanese|western')) return null;
-  if (has('kovil|hindu')) return TripPhoto.kovil;
-  if (has('temple|buddh|stupa|religio|pilgrim|spiritual')) {
-    return TripPhoto.ruins;
-  }
-  if (has('museum|galler|\\bart\\b|heritage|histor|cultur')) {
-    return TripPhoto.museum;
-  }
-  if (has('wildlife|safari|national park|animal|zoo|bird')) {
-    return TripPhoto.wildlife;
-  }
-  if (has('garden|park|botanic|lake')) return TripPhoto.garden;
-  if (has('waterfall|falls')) return TripPhoto.waterfall;
-  if (has('seafood|fish|crab')) return TripPhoto.seafood;
-  if (has('indian|vegetarian|vegan|thali|dosa')) return TripPhoto.thali;
-  if (has('sri lankan|\\brice\\b|curry|local food')) return TripPhoto.rice;
-  if (has('restaurant|cuisine|food|lunch|dinner|breakfast|caf|meal|dining')) {
-    return TripPhoto.curries;
-  }
-  if (has('hotel|resort|villa|guest|hostel|stay|accommodation|lodg')) {
-    return TripPhoto.hotel;
-  }
-  if (has('beach|coast|surf|island')) return TripPhoto.palms;
-  if (has('hik|mountain|hill|trek|view|nature|scener|forest')) {
-    return TripPhoto.ella;
-  }
-  if (has('\\btea\\b')) return TripPhoto.tea;
-  if (has('landmark|attraction|sight|fort|ruin|archaeolog')) {
-    return TripPhoto.sigiriyaGarden;
-  }
-  return null;
 }
 
 class TripSummaryCard extends StatelessWidget {
@@ -117,10 +91,12 @@ class TripSummaryCard extends StatelessWidget {
     super.key,
     required this.summary,
     required this.destination,
+    this.title,
   });
 
   final TripSummary summary;
   final String? destination;
+  final String? title;
 
   static const _shownAbove = {
     'Date',
@@ -146,8 +122,6 @@ class TripSummaryCard extends StatelessWidget {
                     item.$1 == 'Final arrival deadline'))
           item,
     ];
-    final kandy = destination?.toLowerCase().contains('kandy') ?? false;
-
     return ClipRRect(
       borderRadius: AppRadii.photoAll,
       child: ColoredBox(
@@ -161,13 +135,11 @@ class TripSummaryCard extends StatelessWidget {
                 alignment: Alignment.bottomLeft,
                 children: [
                   Positioned.fill(
-                    child: kandy
-                        ? const TripPhotoView(TripPhoto.kandyLake)
-                        : DestinationPhoto(
-                            destination: destination,
-                            fallback: TripPhoto.hills,
-                            large: true,
-                          ),
+                    child: DestinationPhoto(
+                      destination: destination,
+                      title: title,
+                      alignment: const Alignment(0, -.25),
+                    ),
                   ),
                   const Positioned.fill(child: TripTextScrim()),
                   Padding(
@@ -185,7 +157,11 @@ class TripSummaryCard extends StatelessWidget {
                         Semantics(
                           header: true,
                           child: Text(
-                            date ?? 'Dates not set',
+                            date == null
+                                ? 'Dates not set'
+                                : date.length > 24
+                                ? date.replaceFirst(' to ', ' to\n')
+                                : date,
                             style: text.headlineMedium?.copyWith(
                               color: AppColors.white,
                               fontSize: 26,
@@ -220,8 +196,8 @@ class TripSummaryCard extends StatelessWidget {
                     for (final (index, search) in summary.searches.indexed) ...[
                       if (index > 0)
                         const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 10),
-                          child: Divider(indent: 62),
+                          padding: EdgeInsets.symmetric(vertical: 11),
+                          child: Divider(indent: 35),
                         ),
                       _SearchRow(title: search.$1, lines: search.$2),
                     ],
@@ -345,7 +321,7 @@ class _SearchRow extends StatelessWidget {
   final String title;
   final List<String> lines;
 
-  /// Builds one search with a picture of what it looks for.
+  /// Builds one search with the icon of its kind.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -355,16 +331,18 @@ class _SearchRow extends StatelessWidget {
         ?.substring(10)
         .replaceFirst(RegExp(r', Sri Lanka$'), '');
     final rest = lines.where((line) => !line.startsWith('Location: '));
-    final wishes = rest.join(' ');
     return MergeSemantics(
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TripThumbnail(
-            child: TripPhotoView(
-              interestPhoto(wishes) ??
-                  interestPhoto(title) ??
-                  TripPhoto.sigiriyaGarden,
-            ),
+          Icon(
+            switch (title) {
+              'Hotels' => TripIcons.bed,
+              'Restaurants' => TripIcons.food,
+              _ => TripIcons.camera,
+            },
+            size: 21,
+            color: TripColors.of(context).secondaryText,
           ),
           const SizedBox(width: 14),
           Expanded(

@@ -70,15 +70,10 @@ class TripIcons {
   static const IconData info = IconData(0xe2ce, fontFamily: 'Phosphor');
   static const IconData tree = IconData(0xe6da, fontFamily: 'Phosphor');
   static const IconData museum = IconData(0xe0b4, fontFamily: 'Phosphor');
-  static const IconData image = IconData(0xe2ca, fontFamily: 'Phosphor');
   static const IconData coffee = IconData(0xe1c2, fontFamily: 'Phosphor');
   static const IconData heart = IconData(0xe2a8, fontFamily: 'Phosphor');
   static const IconData checklist = IconData(0xeadc, fontFamily: 'Phosphor');
   static const IconData camera = IconData(0xe10e, fontFamily: 'Phosphor');
-
-  static const IconData waves = IconData(0xe6de, fontFamily: 'Phosphor');
-  static const IconData mountains = IconData(0xe7ae, fontFamily: 'Phosphor');
-  static const IconData fish = IconData(0xe728, fontFamily: 'Phosphor');
 
   static const IconData heartFill = IconData(
     0xe2a8,

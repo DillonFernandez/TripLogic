@@ -12,6 +12,7 @@ import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/auth_shell.dart' show noTransitionRoute;
+import 'package:trip_logic/widgets/exit_guard.dart';
 import 'package:trip_logic/widgets/trip_dialog.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
@@ -46,10 +47,7 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
       showDialog<void>(
         context: context,
         builder: (dialogContext) => TripDialog(
-          photo: Theme.of(dialogContext).brightness == Brightness.dark
-              ? TripPhoto.lighthouseDusk
-              : TripPhoto.lighthouse,
-          alignment: const Alignment(0, .7),
+          photo: TripPhoto.negomboFort,
           icon: TripIcons.shield,
           title: 'Accept Terms & Privacy first',
           message:
@@ -85,21 +83,20 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
     super.dispose();
   }
 
-  /// Builds the headline over the photo and the panel with the slider. The top
-  /// of the photo fades into the sky, which leaves a calm area for the
-  /// headline, and the page scrolls when the text is too large for the screen.
+  /// Builds the headline over the photo and the panel with the slider. The page
+  /// scrolls when the text is too large for the screen.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final colors = TripColors.of(context);
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    final page = AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.overlayStyle(context),
       child: Scaffold(
         body: Stack(
           fit: StackFit.expand,
           children: [
-            const TripSkyPhoto(TripPhoto.bridgeTall, sky: Color(0xFFD9E3EC)),
+            const TripHeadlinePhoto(TripPhoto.bridgeTall),
             SafeArea(
               child: LayoutBuilder(
                 builder: (_, constraints) => SingleChildScrollView(
@@ -164,6 +161,7 @@ class _SplashIntroPageState extends State<SplashIntroPage> {
         ),
       ),
     );
+    return ExitGuard(child: page);
   }
 }
 

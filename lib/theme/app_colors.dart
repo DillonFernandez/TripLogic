@@ -131,19 +131,18 @@ enum AppStatus {
 }
 
 enum ProfileSwatch {
-  mint(Color(0xFFD9E2DD), Color(0xFF254D3E)),
-  sky(Color(0xFFD9DFE6), Color(0xFF284563)),
-  sand(Color(0xFFE3DED3), Color(0xFF624A22)),
-  lavender(Color(0xFFE0DCE4), Color(0xFF48395C)),
-  rose(Color(0xFFE4DADB), Color(0xFF613846));
+  blue(AppColors.primary),
+  indigo(Color(0xFF5A4BD6)),
+  violet(Color(0xFF8B44C2)),
+  ocean(Color(0xFF0A729F)),
+  teal(Color(0xFF0B7A70));
 
-  const ProfileSwatch(this.light, this.dark);
+  const ProfileSwatch(this.color);
 
-  final Color light;
-  final Color dark;
+  final Color color;
 
-  /// The avatar colour for the light or dark theme. The order of the colours
-  /// must stay the same, because each account saves the position of its choice.
-  Color background(Brightness brightness) =>
-      brightness == Brightness.dark ? dark : light;
+  /// The colour of an account, worked out from its ID, so it is the same
+  /// after signing out, restarting or reinstalling, and on every phone.
+  static ProfileSwatch of(String uid) =>
+      values[uid.codeUnits.fold(0, (sum, unit) => sum + unit) % values.length];
 }

@@ -723,7 +723,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
             }
 
             return TripDialog(
-              photo: TripPhoto.lighthouse,
+              photo: TripPhoto.oldOffices,
               icon: TripIcons.email,
               title: 'Change email',
               message:
@@ -819,7 +819,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       builder: (dialogContext) {
         final text = Theme.of(dialogContext).textTheme;
         return TripDialog(
-          photo: TripPhoto.palms,
+          photo: TripPhoto.church,
           icon: TripIcons.key,
           title: 'Reset password',
           message: 'A password reset link will be sent to:',
@@ -901,7 +901,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   Future<void> _showLogoutDialog() async {
     final shouldLogout = await confirmTripAction(
       context,
-      photo: TripPhoto.lighthouse,
+      photo: TripPhoto.wewaSunset,
       icon: TripIcons.logout,
       title: 'Log out?',
       message: 'You will need to log in again to access your account.',
@@ -945,7 +945,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   Future<void> _showDeleteAccountDialog() async {
     final confirmed = await confirmTripAction(
       context,
-      photo: TripPhoto.sigiriya,
+      photo: TripPhoto.riverMouth,
       icon: TripIcons.delete,
       title: 'Delete account?',
       message:

@@ -46,22 +46,35 @@ class ForecastPlace {
 }
 
 class TripForecast {
-  const TripForecast(this.places, this.notes);
+  const TripForecast(this.places, this.notes, {this.title = _heading});
 
   final List<ForecastPlace> places;
   final List<String> notes;
+  final String title;
 
   static const _heading = 'Trip forecast';
+  static const _todayHeading = "Today's weather";
+  static final _todayPlace = RegExp(r'^([^:]+): (.+)$');
   static final _day = RegExp(r'^([A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}): (.+)$');
   static final _temperature = RegExp(r'^(-?[\d.]+(?: to -?[\d.]+)?) °C$');
   static final _rain = RegExp(r'^up to ([\d.]+%) precipitation chance$');
 
   /// Takes the forecast out of a message. It returns the remaining text and
-  /// the forecast, which is null when the message has none.
-  static (String, TripForecast?) take(String text, Object? data) {
+  /// the forecast, which is null when the message has none. The figures of a
+  /// weather answer keep the whole text above their card.
+  static (String, TripForecast?) take(
+    String text,
+    Object? data, [
+    Object? answer,
+  ]) {
     final lines = text.split('\n');
     final start = lines.indexWhere((line) => line.trim().startsWith(_heading));
-    if (start < 0) return (text, _fromData(data, const []));
+    if (start < 0) {
+      final asked = _fromData(answer, const [], title: 'Weather');
+      if (asked != null) return (text, asked);
+      final saved = _fromData(data, const []);
+      return saved != null ? (text, saved) : _takeToday(text);
+    }
     var end = lines.indexWhere((line) => line.trim().isEmpty, start + 1);
     if (end < 0) end = lines.length;
 
@@ -86,15 +99,43 @@ class TripForecast {
       }
       places.last.days.add(_readDay(day[1]!, day[2]!));
     }
-    final rest = [
-      ...lines.take(start),
-      ...lines.skip(end),
-    ].join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+    final rest = _without(lines, start, end);
     final saved = _fromData(data, notes);
     if (saved != null) return (rest, saved);
     if (places.isEmpty) return (text, null);
     return (rest, TripForecast(places, notes));
   }
+
+  /// Takes out today's weather, which is shown while the visit date is still
+  /// unknown. Each place has one line, followed by the request for a date.
+  static (String, TripForecast?) _takeToday(String text) {
+    final lines = text.split('\n');
+    final start = lines.indexWhere((line) => line.trim() == _todayHeading);
+    if (start < 0) return (text, null);
+    var end = lines.indexWhere((line) => line.trim().isEmpty, start + 1);
+    if (end < 0) end = lines.length;
+
+    final places = <ForecastPlace>[];
+    final notes = <String>[];
+    for (final line in lines.sublist(start + 1, end)) {
+      if (_todayPlace.firstMatch(line.trim()) case final match?) {
+        places.add(ForecastPlace(match[1]!, [_readDay('Today', match[2]!)]));
+      } else {
+        notes.add(line.trim());
+      }
+    }
+    if (places.isEmpty) return (text, null);
+    return (
+      _without(lines, start, end),
+      TripForecast(places, notes, title: _todayHeading),
+    );
+  }
+
+  /// Joins the lines around the part that became a card.
+  static String _without(List<String> lines, int start, int end) => [
+    ...lines.take(start),
+    ...lines.skip(end),
+  ].join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
 
   /// Reads one line such as "Rain · 21 to 26 °C · up to 63% precipitation
   /// chance".
@@ -125,7 +166,11 @@ class TripForecast {
 
   /// Reads the forecast that the backend saves next to the message. It is
   /// complete, while the text can be shortened.
-  static TripForecast? _fromData(Object? data, List<String> notes) {
+  static TripForecast? _fromData(
+    Object? data,
+    List<String> notes, {
+    String title = _heading,
+  }) {
     if (data is! List) return null;
     final places = <ForecastPlace>[
       for (final place in data)
@@ -142,7 +187,7 @@ class TripForecast {
     return TripForecast(places, [
       for (final note in notes)
         if (!note.contains('could not fit in this message')) note,
-    ]);
+    ], title: title);
   }
 
   /// Reads one saved day.
@@ -184,8 +229,18 @@ class TripForecast {
     if (day == null) return date;
     const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${weekdays[day.weekday - 1]} ${day.day} ${months[day.month - 1]}';
   }
@@ -226,7 +281,7 @@ class _TripForecastCardState extends State<TripForecastCard> {
         forecast.places.length == 1 && days.length == 1 && first.note == null;
     final open = _open && !single;
     final range = days.length == 1
-        ? first.label
+        ? (first.label == 'Today' ? '' : first.label)
         : '${_shortDay(first.label)} to ${_shortDay(days.last.label)}';
 
     return TripCard(
@@ -245,7 +300,7 @@ class _TripForecastCardState extends State<TripForecastCard> {
                     children: [
                       Semantics(
                         header: true,
-                        child: Text('Trip forecast', style: text.titleSmall),
+                        child: Text(forecast.title, style: text.titleSmall),
                       ),
                       Text(
                         [

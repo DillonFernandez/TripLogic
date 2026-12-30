@@ -26,6 +26,7 @@ import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/assistant_message.dart';
 import 'package:trip_logic/widgets/auth_shell.dart' show noTransitionRoute;
 import 'package:trip_logic/widgets/edit_conversation_message_dialog.dart';
+import 'package:trip_logic/widgets/exit_guard.dart';
 import 'package:trip_logic/widgets/location_request_view.dart';
 import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/profile_avatar_background.dart';
@@ -112,6 +113,7 @@ class _HomePageState extends State<HomePage> {
   final Set<String> _answeredTurnIds = {};
   _ChatEntry? _editingChat;
   _ChatEntry? _shownChat;
+  final List<_ChatEntry> _previousChats = [];
   final _resumingEdits = <String>{};
   late final AppLifecycleListener _appLifecycle;
   late final ScrollController _scrollController;
@@ -603,7 +605,7 @@ class _HomePageState extends State<HomePage> {
     final chosen = await showDialog<MapsLeg>(
       context: context,
       builder: (context) => TripDialog(
-        photo: TripPhoto.bridge,
+        photo: TripPhoto.hillTrain,
         icon: TripIcons.map,
         title: 'Ready to open Google Maps?',
         message:
@@ -884,10 +886,14 @@ class _HomePageState extends State<HomePage> {
   Future<void> _openStoredChat(
     _ChatEntry entry, {
     bool closeDrawer = false,
+    bool remember = true,
   }) async {
     if (closeDrawer) Navigator.of(context).pop();
     final index = _chatHistory.indexOf(entry);
     if (index < 0) return;
+    if (remember && !identical(entry, _selectedChat)) {
+      _previousChats.add(_selectedChat);
+    }
     setState(() => _selectedChatIndex = index);
     _watchSelectedTranscript();
     final user = FirebaseAuth.instance.currentUser;
@@ -1088,10 +1094,37 @@ class _HomePageState extends State<HomePage> {
 
   /// Shows an empty chat, reusing an unused one instead of adding another.
   void _startNewChat() {
-    setState(() => _selectedChatIndex = _blankChatIndex(_chatHistory));
-
-    _watchSelectedTranscript();
+    final previous = _selectedChat;
+    _showBlankChat();
+    if (!identical(previous, _selectedChat)) _previousChats.add(previous);
     Navigator.of(context).pop();
+  }
+
+  /// Opens the New Chat screen.
+  void _showBlankChat() {
+    setState(() => _selectedChatIndex = _blankChatIndex(_chatHistory));
+    _watchSelectedTranscript();
+  }
+
+  /// Handles Back on this page. It closes the side menu, returns to the chat
+  /// that was open before, or returns to the New Chat screen. It says no only
+  /// on the New Chat screen with nothing left to return to.
+  bool _goBack() {
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold?.isDrawerOpen ?? false) {
+      scaffold!.closeDrawer();
+      return true;
+    }
+    while (_previousChats.isNotEmpty) {
+      final entry = _previousChats.removeLast();
+      if (!identical(entry, _selectedChat) && _chatHistory.contains(entry)) {
+        unawaited(_openStoredChat(entry, remember: false));
+        return true;
+      }
+    }
+    if (_selectedMessages.isEmpty && _selectedChat.id == null) return false;
+    _showBlankChat();
+    return true;
   }
 
   /// Deletes a chat on the server and then from the list. A new chat opens when
@@ -1197,7 +1230,7 @@ class _HomePageState extends State<HomePage> {
   /// Asks for confirmation before a chat is deleted.
   Future<bool> _confirmDeleteChat() => confirmTripAction(
     context,
-    photo: TripPhoto.tea,
+    photo: TripPhoto.surf,
     icon: TripIcons.delete,
     title: 'Delete chat',
     message: 'Are you sure you want to delete this chat?',
@@ -1217,7 +1250,7 @@ class _HomePageState extends State<HomePage> {
     final result = await showDialog<String>(
       context: context,
       builder: (context) => TripDialog(
-        photo: TripPhoto.temple,
+        photo: TripPhoto.angurukaramulla,
         icon: TripIcons.chat,
         title: 'Chat actions',
         message: 'Choose what you want to do with this conversation.',
@@ -1390,7 +1423,7 @@ class _HomePageState extends State<HomePage> {
             }
 
             return TripDialog(
-              photo: TripPhoto.hills,
+              photo: TripPhoto.monastery,
               icon: TripIcons.edit,
               title: 'Rename chat',
               message: 'Give this conversation a clearer name.',
@@ -1539,6 +1572,7 @@ class _HomePageState extends State<HomePage> {
           child: Text(
             profileInitials(user?.displayName, user?.email),
             style: theme.textTheme.labelLarge?.copyWith(
+              color: user == null ? null : AppColors.white,
               fontWeight: FontWeight.w600,
               fontSize: size * .34,
             ),
@@ -1614,19 +1648,17 @@ class _HomePageState extends State<HomePage> {
         key: ValueKey(message.id),
         padding: const EdgeInsets.only(bottom: 22),
         child: loading && _isTurnInFlight(message.turnId)
-            ? AssistantRow(
-                child: Row(
-                  children: [
-                    const _ThinkingArc(),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Thinking...',
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: colors.secondaryText,
-                      ),
+            ? Row(
+                children: [
+                  const _ThinkingArc(),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Thinking...',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: colors.secondaryText,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1639,6 +1671,7 @@ class _HomePageState extends State<HomePage> {
                     showText: showText,
                     spots: spots,
                     destination: _selectedChat.travelContext.destination,
+                    title: _selectedChat.title,
                     selectedPlaceIds: (group) => _selectedChat
                         .travelContext
                         .requestGroups
@@ -1799,12 +1832,9 @@ class _HomePageState extends State<HomePage> {
               children: [
                 const Positioned.fill(
                   bottom: 6,
-                  child: TripSkyPhoto(
-                    TripPhoto.sigiriya,
-                    sky: Color(0xFFDDE2E3),
-                    horizon: .26,
-                    blend: .2,
-                    alignment: Alignment(0, .04),
+                  child: TripHeadlinePhoto(
+                    TripPhoto.temple,
+                    alignment: Alignment(.2, 0),
                   ),
                 ),
                 const Positioned.fill(child: TripPhotoFade(from: .62)),
@@ -2055,7 +2085,9 @@ class _HomePageState extends State<HomePage> {
 
   /// Builds the chat page with the side menu, messages and text box. The menu
   /// is built only when it opens, Android is told about it so Back closes it
-  /// first, and typing redraws only the send button.
+  /// first, and typing redraws only the send button. The New Chat screen shows
+  /// the profile button, and a long press on its title opens the chat actions.
+  /// With gesture navigation the left edge belongs to Back, not to the menu.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2074,13 +2106,16 @@ class _HomePageState extends State<HomePage> {
       title: entry.title,
     );
 
-    return Scaffold(
+    final page = Scaffold(
       key: _scaffoldKey,
       onDrawerChanged: (open) {
-        if (open) _messageFocus.unfocus();
-        SystemNavigator.setFrameworkHandlesBack(open);
+        if (!open) return;
+        _messageFocus.unfocus();
+        SystemNavigator.setFrameworkHandlesBack(true);
       },
       drawer: Builder(builder: _buildDrawer),
+      drawerEnableOpenDragGesture:
+          MediaQuery.systemGestureInsetsOf(context).left == 0,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: AppTheme.overlayStyle(
           context,
@@ -2210,34 +2245,50 @@ class _HomePageState extends State<HomePage> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Center(
-                                child: TripGlass(
-                                  enabled: plain <= .5,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 19,
-                                      vertical: 12,
-                                    ),
-                                    child: Text(
-                                      entry.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: theme.textTheme.titleSmall,
+                                child: GestureDetector(
+                                  onLongPress: welcome
+                                      ? () => _showChatActionsPopup(
+                                          _selectedChatIndex,
+                                        )
+                                      : null,
+                                  child: TripGlass(
+                                    enabled: plain <= .5,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 19,
+                                        vertical: 12,
+                                      ),
+                                      child: Text(
+                                        entry.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.titleSmall,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                             const SizedBox(width: 10),
-                            TripCircleButton(
-                              icon: TripIcons.more,
-                              tooltip: 'Chat actions',
-                              style: plain > .5
-                                  ? TripCircleStyle.surface
-                                  : TripCircleStyle.glass,
-                              onPressed: () =>
-                                  _showChatActionsPopup(_selectedChatIndex),
-                            ),
+                            if (welcome)
+                              TripCircleButton(
+                                icon: TripIcons.more,
+                                tooltip: 'Profile',
+                                style: TripCircleStyle.glass,
+                                onPressed: _openProfile,
+                                child: _buildAvatar(theme, 44),
+                              )
+                            else
+                              TripCircleButton(
+                                icon: TripIcons.more,
+                                tooltip: 'Chat actions',
+                                style: plain > .5
+                                    ? TripCircleStyle.surface
+                                    : TripCircleStyle.glass,
+                                onPressed: () =>
+                                    _showChatActionsPopup(_selectedChatIndex),
+                              ),
                           ],
                         ),
                       ),
@@ -2250,6 +2301,7 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+    return ExitGuard(onBack: _goBack, child: page);
   }
 
   /// How far the open chat has been scrolled.
@@ -2284,7 +2336,6 @@ class _HeaderPhoto extends StatelessWidget {
           child: DestinationPhoto(
             destination: destination,
             title: title,
-            large: true,
             alignment: const Alignment(0, -.25),
           ),
         ),
@@ -2639,8 +2690,8 @@ class _EmptyChatWelcome extends StatelessWidget {
   final ValueChanged<String> onIdea;
 
   static const _ideas = [
-    (TripPhoto.ruins, 'Temples', 'and gardens in Kandy tomorrow'),
-    (TripPhoto.palms, 'Beaches', 'near Galle for two days'),
+    (TripPhoto.stupaDusk, 'Temples', 'and gardens in Kandy tomorrow'),
+    (TripPhoto.beach, 'Beaches', 'near Galle for two days'),
     (TripPhoto.thali, 'Lunch', 'with my family in Colombo'),
   ];
 
@@ -2650,7 +2701,6 @@ class _EmptyChatWelcome extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final top = MediaQuery.paddingOf(context).top;
-    final dark = theme.brightness == Brightness.dark;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2668,12 +2718,9 @@ class _EmptyChatWelcome extends StatelessWidget {
                   right: 0,
                   top: 0,
                   height: photoHeight,
-                  child: TripSkyPhoto(
-                    TripPhoto.temple,
-                    sky: const Color(0xFFBCD6EA),
-                    horizon: roomy ? .3 : .34,
-                    blend: .26,
-                    alignment: const Alignment(.35, 0),
+                  child: TripHeadlinePhoto(
+                    TripPhoto.homeHeader,
+                    alignment: const Alignment(0, -.25),
                   ),
                 ),
                 Positioned(
@@ -2731,12 +2778,7 @@ class _EmptyChatWelcome extends StatelessWidget {
                           itemBuilder: (context, index) {
                             final (photo, title, rest) = _ideas[index];
                             return TripPhotoTile(
-                              photo: TripPhotoView(switch (photo) {
-                                TripPhoto.ruins when dark =>
-                                  TripPhoto.stupaDusk,
-                                TripPhoto.palms when dark => TripPhoto.beach,
-                                _ => photo,
-                              }),
+                              photo: TripPhotoView(photo),
                               width: 152,
                               title: title,
                               subtitle: rest,

@@ -20,7 +20,7 @@
 ## Features
 
 - **Conversational planning.** The app asks for missing details, accepts corrections, and searches only after the traveller confirms the trip summary. Sent messages can be edited.
-- **Recommendations.** Attractions, restaurants and hotels are ranked in groups, with reasons and any request that could not be verified. Accessibility needs are checked against sourced venue records. Each group shows up to three places at first, and more on request. Cards include a photo when a free one is found.
+- **Recommendations.** Attractions, restaurants and hotels are ranked in groups, with reasons and any request that could not be verified. Accessibility needs are checked against sourced venue records. Each group shows up to three places at first, and more on request.
 - **Itineraries.** Single-day and multi-day plans use selected and fixed places, visit lengths, travel times, buffers, meals, rests and hotel stays. Finished driving, walking and cycling routes can open in Google Maps.
 - **Weather.** Forecasts for today and the next 14 days inform plans and answer weather questions.
 - **Location.** Place names are checked against Sri Lanka's boundary. The phone's location is used only when the traveller asks for it.
@@ -38,7 +38,6 @@
 | Places               | Overture Maps and OpenStreetMap data in local SQLite indexes |
 | Towns and weather    | Open-Meteo                                                   |
 | Travel times         | OpenRouteService                                             |
-| Place photos         | Wikidata and Wikimedia Commons                               |
 
 App versions are in [pubspec.yaml](pubspec.yaml) and [pubspec.lock](pubspec.lock). [backend/requirements.txt](backend/requirements.txt) fixes the exact version of every backend package.
 
@@ -47,7 +46,6 @@ App versions are in [pubspec.yaml](pubspec.yaml) and [pubspec.lock](pubspec.lock
 - **OpenAI** reads messages, answers general questions, suggests chat titles and words weather answers. Requests are sent with `store=False`. The backend filters unsupported claims, such as prices, ratings and opening hours, from this wording.
 - **Overture Maps and OpenStreetMap** provide the places. The indexes are included in this repository. See [the index notes](backend/data/places-20261222/README.md) for sources, licences and rebuild steps.
 - **OpenRouteService** covers driving, walking, cycling and wheelchair routes. The backend adds time for usual traffic to driving routes.
-- **Wikidata and Wikimedia Commons** provide photos of places. The app looks them up itself, accepts only free licences and shows the credits.
 - **Research models** in `backend/app/ml` are fixed exports for controlled demonstrations. They do not affect ordinary accounts. See [their notes](backend/app/ml/FYP.md).
 
 ## Architecture
@@ -57,7 +55,6 @@ flowchart LR
     App[Flutter app] -->|ID token and message| API[FastAPI backend]
     App <-->|profile and chats| DB[(Cloud Firestore)]
     App -->|requested forecasts| Weather[Open-Meteo forecast]
-    App -->|place photos| Photos[Wikidata and Wikimedia Commons]
     API -->|verify token| Auth[Firebase Authentication]
     API <-->|chat state and replies| DB
     API --> AI[OpenAI]
@@ -229,7 +226,7 @@ The repository has no automated tests, so check changes by running the app and t
 
 Place and boundary data keep their own licences. See [the place data notices](backend/data/places-20261222/README.md), [the boundary notice](backend/app/data/sri_lanka.NOTICE.txt) and [the accessibility records](backend/app/venue_evidence/README.md). The ranking studies are described in [research/ML.md](research/ML.md).
 
-The Inter font uses the [SIL Open Font License 1.1](lib/assets/fonts/Inter-OFL.txt) and the Phosphor icons use the [MIT License](lib/assets/fonts/Phosphor-LICENSE.txt). The authors and licences of the bundled photos are listed in [trip_photos.dart](lib/theme/trip_photos.dart) and in the app.
+The Inter font uses the [SIL Open Font License 1.1](lib/assets/fonts/Inter-OFL.txt) and the Phosphor icons use the [MIT License](lib/assets/fonts/Phosphor-LICENSE.txt). The authors and licences of the bundled photos are listed in [trip_photos.dart](lib/theme/trip_photos.dart).
 
 ---
 

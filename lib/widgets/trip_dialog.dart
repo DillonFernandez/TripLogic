@@ -6,19 +6,39 @@ import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
+/// Where each banner photo is framed, so its subject stays in the short strip.
+const _framing = {
+  TripPhoto.negomboFort: Alignment(0, -.7),
+  TripPhoto.rockyBay: Alignment(0, .2),
+  TripPhoto.oldOffices: Alignment(0, -.7),
+  TripPhoto.caveShrine: Alignment(0, .3),
+  TripPhoto.angurukaramulla: Alignment(0, -.5),
+  TripPhoto.duskShore: Alignment(0, -.1),
+  TripPhoto.riverMouth: Alignment(0, .1),
+  TripPhoto.surf: Alignment(0, -.1),
+  TripPhoto.missionHouse: Alignment(0, .2),
+  TripPhoto.canal: Alignment(0, .4),
+  TripPhoto.leopard: Alignment(0, -.15),
+  TripPhoto.wewaSunset: Alignment(0, -.1),
+  TripPhoto.bodhisattva: Alignment(0, -.7),
+  TripPhoto.hillTrain: Alignment(0, .1),
+  TripPhoto.monastery: Alignment(0, -.2),
+  TripPhoto.postOffice: Alignment(0, .35),
+  TripPhoto.church: Alignment(0, -.8),
+  TripPhoto.harbour: Alignment(0, .4),
+};
+
 class TripBanner extends StatelessWidget {
   const TripBanner({
     super.key,
     required this.photo,
     required this.icon,
-    this.alignment = Alignment.center,
     this.danger = false,
     this.height = 148,
   });
 
   final TripPhoto photo;
   final IconData icon;
-  final Alignment alignment;
   final bool danger;
   final double height;
 
@@ -36,7 +56,10 @@ class TripBanner extends StatelessWidget {
             right: 0,
             top: 0,
             height: height,
-            child: TripPhotoView(photo, alignment: alignment),
+            child: TripPhotoView(
+              photo,
+              alignment: _framing[photo] ?? Alignment.center,
+            ),
           ),
           Positioned(
             left: 18,
@@ -69,7 +92,6 @@ class TripDialog extends StatelessWidget {
     required this.icon,
     required this.title,
     this.overline,
-    this.alignment = Alignment.center,
     this.message,
     this.child,
     this.danger = false,
@@ -81,7 +103,6 @@ class TripDialog extends StatelessWidget {
   });
 
   final TripPhoto photo;
-  final Alignment alignment;
   final IconData icon;
   final String title;
   final String? overline;
@@ -146,7 +167,6 @@ class TripDialog extends StatelessWidget {
               children: [
                 TripBanner(
                   photo: photo,
-                  alignment: alignment,
                   icon: icon,
                   danger: danger,
                   height: (free * .2).clamp(84.0, 148.0),

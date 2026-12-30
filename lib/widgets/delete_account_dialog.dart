@@ -2,7 +2,6 @@
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_logic/services/api_service.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
 import 'package:trip_logic/theme/trip_photos.dart';
@@ -29,9 +28,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     super.dispose();
   }
 
-  /// Checks the password again, then deletes the account on the server. A
-  /// failure to clear the saved avatar colour is ignored, because the account
-  /// is already gone.
+  /// Checks the password again, then deletes the account on the server.
   Future<void> _delete() async {
     if (_busy) return;
     if (_password.text.isEmpty) {
@@ -76,10 +73,6 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
       api?.close();
     }
 
-    try {
-      final preferences = await SharedPreferences.getInstance();
-      await preferences.remove('profile_colour_index:${user.uid}');
-    } catch (_) {}
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -96,7 +89,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
   /// is being deleted.
   @override
   Widget build(BuildContext context) => TripDialog(
-    photo: TripPhoto.sigiriya,
+    photo: TripPhoto.leopard,
     icon: TripIcons.lock,
     title: 'Enter password',
     message: 'Confirm it is you by entering your account password.',

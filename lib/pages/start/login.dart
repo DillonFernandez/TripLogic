@@ -151,7 +151,7 @@ class _LoginPageState extends State<LoginPage> {
             }
 
             return TripDialog(
-              photo: TripPhoto.palms,
+              photo: TripPhoto.postOffice,
               icon: TripIcons.key,
               title: 'Reset password',
               message:
@@ -262,12 +262,9 @@ class _LoginPageState extends State<LoginPage> {
   /// sign-in options.
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-
     return AuthFormLayout(
-      photo: dark ? TripPhoto.lighthouseDusk : TripPhoto.lighthouse,
-      alignment: dark ? const Alignment(-.55, 0) : const Alignment(-.5, 0),
-      sky: dark ? null : const Color(0xFFD3DADF),
+      photo: TripPhoto.lighthouse,
+      alignment: const Alignment(0, -.5),
       title: 'Welcome back.',
       subtitle: 'Sign in to continue planning your next trip.',
       onBack: _goBack,
@@ -282,6 +279,7 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 TripField(
                   label: 'Enter email',
+                  tinted: true,
                   filledLabel: 'Email',
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -289,6 +287,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 TripField(
                   label: 'Password',
+                  tinted: true,
                   controller: _passwordController,
                   password: true,
                   textInputAction: TextInputAction.done,

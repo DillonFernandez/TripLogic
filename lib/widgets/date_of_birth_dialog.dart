@@ -81,7 +81,7 @@ class _DateOfBirthDialogState extends State<DateOfBirthDialog> {
     );
 
     return TripDialog(
-      photo: TripPhoto.tea,
+      photo: TripPhoto.duskShore,
       icon: TripIcons.calendar,
       overline: 'Select date of birth',
       title: words.formatMediumDate(_date),

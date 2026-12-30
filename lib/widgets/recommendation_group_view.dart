@@ -3,15 +3,11 @@
 import 'package:flutter/material.dart';
 import 'package:trip_logic/models/recommendation_group.dart';
 import 'package:trip_logic/models/travel_context.dart';
-import 'package:trip_logic/services/beach_photos.dart';
-import 'package:trip_logic/services/place_photos.dart';
 import 'package:trip_logic/theme/app_colors.dart';
 import 'package:trip_logic/theme/app_theme.dart';
 import 'package:trip_logic/theme/trip_icons.dart';
-import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/trip_arc.dart';
 import 'package:trip_logic/widgets/trip_forecast_card.dart';
-import 'package:trip_logic/widgets/trip_spots.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 class RecommendationGroupView extends StatelessWidget {
@@ -32,50 +28,44 @@ class RecommendationGroupView extends StatelessWidget {
     final title = _groupTitle(group.recommendationType);
 
     if (places.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.only(left: 40),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(title, style: text.titleMedium),
-            ),
-            if (group.travellerQuery != null) ...[
-              const SizedBox(height: 2),
-              Text(group.travellerQuery!, style: text.bodySmall),
-            ],
-            const SizedBox(height: 12),
-            TripCard(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: TripColors.of(context).messageTint,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      TripIcons.binoculars,
-                      size: 21,
-                      color: TripColors.of(context).link,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      group.result.message ??
-                          'No matching recommendations were found.',
-                      style: text.titleSmall,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(header: true, child: Text(title, style: text.titleMedium)),
+          if (group.travellerQuery != null) ...[
+            const SizedBox(height: 2),
+            Text(group.travellerQuery!, style: text.bodySmall),
           ],
-        ),
+          const SizedBox(height: 12),
+          TripCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: TripColors.of(context).messageTint,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    TripIcons.binoculars,
+                    size: 21,
+                    color: TripColors.of(context).link,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    group.result.message ??
+                        'No matching recommendations were found.',
+                    style: text.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       );
     }
 
@@ -93,11 +83,7 @@ class RecommendationGroupView extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         for (final (index, place) in places.indexed) ...[
-          if (index > 0)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Divider(),
-            ),
+          if (index > 0) const SizedBox(height: 12),
           _PlaceCard(
             place: place,
             searchedPlace: group.result.searchedPlace,
@@ -123,8 +109,8 @@ class _PlaceCard extends StatelessWidget {
   final TravelRequestKind kind;
   final bool selected;
 
-  /// Builds the card of one place with its photo, figures, forecast and
-  /// warnings. Rows without data are left out.
+  /// Builds the card of one place with its figures, forecast and warnings.
+  /// Rows without data are left out.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -151,158 +137,126 @@ class _PlaceCard extends StatelessWidget {
         (TripIcons.cloud, message),
     ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ClipRRect(
-          borderRadius: AppRadii.photoAll,
-          child: AspectRatio(
-            aspectRatio: 372 / 210,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                PlacePhotoView(
-                  place: PlaceQuery(
-                    place.name,
-                    latitude: place.latitude,
-                    longitude: place.longitude,
-                    address: place.displayAddress,
+    return TripCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (place.rank case final rank?) ...[
+                Semantics(
+                  label: 'Number $rank',
+                  excludeSemantics: true,
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: colors.messageTint,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text('$rank', style: text.titleSmall),
                   ),
-                  icon: placeIcon(kind, categories),
-                  nearbyBeach:
-                      kind == TravelRequestKind.attraction &&
-                      isOpenBeach(place.name, categories),
-                  large: true,
-                  showCredit: true,
                 ),
-                if (place.rank case final rank?)
-                  Positioned(
-                    left: 14,
-                    top: 14,
-                    child: Semantics(
-                      label: 'Number $rank',
-                      excludeSemantics: true,
-                      child: TripGlass(
-                        shape: BoxShape.circle,
-                        child: SizedBox.square(
-                          dimension: 36,
-                          child: Center(
-                            child: Text('$rank', style: text.titleSmall),
-                          ),
-                        ),
-                      ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(place.name, style: text.titleLarge),
                     ),
-                  ),
-                if (selected)
-                  Positioned(
-                    right: 12,
-                    top: 14,
-                    child: TripGlass(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(9, 8, 14, 8),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 20,
-                              height: 20,
-                              decoration: const BoxDecoration(
-                                color: AppColors.primary,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                TripIcons.check,
-                                size: 12,
-                                color: AppColors.white,
-                              ),
+                    if (categories.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(categories, style: text.bodySmall),
+                    ],
+                    if (selected) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 20,
+                            height: 20,
+                            decoration: const BoxDecoration(
+                              color: AppColors.primary,
+                              shape: BoxShape.circle,
                             ),
-                            const SizedBox(width: 8),
-                            Text('Selected', style: text.labelMedium),
-                          ],
-                        ),
+                            child: const Icon(
+                              TripIcons.check,
+                              size: 12,
+                              color: AppColors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text('Selected', style: text.labelMedium),
+                        ],
                       ),
-                    ),
-                  ),
+                    ],
+                  ],
+                ),
+              ),
+              if (place.score case final score?) ...[
+                const SizedBox(width: 12),
+                _MatchScore(score: score),
+              ],
+            ],
+          ),
+          if (_metrics(route) case final metrics when metrics.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _Metrics(metrics),
+          ],
+          const SizedBox(height: 14),
+          for (final (index, (icon, line)) in details.indexed) ...[
+            if (index > 0) const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(icon, size: 18, color: colors.secondaryText),
+                ),
+                const SizedBox(width: 11),
+                Expanded(child: Text(line, style: text.bodySmall)),
               ],
             ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
+          ],
+          if (description != null) ...[
+            const SizedBox(height: 10),
+            TripStatusLine(
+              description,
+              status: fine ? AppStatus.success : AppStatus.warning,
+              markSize: 18,
+            ),
+          ],
+          if (place.suitabilityWarnings.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            TripCard(
+              color: colors.warningTint,
+              radius: AppRadii.fieldAll,
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Semantics(
-                    header: true,
-                    child: Text(place.name, style: text.titleLarge),
-                  ),
-                  if (categories.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(categories, style: text.bodySmall),
+                  Text('Suitability warnings', style: text.titleSmall),
+                  for (final warning in place.suitabilityWarnings) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      warning.evidence.isEmpty
+                          ? warning.message
+                          : '${warning.message}\nSource: ${warning.evidence}',
+                      style: text.bodySmall?.copyWith(color: colors.text),
+                    ),
                   ],
                 ],
               ),
             ),
-            if (place.score case final score?) ...[
-              const SizedBox(width: 12),
-              _MatchScore(score: score),
-            ],
           ],
-        ),
-        if (_metrics(route) case final metrics when metrics.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _Metrics(metrics),
         ],
-        const SizedBox(height: 14),
-        for (final (index, (icon, line)) in details.indexed) ...[
-          if (index > 0) const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: Icon(icon, size: 18, color: colors.secondaryText),
-              ),
-              const SizedBox(width: 11),
-              Expanded(child: Text(line, style: text.bodySmall)),
-            ],
-          ),
-        ],
-        if (description != null) ...[
-          const SizedBox(height: 10),
-          TripStatusLine(
-            description,
-            status: fine ? AppStatus.success : AppStatus.warning,
-            markSize: 18,
-          ),
-        ],
-        if (place.suitabilityWarnings.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          TripCard(
-            color: colors.warningTint,
-            radius: AppRadii.fieldAll,
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Suitability warnings', style: text.titleSmall),
-                for (final warning in place.suitabilityWarnings) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    warning.evidence.isEmpty
-                        ? warning.message
-                        : '${warning.message}\nSource: ${warning.evidence}',
-                    style: text.bodySmall?.copyWith(color: colors.text),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ],
+      ),
     );
   }
 }

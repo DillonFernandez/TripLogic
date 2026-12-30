@@ -36,8 +36,6 @@ class AuthFormLayout extends StatelessWidget {
     super.key,
     required this.photo,
     this.alignment = Alignment.center,
-    this.sky,
-    this.horizon = .3,
     required this.title,
     required this.subtitle,
     required this.onBack,
@@ -46,16 +44,13 @@ class AuthFormLayout extends StatelessWidget {
 
   final TripPhoto photo;
   final Alignment alignment;
-  final Color? sky;
-  final double horizon;
   final String title;
   final String subtitle;
   final VoidCallback onBack;
   final Widget child;
 
-  /// Places the form below a photo that fades into the page. With a sky colour
-  /// the photo starts lower, which leaves room for the title. Both shrink while
-  /// the keyboard is open to leave room for the fields.
+  /// Places the form below a photo that fades into the page. The photo shrinks
+  /// while the keyboard is open to leave room for the fields.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -89,23 +84,12 @@ class AuthFormLayout extends StatelessWidget {
                         children: [
                           Positioned.fill(
                             bottom: 1,
-                            child: switch (sky) {
-                              final sky? => TripSkyPhoto(
-                                photo,
-                                sky: sky,
-                                horizon: typing ? .1 : horizon,
-                                alignment: alignment,
-                              ),
-                              null => TripPhotoView(
-                                photo,
-                                alignment: alignment,
-                              ),
-                            },
+                            child: TripHeadlinePhoto(
+                              photo,
+                              alignment: alignment,
+                            ),
                           ),
-                          TripPhotoFade(
-                            from: typing ? .2 : .6,
-                            veil: sky == null ? .42 : 0,
-                          ),
+                          TripPhotoFade(from: typing ? .2 : .6),
                         ],
                       ),
                     ),

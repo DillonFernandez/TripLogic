@@ -21,6 +21,7 @@ class AssistantMessageView extends StatelessWidget {
     required this.selectedPlaceIds,
     this.spots = const {},
     this.destination,
+    this.title,
     this.navigation,
   });
 
@@ -30,19 +31,20 @@ class AssistantMessageView extends StatelessWidget {
   final Set<String> Function(RecommendationGroup) selectedPlaceIds;
   final Map<String, TripSpot> spots;
   final String? destination;
+  final String? title;
   final Widget? navigation;
 
-  /// Turns the message into text beside the logo and cards over the full
-  /// width. Text that is not recognised is shown as it is.
+  /// Turns the message into text and cards over the full width. Text that is not recognised is shown as it is.
   @override
   Widget build(BuildContext context) {
     final (rest, forecast) = TripForecast.take(
       showText ? text : '',
       message.data['tripForecast'],
+      message.data['weatherForecast'],
     );
     final parts = <Widget>[];
 
-    /// Adds text beside the logo unless it is blank.
+    /// Adds text unless it is blank.
     void say(String words) {
       if (words.trim().isNotEmpty) parts.add(AssistantText(words.trim()));
     }
@@ -65,18 +67,20 @@ class AssistantMessageView extends StatelessWidget {
           say(line);
         }
       }
+      parts.add(ItineraryView(itinerary: itinerary, spots: spots));
+    } else if (summary != null) {
+      say(summary.intro);
       parts.add(
-        ItineraryView(
-          itinerary: itinerary,
-          spots: spots,
+        TripSummaryCard(
+          summary: summary,
           destination: destination,
+          title: title,
         ),
       );
-    } else if (summary != null) {
-      parts.add(TripSummaryCard(summary: summary, destination: destination));
       say(summary.closing);
     } else if (warning != null) {
-      parts.add(RouteWarningView(warning: warning, spots: spots));
+      say(warning.intro);
+      parts.add(RouteWarningView(warning: warning));
       say(warning.closing);
     } else if (rest.isNotEmpty) {
       parts.addAll(_plain(rest));
@@ -151,60 +155,37 @@ class AssistantText extends StatelessWidget {
 
   static const _headings = {'Worth checking before you go'};
 
-  /// Builds text of the assistant beside the logo and shows known headings in
-  /// bold.
+  /// Builds text of the assistant and shows known headings in bold.
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.bodyLarge;
     final lines = text.split('\n');
-    return AssistantRow(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (label != null) ...[label!, const SizedBox(height: 4)],
-          Semantics(
-            container: true,
-            child: lines.any(_headings.contains)
-                ? Text.rich(
-                    TextSpan(
-                      children: [
-                        for (final (index, line) in lines.indexed)
-                          TextSpan(
-                            text: index < lines.length - 1 ? '$line\n' : line,
-                            style: _headings.contains(line)
-                                ? const TextStyle(fontWeight: FontWeight.w600)
-                                : null,
-                          ),
-                      ],
-                    ),
-                    style: style,
-                  )
-                : Text(text, style: style),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (label != null) ...[label!, const SizedBox(height: 4)],
+        Semantics(
+          container: true,
+          child: lines.any(_headings.contains)
+              ? Text.rich(
+                  TextSpan(
+                    children: [
+                      for (final (index, line) in lines.indexed)
+                        TextSpan(
+                          text: index < lines.length - 1 ? '$line\n' : line,
+                          style: _headings.contains(line)
+                              ? const TextStyle(fontWeight: FontWeight.w600)
+                              : null,
+                        ),
+                    ],
+                  ),
+                  style: style,
+                )
+              : Text(text, style: style),
+        ),
+      ],
     );
   }
-}
-
-class AssistantRow extends StatelessWidget {
-  const AssistantRow({super.key, required this.child});
-
-  final Widget child;
-
-  /// Places something of the assistant beside the logo, which lines up with the
-  /// first line of text.
-  @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const TripBrandMark(size: 28),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Padding(padding: const EdgeInsets.only(top: 2), child: child),
-      ),
-    ],
-  );
 }
 
 class _Choices extends StatelessWidget {

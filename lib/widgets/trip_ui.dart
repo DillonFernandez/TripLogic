@@ -10,6 +10,9 @@ import 'package:trip_logic/theme/trip_photos.dart';
 
 const String tripAppIconAsset = 'lib/assets/images/startup/app_icon.png';
 
+/// Points of a smooth curve from 0 to 1, so a fade has no visible start or end.
+const List<double> _ease = [0, .043, .156, .316, .5, .684, .844, .957, 1];
+
 class TripPhotoView extends StatelessWidget {
   const TripPhotoView(
     this.photo, {
@@ -55,62 +58,40 @@ class TripPhotoView extends StatelessWidget {
   }
 }
 
-class TripSkyPhoto extends StatelessWidget {
-  const TripSkyPhoto(
+class TripHeadlinePhoto extends StatelessWidget {
+  const TripHeadlinePhoto(
     this.photo, {
     super.key,
-    required this.sky,
-    this.horizon = .14,
-    this.blend = .24,
     this.alignment = Alignment.topCenter,
   });
 
   final TripPhoto photo;
-  final Color sky;
-  final double horizon;
-  final double blend;
   final Alignment alignment;
 
-  /// Builds an open sky, a calm area for a headline, with the photo on the
-  /// bottom. Its place and the soft edge are shares of the height, and the dark
-  /// theme uses the same night sky everywhere.
+  /// Builds a photo that fills its space, with a soft shade of the page colour
+  /// at the top to keep a headline readable.
   @override
   Widget build(BuildContext context) {
-    final colour = Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF1B2038)
-        : sky;
-    return ColoredBox(
-      color: colour,
-      child: LayoutBuilder(
-        builder: (context, constraints) => Stack(
-          children: [
-            Positioned.fill(
-              top: constraints.maxHeight * horizon,
-              child: TripPhotoView(photo, alignment: alignment),
+    final page = TripColors.of(context).background;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        TripPhotoView(photo, alignment: alignment),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [for (var i = 0; i < _ease.length; i++) .72 * i / 8],
+              colors: [
+                for (final step in _ease)
+                  page.withValues(alpha: .66 * (1 - step)),
+              ],
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: constraints.maxHeight * horizon - 1,
-              height: constraints.maxHeight * blend,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: const [0, .45, 1],
-                    colors: [
-                      colour,
-                      colour.withValues(alpha: .72),
-                      colour.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -126,19 +107,21 @@ class TripPhotoFade extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final page = TripColors.of(context).background;
+    final start = (from - .12).clamp(.02, .9);
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            stops: [0, from * .75, from, from + (1 - from) * .55, 1],
+            stops: [
+              0,
+              for (var i = 0; i < _ease.length; i++)
+                start + (1 - start) * i / 8,
+            ],
             colors: [
               page.withValues(alpha: veil),
-              page.withValues(alpha: veil * .45),
-              page.withValues(alpha: .06),
-              page.withValues(alpha: .62),
-              page,
+              for (final step in _ease) page.withValues(alpha: step),
             ],
           ),
         ),

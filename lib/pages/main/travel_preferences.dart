@@ -10,7 +10,6 @@ import 'package:trip_logic/theme/trip_photos.dart';
 import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/trip_dialog.dart';
 import 'package:trip_logic/widgets/trip_fields.dart';
-import 'package:trip_logic/widgets/trip_summary_view.dart';
 import 'package:trip_logic/widgets/trip_ui.dart';
 
 class TravelPreferencesPage extends StatefulWidget {
@@ -78,7 +77,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
   Future<void> _confirmReset() async {
     final confirmed = await confirmTripAction(
       context,
-      photo: TripPhoto.tea,
+      photo: TripPhoto.harbour,
       icon: TripIcons.reset,
       title: 'Reset travel preferences?',
       message:
@@ -122,6 +121,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final top = MediaQuery.paddingOf(context).top;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final profile = _profile;
 
     return Scaffold(
@@ -139,52 +139,59 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SizedBox(
-                          height: top + 228,
-                          child: Stack(
-                            children: [
-                              const Positioned.fill(
-                                bottom: 1,
-                                child: TripPhotoView(
-                                  TripPhoto.sigiriyaGarden,
-                                  alignment: Alignment.topCenter,
+                        Stack(
+                          children: [
+                            SizedBox(
+                              height: top + 320,
+                              width: double.infinity,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  const TripHeadlinePhoto(
+                                    TripPhoto.sigiriyaGarden,
+                                    alignment: Alignment(0, -.6),
+                                  ),
+                                  TripPhotoFade(from: dark ? .5 : .58),
+                                ],
+                              ),
+                            ),
+                            Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 560,
                                 ),
-                              ),
-                              const Positioned.fill(
-                                child: TripPhotoFade(from: .3, veil: .1),
-                              ),
-                              Positioned(
-                                left: 20,
-                                right: 20,
-                                bottom: 22,
-                                child: Semantics(
-                                  header: true,
-                                  child: Text(
-                                    'Travel\npreferences',
-                                    style: text.headlineLarge,
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    20,
+                                    top + 10,
+                                    20,
+                                    28 + MediaQuery.paddingOf(context).bottom,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      const SizedBox(height: 64),
+                                      Semantics(
+                                        header: true,
+                                        child: Text(
+                                          'Travel\npreferences',
+                                          style: text.displaySmall,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 118),
+                                      if (profile != null)
+                                        _buildContent(profile)
+                                      else if (_busy)
+                                        const _PreferencesSkeleton()
+                                      else
+                                        _buildUnavailable(),
+                                    ],
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                        Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 560),
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                20,
-                                4,
-                                20,
-                                28 + MediaQuery.paddingOf(context).bottom,
-                              ),
-                              child: profile != null
-                                  ? _buildContent(profile)
-                                  : _busy
-                                  ? const _PreferencesSkeleton()
-                                  : _buildUnavailable(),
                             ),
-                          ),
+                          ],
                         ),
                       ],
                     ),
@@ -382,7 +389,10 @@ class SignedOutPreferences extends StatelessWidget {
               children: [
                 Positioned.fill(
                   bottom: 1,
-                  child: TripPhotoView(TripPhoto.sigiriyaGarden),
+                  child: TripPhotoView(
+                    TripPhoto.sigiriyaGarden,
+                    alignment: Alignment(0, -.25),
+                  ),
                 ),
                 TripPhotoFade(from: .62),
               ],
@@ -411,6 +421,32 @@ class SignedOutPreferences extends StatelessWidget {
   );
 }
 
+const _preferencePhotos = {
+  'Museums': TripPhoto.preferenceMuseums,
+  'Parks and gardens': TripPhoto.preferenceParks,
+  'Temples': TripPhoto.preferenceTemples,
+  'Art galleries': TripPhoto.preferenceGalleries,
+  'Beaches': TripPhoto.preferenceBeaches,
+  'Seafood': TripPhoto.preferenceSeafood,
+  'Sri Lankan cuisine': TripPhoto.preferenceSriLankan,
+  'Indian cuisine': TripPhoto.preferenceIndian,
+  'Italian cuisine': TripPhoto.preferenceItalian,
+  'Cafés': TripPhoto.preferenceCafes,
+  'Resorts': TripPhoto.preferenceResorts,
+  'Guest houses': TripPhoto.preferenceGuestHouses,
+  'Hostels': TripPhoto.preferenceHostels,
+};
+
+/// Frames the photos whose subject is off centre, for the square and wide tiles.
+const _preferenceFraming = {
+  TripPhoto.preferenceMuseums: Alignment(.2, 0),
+  TripPhoto.preferenceTemples: Alignment(.5, 0),
+  TripPhoto.preferenceIndian: Alignment(.65, 0),
+  TripPhoto.preferenceItalian: Alignment(.55, 0),
+  TripPhoto.preferenceGuestHouses: Alignment(.6, 0),
+  TripPhoto.preferenceHostels: Alignment(-.2, 0),
+};
+
 class _FacetPhoto extends StatelessWidget {
   const _FacetPhoto(this.label, {this.grey = false});
 
@@ -418,17 +454,33 @@ class _FacetPhoto extends StatelessWidget {
   final bool grey;
 
   static const _greyscale = ColorFilter.matrix([
-    .2126, .7152, .0722, 0, 0,
-    .2126, .7152, .0722, 0, 0,
-    .2126, .7152, .0722, 0, 0,
-    0, 0, 0, 1, 0,
+    .2126,
+    .7152,
+    .0722,
+    0,
+    0,
+    .2126,
+    .7152,
+    .0722,
+    0,
+    0,
+    .2126,
+    .7152,
+    .0722,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
   ]);
 
   /// Builds the photo for a type of place, or a neutral icon when there is
   /// none. Places to avoid and paused ones have no colour.
   @override
   Widget build(BuildContext context) {
-    final photo = interestPhoto(label);
+    final photo = _preferencePhotos[label];
     if (photo == null) {
       final colors = TripColors.of(context);
       return ColoredBox(
@@ -436,9 +488,11 @@ class _FacetPhoto extends StatelessWidget {
         child: Icon(TripIcons.food, color: colors.secondaryText),
       );
     }
-    return grey
-        ? ColorFiltered(colorFilter: _greyscale, child: TripPhotoView(photo))
-        : TripPhotoView(photo);
+    final view = TripPhotoView(
+      photo,
+      alignment: _preferenceFraming[photo] ?? Alignment.center,
+    );
+    return grey ? ColorFiltered(colorFilter: _greyscale, child: view) : view;
   }
 }
 
@@ -573,19 +627,11 @@ class _PreferenceDialogState extends State<_PreferenceDialog> {
   late String _value = widget.value;
   int? _open;
 
-  /// The name of the chosen type.
-  String get _label =>
-      widget.choices.firstWhere((choice) => choice['id'] == _facet)['label']
-          as String;
-
   /// Builds the popup with its two choices. The open list is 0 for the type and
-  /// 1 for the preference, and the photo follows the chosen type when one is
-  /// changed.
+  /// 1 for the preference.
   @override
   Widget build(BuildContext context) => TripDialog(
-    photo: widget.editing
-        ? interestPhoto(_label) ?? TripPhoto.palms
-        : TripPhoto.palms,
+    photo: widget.editing ? TripPhoto.canal : TripPhoto.rockyBay,
     icon: widget.editing ? TripIcons.tune : TripIcons.add,
     title: widget.editing ? 'Edit preference' : 'Add preference',
     actionLabel: 'Save preference',
