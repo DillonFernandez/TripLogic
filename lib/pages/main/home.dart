@@ -2313,7 +2313,7 @@ class _HeaderPhoto extends StatelessWidget {
   final CityPhoto? photo;
 
   /// Builds the photo of the trip's area behind the top of a chat and fades it
-  /// into the page.
+  /// into the page. The default photo sits lower, so its rock stays in view.
   @override
   Widget build(BuildContext context) => RepaintBoundary(
     child: Stack(
@@ -2321,7 +2321,10 @@ class _HeaderPhoto extends StatelessWidget {
       children: [
         Positioned.fill(
           bottom: 1,
-          child: ChatPhoto(photo, alignment: const Alignment(0, -.25)),
+          child: ChatPhoto(
+            photo,
+            alignment: Alignment(0, photo == null ? -.5 : -.25),
+          ),
         ),
         TripPhotoFade(from: height < 260 ? .4 : .55, veil: .2),
       ],
