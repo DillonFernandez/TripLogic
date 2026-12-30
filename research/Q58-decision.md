@@ -38,3 +38,7 @@ Two passes of 98 backend tests, 34 Firebase emulator tests and 12 Flutter tests 
 ## Decision
 
 Keep Q58.F01 partial and ML08 in progress. Preserve ML09 and ML10 completion for controlled FYP scope. Do not count this screening as a new validation study. The existing research and controlled-device reports are retained as historical evidence.
+
+## Update, 31 December 2026
+
+[V6](ML08-v6.md) improved the ranking for 35,010 unseen reviewers in two unseen countries. Its check on Sri Lankan reviews had 71 usable reviewers, below the required 100, and its intervals included zero. Reviews still hold no offered and refused alternatives. The transfer gate is not met. Q58.F01 stays partial, and ordinary travellers keep the deterministic order. What is still needed is a set of app choices, given with permission, that records what was offered, chosen and refused.

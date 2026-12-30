@@ -1,8 +1,8 @@
 """Counts how many well-known sights the first six attraction suggestions contain.
 
 Usage, from backend/: python ../research/known_sights.py [another backend folder to compare]
-The list was written from general knowledge before the ranking changed, so it is a judgement and not a
-visitor survey. Travel times are estimated from distances, so no map service or weather is called."""
+Both lists were written from general knowledge before the ranking change they first measured, so they are a
+judgement and not a visitor survey. Travel times are estimated from distances, so no map service or weather is called."""
 
 import asyncio
 from datetime import date, timedelta
@@ -64,6 +64,54 @@ SIGHTS = {
     'Hambantota': ['bundala', 'ridiyagama|safari park', 'botanic', 'martello|hambantota (fort|lighthouse)|old lighthouse', 'museum'],
 }
 
+SECOND_LIST = {
+    'Udawalawe': ['udawalawe national park|uda walawe national park', 'elephant transit', 'udawalawa? (lake|reservoir|dam)|udawalawe (lake|reservoir|dam)'],
+    'Nilaveli': ['nilaveli beach', 'pigeon island', 'red rock'],
+    'Passikudah': ['pasikudah? (beach|bay)|passikudah? (beach|bay)', 'kalkudah? beach'],
+    'Tangalle': ['tangalle beach|medaketiya|goyambokka', 'rekawa', 'mulkirigala', 'hummanaya|blow ?hole', 'silent beach|paravi'],
+    'Ahangama': ['ahangama beach|kabalana', 'stilt', 'koggala', 'kataluwa'],
+    'Hatton': ['castlereigh', 'st\\.? ?clair', 'devon', 'adam.?s peak|sri pada', 'maussakele|maussakelle'],
+    'Kitulgala': ['beli-?lena', 'kelani|white ?water|rafting', 'makandawa', 'bridge (on|over)|river kwai|sandun'],
+    'Minneriya': ['minneriya national', 'minneriya (tank|lake|reservoir)|minneri(ya)? wewa', 'kaudulla'],
+    'Habarana': ['hurulu', 'ritigala', 'minneriya national', 'habarana (lake|tank|wewa)', 'pidurangala|sigiri'],
+    'Pinnawala': ['orphanage', 'pinnawala zoo|pinnawela zoo|open zoo', 'millennium elephant'],
+    'Bandarawela': ['dowa', 'adisham', 'porawagala|poonagala', 'ella rock|nine arch', 'st\\.? ?anthony'],
+    'Beruwala': ['kechimalai|ketchimalai', 'beruwala beach|moragalla', 'barberyn|lighthouse|light house', 'kande vih|kande veh', 'brief garden'],
+    'Chilaw': ['munneswaram|munneshwaram', 'chilaw beach|silver beach', 'lagoon|moya', 'anawilundawa'],
+    'Ambalangoda': ['mask', 'ambalangoda beach', 'karandeniya|galagoda|sailathala', 'madu (river|ganga)'],
+    'Balapitiya': ['madu (river|ganga)', 'balapitiya beach', 'kothduwa|koth ?duwa', 'ahungalla beach|kosgoda'],
+    'Kosgoda': ['kosgoda beach', 'turtle'],
+    'Uppuveli': ['uppuveli beach', 'commonwealth|war cemetery', 'hot (water )?(spring|well)|kanniy', 'koneswaram|velgam|nilaveli beach'],
+    'Delft': ['baobab', 'fort', 'horses|wild pon', 'queen.?s tower|quindah', 'growing rock|giant.?s foot|footprint'],
+    'Nainativu': ['nagapooshani', 'nagadeepa|naga ?vihar'],
+    'Point Pedro': ['point pedro beach|pointpedro north|northern ?most|sakkotai|sakkottai', 'light ?house', 'thondamannar|selva sannithi|vallipuram', 'manalkadu|manalkaadu'],
+    'Talaimannar': ['light ?house', 'adam.?s bridge|rama.?s bridge', 'pier'],
+    'Kankesanthurai': ['kankesanthurai beach|kks beach', 'keerimalai|naguleswaram', 'light ?house|light house', 'dambakola|jambukola', 'mavidd?apuram'],
+    'Karainagar': ['casuarina|kasurina', 'hammenhiel|kayts', 'sivan|eelathu|easwaran'],
+    'Mahiyanganaya': ['mahiyangana(ya)? (raja|temple|stupa|chaitya|vihar)|mahiyangana', 'sorabora', 'dambana|vedda|adivasi'],
+    'Wellawaya': ['buduruwagala|බුදුරුවගල', 'diyaluma', 'ellewala', 'handapanagala'],
+    'Ohiya': ['horton plains', 'world.?s end', 'baker', 'devil.?s st'],
+    'Ambewela': ['ambewela (farm|railway)|new zealand', 'horton', 'hakgala', 'victoria park|gregory'],
+    'Maskeliya': ['maussakell?e', 'mohini', 'castlereigh', 'adam.?s peak|sri pada', 'gartmore|moray'],
+    'Nallathanniya': ['sri pada|adam.?s peak', 'peace pagoda|japanese'],
+    'Ramboda': ['ramboda (upper |lower |middle )?falls', 'puna|garand[iu]|kudu oya', 'hanuman|anjaneya|sri baktha', 'kotmale|tunnel|ramboda pass'],
+    'Gampola': ['ambuluwaa?wa', 'niyamgampaya', 'ambekke|embekk|lankatilaka|gadaladeniya'],
+    'Talawakele': ['st\\.? ?clair', 'devon', 'upper kotmale|great western|tea cast'],
+    'Kadugannawa': ['railway museum', 'dawson', 'rock tunnel|kadugannawa pass|bible rock|bathalegala', 'nelligala|pilimathalawa|gadaladeniya|lankatilaka'],
+    'Deniyaya': ['sinharaja', 'kiruwana|kiruwanaganga', 'pallewela|sathmala|gongala'],
+    'Belihuloya': ['pahanthudawa', 'samanala ?wewa|samanala lake', 'non ?pareil', 'bambarakanda', 'hirikatu'],
+    'Kirinda': ['kirinda (raja|temple|vihar)|tissamaharama', 'bundala|yala', 'kirinda beach', 'great basses|lighthouse'],
+    'Devinuwara (Dondra)': ['light ?house|dondra (head|point)', 'vishnu|devinuwara temple|devundara temple|tenavaram', 'galge|gal ge', 'dondra beach|devinuwara beach|devundara beach|noonn?awella'],
+    'Kandalama': ['kandalama (lake|tank|reservoir|wewa)', 'kaludiya', 'dambulla|golden temple|cave temple', 'sigiri|pidurangala'],
+    'Dikwella': ['hiriketiya', 'wewurukannala', 'dickw?ella beach|dikwella beach', 'hummanaya|blow ?hole', 'mulkirigala'],
+    'Hiriketiya': ['hiriketiya', 'wewurukannala', 'dickw?ella beach|dikwella beach', 'hummanaya|blow ?hole', 'nilwella|kudawella'],
+    'Nallur': ['nallur (kandaswamy|kovil|kandasamy)|kanthan|கந்தசுவாமி|kandaswamy|kandasamy', 'jaffna fort|dutch fort', 'manthiri|manthri|mantri', 'sangiliyan', 'museum|library'],
+    'Panama': ['kumana|kumuna', 'panama beach|paanam bay', 'kudumbigala', 'okanda'],
+    'Pottuvil': ['arugam bay', 'muhudu', 'pottuvil (lagoon|point)|sand hill|sand dune', 'elephant rock|peanut'],
+    'Induruwa': ['induruwa beach', 'turtle', 'bentota beach|bentota$', 'kande vih'],
+    'Aluthgama': ['bentota beach|bentota$', 'kande vih', 'brief garden|lunuganga', 'kechimalai|moragalla|beruwala'],
+}
+
 
 # Estimates travel times for a car from the distances.
 async def estimated_matrix(*, locations, travel_mode):
@@ -88,14 +136,14 @@ def suggestions(place):
     return [card["name"] for card in [*result["topRecommendations"], *result["moreRecommendations"]]][:6]
 
 
-# Prints the averages for the design half, the half that was kept back and both together.
+# Prints the averages for each list.
 def main():
     engine.get_route_matrix, engine.get_weather_forecast = estimated_matrix, no_forecast
     places = {place.name: place for place in destinations()}
     recorded = [row for name in ("overture", "osm") for row in sqlite3.connect(
         BACKEND / f"data/places-20261222/{name}.sqlite").execute("SELECT name, lat, lon FROM places WHERE kind='attraction'")]
     scores = {}
-    for name, patterns in SIGHTS.items():
+    for name, patterns in (SIGHTS | SECOND_LIST).items():
         place, shown = places[name], suggestions(places[name])
         listed = [p for p in patterns if any(
             re.search(p, other, re.I) and distance_metres(y, x, place.latitude, place.longitude) <= 25_000
@@ -103,8 +151,7 @@ def main():
         hits = [any(re.search(p, card, re.I) for p in listed) for card in shown]
         scores[name] = (sum(hits) / 6, sum(any(re.search(p, card, re.I) for card in shown) for p in listed) / max(1, len(listed)),
                         next((1 / rank for rank, hit in enumerate(hits, 1) if hit), 0), float(any(hits)))
-    names = sorted(scores)
-    for title, part in (("Design half", names[::2]), ("Held-back half", names[1::2]), ("All", names)):
+    for title, part in (("First list", SIGHTS), ("Second list", SECOND_LIST)):
         average = [sum(scores[name][i] for name in part) / len(part) for i in range(4)]
         print(f"{title}: {len(part)} destinations, precision {average[0]:.3f}, recall {average[1]:.3f}, "
               f"first sight (MRR) {average[2]:.3f}, with at least one {average[3]:.3f}")

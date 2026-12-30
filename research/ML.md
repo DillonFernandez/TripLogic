@@ -123,4 +123,4 @@ Two local builds with `flutter build apk --release --no-pub --dart-define=API_BA
 
 ## Later work
 
-The category forecast was retrained on 31 December 2026. See [the V5 results](ML08-v5.md) and [their protocol](ML08-v5-protocol.md).
+The category forecast was retrained on 31 December 2026. See [the V5 results](ML08-v5.md) and [their protocol](ML08-v5-protocol.md). It was followed by a category ranking, tested on new reviewers and countries. See [the V6 results](ML08-v6.md) and [their protocol](ML08-v6-protocol.md).
