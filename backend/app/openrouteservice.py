@@ -8,7 +8,7 @@ from fastapi import HTTPException, status
 
 from app.config import get_settings
 from app.coordinates import is_number, validate_coordinates
-from app.http_connections import shared_transport
+from app.http_connections import send_lookup, shared_transport
 from app.sri_lanka_boundary import is_supported_coordinate
 
 logger = logging.getLogger(__name__)
@@ -197,7 +197,7 @@ async def get_route_matrix(
             follow_redirects=True,
             transport=shared_transport,
         ) as client:
-            response = await client.post(
+            response = await send_lookup(lambda: client.post(
                 matrix_url,
                 headers={
                     "Accept": "application/json",
@@ -205,7 +205,7 @@ async def get_route_matrix(
                     "Content-Type": "application/json",
                 },
                 json=request_body,
-            )
+            ), seconds=25)
 
     except httpx.TimeoutException as error:
         logger.warning("The route service took too long to respond.")

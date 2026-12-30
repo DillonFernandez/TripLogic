@@ -1,6 +1,8 @@
 """Reuses outgoing connections so lookups skip repeated secure handshakes."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
+from random import uniform
 from weakref import WeakKeyDictionary
 
 import httpx
@@ -31,3 +33,20 @@ class _SharedTransport(httpx.AsyncBaseTransport):
 
 
 shared_transport = _SharedTransport()
+
+
+# Sends a lookup and tries once more after a short pause when the connection fails or the service has
+# a brief fault. Both tries share one time limit. Lookups change nothing, so repeating one is safe.
+async def send_lookup(send: Callable[[], Awaitable[httpx.Response]], *, seconds: float) -> httpx.Response:
+    try:
+        async with asyncio.timeout(seconds):
+            try:
+                response = await send()
+                if response.status_code not in {502, 503, 504}:
+                    return response
+            except httpx.TransportError:
+                pass
+            await asyncio.sleep(uniform(0.2, 0.5))
+            return await send()
+    except TimeoutError as error:
+        raise httpx.ReadTimeout("The service did not answer in time.") from error

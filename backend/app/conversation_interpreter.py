@@ -34,6 +34,7 @@ from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
 
 logger = logging.getLogger(__name__)
 INTERPRETATION_TIMEOUT_SECONDS = 45.0
+INTERPRETATION_DEADLINE_SECONDS = 75.0
 WORDING_TIMEOUT_SECONDS = 15.0
 
 WORDING_INSTRUCTIONS = """
@@ -835,7 +836,8 @@ class ConversationInterpreter:
         asyncio.run(read_sample())
 
     # Asks the AI to turn a message into structured trip changes. It logs only times, token counts
-    # and the kind of action, never the message itself.
+    # and the kind of action, never the message itself. All tries together must end before the app
+    # stops waiting after 90 seconds.
     async def interpret(
         self,
         *,
@@ -864,13 +866,12 @@ class ConversationInterpreter:
 
         started_at = perf_counter()
         try:
-            response = await self._parse(input_payload)
-        except APITimeoutError as error:
+            async with asyncio.timeout(INTERPRETATION_DEADLINE_SECONDS):
+                response = await self._parse(input_payload)
+        except (APITimeoutError, TimeoutError) as error:
             logger.warning(
-                "TRIP_LOGIC_INTERPRETATION outcome=timeout elapsed=%.3fs "
-                "timeout=%.1fs cause=%s",
+                "TRIP_LOGIC_INTERPRETATION outcome=timeout elapsed=%.3fs cause=%s",
                 perf_counter() - started_at,
-                INTERPRETATION_TIMEOUT_SECONDS,
                 type(error.__cause__).__name__,
             )
             raise ConversationInterpreterTimeoutError(
