@@ -16,7 +16,7 @@ class ChatPhoto extends StatelessWidget {
   /// when it has none.
   @override
   Widget build(BuildContext context) =>
-      TripPhotoView(city ?? TripPhoto.hills, alignment: alignment);
+      TripPhotoView(city ?? TripPhoto.homeHeader, alignment: alignment);
 }
 
 class TripThumbnail extends StatelessWidget {

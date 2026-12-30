@@ -76,7 +76,6 @@ flutter:
     - lib/assets/images/photos/popup_banners/
     - lib/assets/images/photos/preferences/
     - lib/assets/images/photos/screens/
-    - lib/assets/images/photos/trips/
 
   # Fonts for the text and for the icons.
   fonts:

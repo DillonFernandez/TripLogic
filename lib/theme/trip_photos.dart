@@ -21,12 +21,6 @@ enum TripPhoto implements BundledPhoto {
     'Unsplash Licence',
     'unsplash.com/photos/va3bv1ESDr8',
   ),
-  bridge(
-    'trips/demodara_trips',
-    'Nine Arch Bridge in Ella.jpg',
-    'Dilshan255',
-    'CC BY-SA 4.0',
-  ),
   homeHeader(
     'screens/home_header',
     'Sigiriya rock fortress',
@@ -82,24 +76,12 @@ enum TripPhoto implements BundledPhoto {
     'Unsplash Licence',
     'unsplash.com/photos/gd4EvBgnozA',
   ),
-  hills(
-    'trips/trip_summary_default',
-    'Knuckles Mountain Range in Kandy.jpg',
-    'Patali',
-    'CC BY-SA 3.0',
-  ),
   beach(
     'screens/home_beach_idea_and_mirissa_trips',
     'Coconut Tree Hill, Mirissa',
     'Dinuka Lankaloka',
     'Unsplash Licence',
     'unsplash.com/photos/iduEaeBB_rQ',
-  ),
-  stupa(
-    'trips/anuradhapura_trips',
-    'SL Anuradhapura asv2020-01 img11 Ruwanwelisaya Stupa.jpg',
-    'A.Savin',
-    'Free Art License',
   ),
   stupaDusk(
     'screens/home_temple_idea',
@@ -108,12 +90,6 @@ enum TripPhoto implements BundledPhoto {
     'Unsplash Licence',
     'unsplash.com/photos/fQe-2x2YflU',
   ),
-  garden(
-    'trips/trip_summary_gardens_and_hakgala',
-    'Hakgale botanical garden 2017-10-23 (7).jpg',
-    'Z thomas',
-    'CC BY-SA 4.0',
-  ),
   thali(
     'screens/home_lunch_idea_and_indian_food',
     'Rice and curry',
@@ -121,41 +97,11 @@ enum TripPhoto implements BundledPhoto {
     'Unsplash Licence',
     'unsplash.com/photos/_WQ1qARALg4',
   ),
-  colombo(
-    'trips/colombo_trips',
-    'Wekanda, Colombo, Sri Lanka - panoramio (23).jpg',
-    'Samee Shafeeg',
-    'CC BY 3.0',
-  ),
   island(
     'screens/location_request_screen',
     'Sri Lanka (MODIS 2025-02-22).jpg',
     'MODIS Land Rapid Response Team, NASA GSFC',
     'Public domain',
-  ),
-  ella(
-    'trips/trip_summary_hills_and_ella_trips',
-    'SL Ella asv2020-01 img19 Way to Little Adams Peak.jpg',
-    'A.Savin',
-    'Free Art License',
-  ),
-  wildlife(
-    'trips/trip_summary_wildlife_and_yala',
-    'Elephant tank.jpg',
-    'Nisnuwon',
-    'CC BY-SA 4.0',
-  ),
-  waterfall(
-    'trips/trip_summary_waterfalls_and_diyaluma',
-    'Diyaluma waterfall.jpg',
-    'Oshan7',
-    'CC BY-SA 4.0',
-  ),
-  kovil(
-    'trips/trip_summary_kovils_and_nallur',
-    'Nallur Kandaswamy temple.jpg',
-    'Lucas105',
-    'CC BY-SA 3.0',
   ),
 
   // The photos below are used only by popups, one each.
