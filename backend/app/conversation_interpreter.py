@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Sequence
@@ -9,6 +10,7 @@ from datetime import datetime
 from functools import lru_cache
 from time import perf_counter
 
+import httpx
 from openai import (
     APIConnectionError,
     APIStatusError,
@@ -814,6 +816,23 @@ class ConversationInterpreter:
             max_retries=1,
             http_client=DefaultAsyncHttpxClient(limits=CONNECTION_LIMITS),
         )
+
+    # Loads the parts of the OpenAI library that the first message would otherwise wait for. The
+    # sample answer comes from this program, so nothing is sent.
+    def prepare(self) -> None:
+        sample = {"output": [{"type": "message", "content": [
+            {"type": "output_text", "text": '{"action":"continueCurrentRequest"}'},
+        ]}]}
+
+        # Reads the sample answer with a client of its own.
+        async def read_sample() -> None:
+            transport = httpx.MockTransport(lambda _: httpx.Response(200, json=sample))
+            async with AsyncOpenAI(
+                api_key="unused", http_client=httpx.AsyncClient(transport=transport),
+            ) as client:
+                await client.responses.parse(model=self._model, input="", text_format=ConversationInterpretation)
+
+        asyncio.run(read_sample())
 
     # Asks the AI to turn a message into structured trip changes. It logs only times, token counts
     # and the kind of action, never the message itself.

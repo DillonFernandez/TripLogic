@@ -46,15 +46,19 @@ from app.traveller_preference_store import router as traveller_preference_router
 settings = get_settings()
 
 
-# Opens the slow connections in advance, so the first traveller does not wait for them. A failure is
-# only logged, because they open again when needed.
+# Prepares the slow parts in advance, so the first traveller does not wait for them. The AI comes
+# first, because every new chat needs it. A failure is only logged, because each part is prepared
+# again when needed.
 def _open_connections() -> None:
-    try:
-        get_conversation_interpreter()
-        firestore_db.collection("users").document("startup").get()
-        prepare_place_names()
-    except Exception as error:
-        logging.getLogger(__name__).warning("TRIP_LOGIC_STARTUP outcome=%s", type(error).__name__)
+    for prepare in (
+        lambda: get_conversation_interpreter().prepare(),
+        lambda: firestore_db.collection("users").document("startup").get(),
+        prepare_place_names,
+    ):
+        try:
+            prepare()
+        except Exception as error:
+            logging.getLogger(__name__).warning("TRIP_LOGIC_STARTUP outcome=%s", type(error).__name__)
 
 
 # Prepares the connections in the background, so the server can answer at once.
