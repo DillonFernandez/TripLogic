@@ -44,11 +44,15 @@ class Settings(BaseSettings):
     overture_index: Path = Field(default=Path("data/places-20261222/overture.sqlite"), validation_alias="OVERTURE_INDEX")
     osm_index: Path = Field(default=Path("data/places-20261222/osm.sqlite"), validation_alias="OSM_INDEX")
 
-    # Makes a relative path start at the backend folder, wherever the server was started from.
+    # Makes a relative path start at the backend folder, wherever the server was started from. The
+    # server does not start without its place data.
     @field_validator("overture_index", "osm_index")
     @classmethod
     def resolve_index(cls, value: Path) -> Path:
-        return (BACKEND_DIRECTORY / value).resolve()
+        path = (BACKEND_DIRECTORY / value).resolve()
+        if not path.is_file():
+            raise ValueError(f"Place data was not found: {path}")
+        return path
 
     firebase_credentials_path: Path = Field(
         validation_alias="FIREBASE_CREDENTIALS_PATH",

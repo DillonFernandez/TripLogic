@@ -47,6 +47,20 @@ from app.traveller_preference_store import router as traveller_preference_router
 settings = get_settings()
 
 
+# Sends the app's own information lines to the server log. Other libraries stay quiet, because they
+# would log web addresses.
+def _configure_logging() -> None:
+    app_logger = logging.getLogger("app")
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+    app_logger.addHandler(handler)
+    app_logger.setLevel(logging.INFO)
+    app_logger.propagate = False
+
+
+_configure_logging()
+
+
 # Prepares the slow parts in advance, so the first traveller does not wait for them. The AI comes
 # first, because every new chat needs it. A failure is only logged, because each part is prepared
 # again when needed.

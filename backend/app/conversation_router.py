@@ -751,8 +751,8 @@ async def conversation_turn_endpoint(
                 request=request,
                 status_code=error.status_code if isinstance(error, HTTPException) else 500,
             )
-        except Exception:
-            pass
+        except Exception as failure:
+            logger.warning("TRIP_LOGIC_FAILURE_NOT_SAVED type=%s", type(failure).__name__)
         raise
 
 
