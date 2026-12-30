@@ -26,7 +26,8 @@ _BUILD = (r"(?:(?:please|now|then)\s+)*(?:build|make|create|plan|generate|prepar
 _CHOOSE_THEN_BUILD = re.compile(
     rf"(.+?)(?:\s*[,.;]\s*(?:and\s+)?|\s+and\s+|\s+then\s+){_BUILD}(?:\s+(?:with|from|using)\s+(?:them|these|those|it|both))?", re.I)
 _BUILD_WITH = re.compile(rf"{_BUILD}\s+(?:with|using|including)\s+(.+)", re.I)
-_NUMBERS_ONLY = re.compile(r"(?:(?:number|option|card)s? )?\d{1,2}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)\d{1,2})*", re.I)
+_TAKE = re.compile(r"^(?:(?:i(?:'d| would) like|i(?:'ll| will)?|let's)\s+)?(?:(?:take|have|want|like|go with)\s+)?", re.I)
+_NUMBERS_ONLY = re.compile(r"(?:(?:number|option|card)s? )?\d{1,2}(?:(?:\s*[,&]\s*|\s+and\s+|\s*,\s*and\s+)\d{1,2})*", re.I)
 _NUMBER = re.compile(r"^(?:(?:number|option|rank|card)s? )?(\d{1,3})(?:st|nd|rd|th)?(?:\s+|$)")
 _KIND_WORDS = {
     "hotel": "hotel", "accommodation": "hotel",
@@ -82,7 +83,8 @@ def selection_with_itinerary(text: str) -> str | None:
     request = re.sub(r"^(?:(?:can|could|would) you (?=.*\?$)|please\s+)", "", text.strip(), flags=re.I)
     request = re.sub(r"[\s,]*(?:please)?[\s.!?]*$", "", request, flags=re.I)
     if match := _CHOOSE_THEN_BUILD.fullmatch(request):
-        chosen = f"choose {match[1]}" if _NUMBERS_ONLY.fullmatch(match[1]) else match[1]
+        numbers = _TAKE.sub("", match[1])
+        chosen = f"choose {numbers}" if _NUMBERS_ONLY.fullmatch(numbers) else match[1]
         return selection_command(chosen, explicit_action=True)
     if match := _BUILD_WITH.fullmatch(request):
         return None if _normalize(match[1]) in {"them", "these", "those", "it"} else f"choose {match[1]}"

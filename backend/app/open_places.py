@@ -360,11 +360,14 @@ def prepare_place_names():
 
 
 class _KeptPlaces:
-    # Prepares the lists that make it quick to recognise a place again.
-    def __init__(self, kind):
+    # Prepares the lists that make it quick to recognise a place again. Lists that join several
+    # searches also compare the names of sights.
+    def __init__(self, kind, sights=False):
         indexes = get_settings().overture_index, get_settings().osm_index
         self._spelled, self._cells, self._names, self._bare = {}, {}, {}, {}
         self._kind, self._towns, self._twice = kind, _town_words(*indexes), _pinned_twice(*indexes)
+        self._sights = {} if sights and kind == "attraction" else None
+        self._sight_towns = self._towns | destination_words() if self._sights is not None else None
 
     # Finds a kept place with the same name, or one confirmed as the same business. How far apart
     # the two may be depends on the kind of place.
@@ -395,12 +398,27 @@ class _KeptPlaces:
             for a,b,_,record,value in self._cells.get(cell, ()):
                 if same_place((name,label), record, distance_metres(y,x,a,b), self._towns):
                     return value
+        for named, metres in self._sight_names(name):
+            for a,b,value in self._sights.get(named, ()):
+                if distance_metres(y,x,a,b) <= metres:
+                    return value
         return None
+
+    # Returns the names a sight is recognised by and how far apart two records of it may be.
+    def _sight_names(self, name):
+        if self._sights is None:
+            return []
+        names = [(sight_key(name, self._sight_towns), SAME_SIGHT_METERS)]
+        if not vague_sight(name, frozenset()):
+            names.append((_key(name), SAME_NAME_METERS))
+        return [item for item in names if item[0]]
 
     # Remembers a place for later comparisons.
     def add(self, name, label, y, x, value):
         label = true_label(name, label)
         entry = (y,x,same_place_metres(label),(name,label),value)
+        for named, _ in self._sight_names(name):
+            self._sights.setdefault(named, []).append((y,x,value))
         if spelled := spelling_key(name):
             self._spelled.setdefault(spelled, []).append(entry)
         self._cells.setdefault(self._around(label, y, x)[4], []).append(entry)
@@ -421,7 +439,7 @@ class _KeptPlaces:
 
 # Removes repeated places and adds their matched types to the one that is kept.
 def without_repeats(places, kind):
-    kept, seen = [], _KeptPlaces(kind)
+    kept, seen = [], _KeptPlaces(kind, sights=True)
     for place in places:
         label = (place.get("categories") or [{}])[0].get("name") or ""
         y, x = place.get("latitude"), place.get("longitude")
@@ -439,7 +457,7 @@ def without_repeats(places, kind):
 # Shares places between several rankings in turn, so every group gets good results and no
 # place appears twice.
 def share_places(rankings, kind):
-    seen, shared = _KeptPlaces(kind), [[] for _ in rankings]
+    seen, shared = _KeptPlaces(kind, sights=True), [[] for _ in rankings]
     waiting = [iter(places) for places in rankings]
     while waiting_lists := [i for i, places in enumerate(waiting) if places is not None]:
         for i in waiting_lists:
