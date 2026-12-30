@@ -112,6 +112,7 @@ from app.conversation_weather import (
     coverage_notice, current_conditions_notice, fitted_text, load_weather_early, spoken_dates, trip_period_forecast,
     weather_answer_evidence, weather_card_data, weather_card_text, weather_fallback_text,
 )
+from app.plan_feasibility import plan_notice
 from app.supported_destinations import offers_destinations
 from app.traveller_preference_store import remembered_facts, update_memories
 from app.conversation_location_verifier import (
@@ -1988,6 +1989,11 @@ async def _process_conversation_turn(
 
     if coverage_notice_text and len(coverage_notice_text) + len(assistant_text) + 2 <= 4000:
         assistant_text = f"{coverage_notice_text}\n\n{assistant_text}"
+
+    if message_type is ConversationMessageType.CONFIRMATION and (plan_problem := await plan_notice(updated_context)) is not None:
+        plan_problem = _apply_conversation_punctuation_style(plan_problem)
+        if len(plan_problem) + len(assistant_text) + 2 <= 4000:
+            assistant_text = f"{plan_problem}\n\n{assistant_text}"
 
     scope_notice_shown = excluded_scope and evidence_notice != SCOPE_NOTICE
     if scope_notice_shown and len(assistant_text) + len(SCOPE_NOTICE) + 2 <= 4000:
