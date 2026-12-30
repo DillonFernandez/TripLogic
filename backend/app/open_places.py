@@ -489,7 +489,7 @@ async def named_venues(name, *, latitude=None, longitude=None):
 # each other up. Among several spellings of one place, the one searched for wins, then the area's
 # own spelling, then the record with the right type. Details from OpenStreetMap are never added
 # to a different record.
-def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=(frozenset(), ())):
+def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=None):
     prepare_place_names()
     settings = get_settings()
     dy = radius/110000
@@ -600,7 +600,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=(frozense
 
 # Checks a search and runs it without blocking other requests.
 async def search_places(*, latitude, longitude, query=None, near=None, category_ids=None,
-                        radius=DEFAULT_SEARCH_RADIUS_METERS, limit=6, sort="RELEVANCE", known_for=(frozenset(), ())):
+                        radius=DEFAULT_SEARCH_RADIUS_METERS, limit=6, sort="RELEVANCE", known_for=None):
     if (any(type(v) not in (int,float) for v in (latitude,longitude)) or
             not -90 <= latitude <= 90 or not -180 <= longitude <= 180 or
             type(radius) is not int or not 1 <= radius <= MAXIMUM_SEARCH_RADIUS_METERS or
@@ -616,7 +616,7 @@ async def search_places(*, latitude, longitude, query=None, near=None, category_
             not isinstance(i,str) or not re.fullmatch("[a-zA-Z0-9]{1,64}",i) for i in category_ids)):
         raise HTTPException(422, "Invalid place category.")
     sort = sort.strip().upper() if isinstance(sort,str) else ""
-    if sort not in ("RELEVANCE","DISTANCE","INTEREST"):
+    if sort not in ("RELEVANCE","DISTANCE") and (sort != "INTEREST" or known_for is None):
         raise HTTPException(422, "Unknown place sort.")
     try:
         return await asyncio.to_thread(_search,latitude,longitude,radius,limit,sort,near,query,
