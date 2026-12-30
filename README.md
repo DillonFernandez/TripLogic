@@ -20,7 +20,7 @@
 ## Features
 
 - **Conversational planning.** The app asks for missing details, accepts corrections, and searches only after the traveller confirms the trip summary. Sent messages can be edited.
-- **Recommendations.** Attractions, restaurants and hotels are ranked in groups, with reasons and any request that could not be verified. Accessibility needs are checked against sourced venue records. Each group shows up to three places at first, and more on request.
+- **Recommendations.** Attractions, restaurants and hotels are ranked in groups, with reasons and any request that could not be verified. Accessibility needs are checked against sourced venue records. Each group shows up to three places at first, and more on request. Cards include a photo when a free one is found.
 - **Itineraries.** Single-day and multi-day plans use selected and fixed places, visit lengths, travel times, buffers, meals, rests and hotel stays. Finished driving, walking and cycling routes can open in Google Maps.
 - **Weather.** Forecasts for today and the next 14 days inform plans and answer weather questions.
 - **Location.** Place names are checked against Sri Lanka's boundary. The phone's location is used only when the traveller asks for it.
@@ -38,14 +38,16 @@
 | Places               | Overture Maps and OpenStreetMap data in local SQLite indexes |
 | Towns and weather    | Open-Meteo                                                   |
 | Travel times         | OpenRouteService                                             |
+| Place photos         | Wikidata and Wikimedia Commons                               |
 
-Exact versions are in [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock) and [backend/requirements.txt](backend/requirements.txt).
+App versions are in [pubspec.yaml](pubspec.yaml) and [pubspec.lock](pubspec.lock). [backend/requirements.txt](backend/requirements.txt) fixes the exact version of every backend package.
 
 ### AI and data services
 
 - **OpenAI** reads messages, answers general questions, suggests chat titles and words weather answers. Requests are sent with `store=False`. The backend filters unsupported claims, such as prices, ratings and opening hours, from this wording.
 - **Overture Maps and OpenStreetMap** provide the places. The indexes are included in this repository. See [the index notes](backend/data/places-20261222/README.md) for sources, licences and rebuild steps.
 - **OpenRouteService** covers driving, walking, cycling and wheelchair routes. The backend adds time for usual traffic to driving routes.
+- **Wikidata and Wikimedia Commons** provide photos of places. The app looks them up itself, accepts only free licences and shows the credits.
 - **Research models** in `backend/app/ml` are fixed exports for controlled demonstrations. They do not affect ordinary accounts. See [their notes](backend/app/ml/FYP.md).
 
 ## Architecture
@@ -55,6 +57,7 @@ flowchart LR
     App[Flutter app] -->|ID token and message| API[FastAPI backend]
     App <-->|profile and chats| DB[(Cloud Firestore)]
     App -->|requested forecasts| Weather[Open-Meteo forecast]
+    App -->|place photos| Photos[Wikidata and Wikimedia Commons]
     API -->|verify token| Auth[Firebase Authentication]
     API <-->|chat state and replies| DB
     API --> AI[OpenAI]
@@ -96,7 +99,7 @@ firestore.rules              Database access rules
 
 ### Backend API
 
-Every endpoint except `/health` requires a Firebase ID token in the `Authorization: Bearer` header.
+Every endpoint except `/health` requires a Firebase ID token in the `Authorization: Bearer` header. Requests larger than 4 MiB are refused.
 
 | Method and path                                  | Purpose                           |
 | ------------------------------------------------ | --------------------------------- |
@@ -114,7 +117,7 @@ Every endpoint except `/health` requires a Firebase ID token in the `Authorizati
 
 ### Database
 
-Cloud Firestore stores each traveller's data under `users/{uid}`, including the profile, chats, messages and preferences. Saved recommendation pages are in `conversationRecommendationPages`. Only the backend can access these pages and the preferences. [firestore.rules](firestore.rules) limits travellers to their own data and reserves trip details and assistant replies for the backend.
+Cloud Firestore stores each traveller's data under `users/{uid}`, including the profile, chats, messages and preferences. Saved recommendation pages are in `conversationRecommendationPages`. Only the backend can access these pages and the preferences. [firestore.rules](firestore.rules) limits travellers to their own data and reserves trip details and assistant replies for the backend. The Android backup rules leave out the phone's local copy of the chats and waiting location requests.
 
 ## Getting started
 
@@ -122,7 +125,7 @@ Cloud Firestore stores each traveller's data under `users/{uid}`, including the 
 
 - Flutter 3.44 or later with Dart 3.13 or later (developed with Flutter 3.47.8)
 - Android SDK, JDK 17 or later, and a device or emulator with Android 7.0 or later
-- Python (developed with 3.15)
+- Python 3.13, which the hosted backend uses, or 3.15, which is used for development
 - A Firebase project with Email/Password sign-in and Cloud Firestore
 - The Firebase CLI and the FlutterFire CLI
 - API keys for OpenAI and OpenRouteService
@@ -159,7 +162,7 @@ OPENAI_MODEL=gpt-6-luna
 | `OPENAI_MODEL`                | No       | Model name. The default is `gpt-6-luna`.                                                        |
 | `APP_NAME`                    | No       | Name shown by the health check and the API documentation                                        |
 | `ENVIRONMENT`                 | No       | `development` by default. Any other value turns off `/docs`. Render always uses `production`.   |
-| `OVERTURE_INDEX`, `OSM_INDEX` | No       | Alternative place indexes, relative to `backend/`                                               |
+| `OVERTURE_INDEX`, `OSM_INDEX` | No       | Alternative place indexes, relative to `backend/`. The server does not start if one is missing. |
 
 To turn off the research demonstration, set `TRIP_LOGIC_DISABLE_FYP=1` in the server's environment. It is not read from `backend/.env`.
 
@@ -173,7 +176,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000/health` to check that it is running. Interactive API documentation is at `/docs` in development only. The hosted backend runs on Render, whose settings are not part of this repository.
+Open `http://127.0.0.1:8000/health` to check that it is running. Interactive API documentation is at `/docs` in development only. Render deploys the hosted backend from `backend/` on the `main` branch automatically. Its settings are not part of this repository.
 
 ### 4. Run the app
 
@@ -191,7 +194,7 @@ adb reverse tcp:8000 tcp:8000
 flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8000
 ```
 
-Without `API_BASE_URL`, the app uses the hosted backend at `https://triplogic.onrender.com`. Plain HTTP works only in debug builds.
+Without `API_BASE_URL`, the app uses the hosted backend at `https://triplogic.onrender.com`.
 
 ### Building for Android
 
@@ -219,11 +222,14 @@ The repository has no automated tests, so check changes by running the app and t
 - A plan can include up to five stops a day. Route requests are limited to 20 locations.
 - The app does not make bookings or payments, and it does not provide opening hours.
 - Driving times do not include live traffic. Accessibility records cover only a few venues.
+- Replies depend on outside services and often take more than three seconds.
 - Only Android is configured. Google and Facebook sign-in are shown but not connected.
 
 ### Data licences and research
 
 Place and boundary data keep their own licences. See [the place data notices](backend/data/places-20261222/README.md), [the boundary notice](backend/app/data/sri_lanka.NOTICE.txt) and [the accessibility records](backend/app/venue_evidence/README.md). The ranking studies are described in [research/ML.md](research/ML.md).
+
+The Inter font uses the [SIL Open Font License 1.1](lib/assets/fonts/Inter-OFL.txt) and the Phosphor icons use the [MIT License](lib/assets/fonts/Phosphor-LICENSE.txt). The authors and licences of the bundled photos are listed in [trip_photos.dart](lib/theme/trip_photos.dart) and in the app.
 
 ---
 
