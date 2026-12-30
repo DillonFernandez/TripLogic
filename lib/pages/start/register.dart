@@ -91,13 +91,23 @@ class _RegisterPageState extends State<RegisterPage> {
       } catch (_) {}
 
       try {
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-          'uid': user.uid,
-          'fullName': fullName,
-          'email': user.email ?? email,
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .set({
+              'uid': user.uid,
+              'fullName': fullName,
+              'email': user.email ?? email,
+              'createdAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            })
+            .timeout(
+              const Duration(seconds: 15),
+              onTimeout: () => throw FirebaseException(
+                plugin: 'cloud_firestore',
+                code: 'deadline-exceeded',
+              ),
+            );
       } on FirebaseException {
         try {
           await user.delete();

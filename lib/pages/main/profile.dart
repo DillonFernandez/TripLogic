@@ -119,6 +119,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   late final PhoneController _phoneController;
 
   DateTime? _dateOfBirth;
+  DateTime? _storedDateOfBirth;
+  String _storedPhone = '';
 
   String? _phoneProblem;
   bool _hasSavedPhone = false;
@@ -440,7 +442,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
               : (user.email?.trim() ?? '');
         }
 
-        _dateOfBirth = parsedDateOfBirth;
+        _dateOfBirth = _storedDateOfBirth = parsedDateOfBirth;
+        _storedPhone = _internationalPhoneNumber;
         _hasSavedPhone = parsedPhoneNumber != null;
         _hasSavedDateOfBirth = parsedDateOfBirth != null;
         _isLoadingProfile = false;
@@ -546,9 +549,16 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   /// Returns to the chat page.
   void _goBack() => Navigator.pop(context);
 
+  /// The phone number of the form in its international form, or empty text.
+  String get _internationalPhoneNumber {
+    final phoneNumber = _phoneController.value;
+    return phoneNumber.nsn.trim().isEmpty ? '' : phoneNumber.international;
+  }
+
   /// Saves the phone number and date of birth. The data is merged, so this
   /// also works for an account whose profile was never created, and other
-  /// fields are kept.
+  /// fields are kept. Only changed details are sent, so a profile that could
+  /// not be loaded keeps what it already holds.
   Future<void> _saveProfileDetails() async {
     if (_isSavingProfile) return;
 
@@ -566,10 +576,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       return;
     }
 
-    final phoneNumber = _phoneController.value;
-    final internationalPhoneNumber = phoneNumber.nsn.trim().isEmpty
-        ? ''
-        : phoneNumber.international;
+    final internationalPhoneNumber = _internationalPhoneNumber;
 
     setState(() {
       _isSavingProfile = true;
@@ -577,15 +584,14 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
     try {
       final updates = <String, dynamic>{
-        'phoneNumber': internationalPhoneNumber,
+        if (internationalPhoneNumber != _storedPhone)
+          'phoneNumber': internationalPhoneNumber,
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
       final dateOfBirth = _dateOfBirth;
 
-      if (dateOfBirth == null) {
-        updates['dateOfBirth'] = FieldValue.delete();
-      } else {
+      if (dateOfBirth != null && dateOfBirth != _storedDateOfBirth) {
         updates['dateOfBirth'] = Timestamp.fromDate(
           DateTime.utc(dateOfBirth.year, dateOfBirth.month, dateOfBirth.day),
         );
@@ -594,7 +600,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
-          .set(updates, SetOptions(merge: true));
+          .set(updates, SetOptions(merge: true))
+          .timeout(const Duration(seconds: 15));
 
       if (!mounted) return;
 
@@ -602,6 +609,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         _isSavingProfile = false;
         _hasSavedPhone = internationalPhoneNumber.isNotEmpty;
         _hasSavedDateOfBirth = dateOfBirth != null;
+        _storedPhone = internationalPhoneNumber;
+        _storedDateOfBirth = dateOfBirth;
       });
 
       _showMessage('Your profile was saved successfully.');
