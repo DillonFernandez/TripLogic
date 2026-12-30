@@ -1,6 +1,7 @@
 """Gets hourly weather through the traveller's own phone."""
 
 import asyncio
+import logging
 import math
 import re
 from collections.abc import Iterator
@@ -17,11 +18,14 @@ from app.auth import get_current_user
 from app.coordinates import is_number, validate_coordinates
 from app.recommendation_models import SRI_LANKA_TIMEZONE
 
+logger = logging.getLogger(__name__)
+
 FORECAST_DAYS_AHEAD = 14
 
 _CACHE_SECONDS = 1800
 _MAXIMUM_CACHED = 256
 _MAXIMUM_RELAYS = 500
+_MAXIMUM_IDLE_RELAYS_PER_TRAVELLER = 5
 _LOOKUP_SECONDS = 14.0
 _POLL_SECONDS = 20.0
 _BATCH_SECONDS = 0.03
@@ -139,10 +143,14 @@ _pending: dict[tuple, asyncio.Future] = {}
 
 
 # Finds the exchange for one message or starts it. The number is limited, so unused ones cannot
-# fill the memory.
+# fill the memory. Each traveller can keep only a few unused ones, so nobody can take up the
+# places of others.
 def _relay_for(uid: str, request_id: str) -> WeatherRelay:
     key = (uid, request_id)
     if key not in _relays:
+        idle = [item for item, relay in _relays.items() if item[0] == uid and not relay.turns]
+        for old in idle[:max(0, len(idle) + 1 - _MAXIMUM_IDLE_RELAYS_PER_TRAVELLER)]:
+            _relays.pop(old).close()
         if len(_relays) >= _MAXIMUM_RELAYS:
             cutoff = monotonic() - 180
             for old in [item for item, relay in _relays.items() if not relay.turns and relay.created_at < cutoff]:
@@ -154,13 +162,17 @@ def _relay_for(uid: str, request_id: str) -> WeatherRelay:
 
 
 # Makes weather available while one message is handled. Older apps that cannot load weather
-# go without it.
+# go without it, and so does a message for which no exchange is free.
 @contextmanager
 def weather_relay(uid: str, request_id: str, *, supported: bool) -> Iterator[None]:
-    if not supported:
+    try:
+        relay = _relay_for(uid, request_id) if supported else None
+    except HTTPException:
+        logger.warning("TRIP_LOGIC_WEATHER outcome=no_free_exchange")
+        relay = None
+    if relay is None:
         yield
         return
-    relay = _relay_for(uid, request_id)
     relay.turns += 1
     token = _active_relay.set(relay)
     try:

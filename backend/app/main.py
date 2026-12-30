@@ -39,6 +39,7 @@ from app.recommendation_engine import (
 from app.recommendation_models import (
     RecommendationRequest,
 )
+from app.request_size import RequestSizeLimit
 from app.weather import router as weather_router
 from app.conversation_router import router as conversation_router
 from app.traveller_preference_store import router as traveller_preference_router
@@ -78,6 +79,7 @@ app = FastAPI(
     description=("Context-aware travel recommendation API " "for Trip Logic."),
 )
 
+app.add_middleware(RequestSizeLimit)
 app.include_router(conversation_router)
 app.include_router(traveller_preference_router)
 app.include_router(account_router)
