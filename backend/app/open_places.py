@@ -450,7 +450,8 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                "beaches": "beach", "attractions": "attraction", "parks": "park", "temples": "temple",
                "gardens": "garden", "lakes": "lake", "waterfalls": "waterfall", "viewpoints": "viewpoint",
                "churches": "church", "mosques": "mosque", "cafes": "cafe", "mountains": "mountain"}
-    terms = {plurals.get(word, word) for word in _key(query).split()} - {"the", "in", "and"}
+    wanted_name = _key(query)
+    terms = {plurals.get(word, word) for word in wanted_name.split()} - {"the", "in", "and"}
     rows = []
     indexes = settings.overture_index, settings.osm_index
     left_out = _misplaced_copies(*indexes) | _wrong_pins(*indexes)
@@ -484,7 +485,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
                 if near and _has_conflicting_locality({"locality":locality}, expected_locality=near):
                     continue
                 identity = _key(name)
-                relevance = (int(_key(query) != identity), -matches) if sort == "RELEVANCE" else ()
+                relevance = (int(wanted_name != identity), -matches) if sort == "RELEVANCE" else ()
                 rows.append((priority, relevance, dist, uid, identity, row))
 
     town = _key(near) if near else ""
@@ -547,7 +548,9 @@ async def search_places(*, latitude, longitude, query=None, near=None, category_
         raise HTTPException(503, "Places are unavailable right now. Please try again.") from exc
 
 
-# Simplifies a town name and removes endings such as "city".
+# Simplifies a town name and removes endings such as "city". One search compares the same towns
+# thousands of times, so the results are kept.
+@lru_cache(maxsize=4096)
 def _normalize_locality_text(
     value: str,
 ) -> str:
