@@ -10,7 +10,6 @@ class TravelRequestGroup {
     required this.id,
     required this.hasSearchLocation,
     required this.selectedPlaceIds,
-    this.searchPlace,
   });
 
   /// Reads one search from the trip. Returns null when the stored group is not
@@ -36,7 +35,6 @@ class TravelRequestGroup {
     return TravelRequestGroup(
       id: id,
       hasSearchLocation: json['searchLocation'] is Map,
-      searchPlace: _placeName(json['searchLocation']),
       selectedPlaceIds: List.unmodifiable(
         _stringList(json['selectedPlaceIds']),
       ),
@@ -46,7 +44,6 @@ class TravelRequestGroup {
   final String id;
   final bool hasSearchLocation;
   final List<String> selectedPlaceIds;
-  final String? searchPlace;
 }
 
 class TravelContext {
@@ -54,7 +51,6 @@ class TravelContext {
     this.revision = 0,
     this.hasStartingLocation = false,
     this.requestGroups = const <TravelRequestGroup>[],
-    this.startingPlace,
     this.photo,
   });
 
@@ -77,7 +73,6 @@ class TravelContext {
         _ => 0,
       },
       hasStartingLocation: json['startingLocation'] is Map,
-      startingPlace: _placeName(json['startingLocation']),
       requestGroups: List.unmodifiable(requestGroups.values),
       photo: json['destinationImage'] == null
           ? _savedPhoto(json)
@@ -88,15 +83,9 @@ class TravelContext {
   final int revision;
   final bool hasStartingLocation;
   final List<TravelRequestGroup> requestGroups;
-  final String? startingPlace;
 
   /// The photo of the trip's destination, shared by every place that shows it.
   final CityPhoto? photo;
-
-  /// The area the trip is about, used to choose its photo.
-  String? get destination =>
-      requestGroups.map((group) => group.searchPlace).nonNulls.firstOrNull ??
-      startingPlace;
 }
 
 /// Finds the photo for a trip saved before the server chose one. It belongs to

@@ -241,10 +241,7 @@ class ProfileRecentTrips extends StatelessWidget {
         final chat = chats[index];
         return TripPhotoTile(
           width: 166,
-          photo: DestinationPhoto(
-            destination: chat.context.destination,
-            title: chat.title,
-          ),
+          photo: ChatPhoto(chat.context.photo),
           title: chat.title,
           subtitle: MaterialLocalizations.of(
             context,
