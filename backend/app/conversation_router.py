@@ -855,7 +855,8 @@ async def _process_conversation_turn(
 
     planning_text, excluded_scope = supported_planning_text(request.text)
     profile = state.traveller_preferences
-    pending_reuse = bool(state.recent_messages and state.recent_messages[-1] == f"Assistant: {REUSE_QUESTION}")
+    pending_reuse = bool(state.recent_messages and state.recent_messages[-1].startswith("Assistant:")
+                         and state.recent_messages[-1].endswith(REUSE_QUESTION))
     reuse_choice = reuse_reply(planning_text, pending_reuse) if (
         edit is None and not excluded_scope and not state.context.awaiting_trip_decision
     ) else None
@@ -1640,6 +1641,13 @@ async def _process_conversation_turn(
                               and _has_recorded_summary_acceptance(updated_context, state.recent_messages))
                 if asks_for_route and not builds_now:
                     itinerary_notice = "Would you like me to build an itinerary with these places?"
+                    # A request for places alone lacks route details, so ask for the first one that is missing.
+                    route_context = refresh_missing_fields(updated_context.model_copy(update={
+                        "requires_complete_itinerary": True, "stage": TravelContextStage.COLLECTING,
+                        "is_confirmed": False, "confirmation_summary": None,
+                    }))
+                    if route_context.missing_fields and (question := build_next_question(route_context, None)):
+                        updated_context, itinerary_notice = route_context, question
             except SelectionClarification as error:
                 selection_reply = str(error)
             else:
