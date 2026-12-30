@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import logging
 from time import sleep
 from typing import Any
 from uuid import uuid4
@@ -27,6 +28,7 @@ from app.conversation_models import (
     TravelContext,
 )
 from app.firebase import firestore_db
+from app.firestore_transactions import transactional
 from app.conversation_context_requirements import refresh_missing_fields
 from app.conversation_recommendation_pages import context_key, matches_pool, restore_page_context
 from app.conversation_legacy_fields import strip_retired_card_data
@@ -34,6 +36,7 @@ from app.conversation_titles import needs_title
 from app.traveller_preference_store import read_preferences, stage_learning
 
 
+logger = logging.getLogger(__name__)
 RECENT_MESSAGE_LIMIT = 40
 TITLE_SAVE_ATTEMPTS = 5
 _reads = ThreadPoolExecutor(max_workers=32, thread_name_prefix="conversation-read")
@@ -88,7 +91,7 @@ class ConversationExecutionInterrupted(HTTPException):
 
 # Claims the message for this request, or returns the saved reply if it is already finished. An
 # expired claim ends the message as failed instead of repeating calls to other services.
-@firestore.transactional
+@transactional
 def _reserve_execution(transaction, state, request):
     chat = state.chat_reference
     chat_snapshot, receipt, loading = _read_together(
@@ -124,7 +127,10 @@ def _reserve_execution(transaction, state, request):
 
 # Claims the message and reports an interrupted one to the app.
 def reserve_execution(state, request):
-    result = _reserve_execution(firestore_db.transaction(), state, request)
+    try:
+        result = _reserve_execution(firestore_db.transaction(), state, request)
+    except GoogleAPICallError as error:
+        raise _unavailable("Unable to save the conversation at this time.") from error
     if result is None:
         raise ConversationExecutionInterrupted()
     return result
@@ -361,7 +367,7 @@ def persist_conversation_failure(*, uid: str, request: ConversationTurnRequest, 
 
 # Replaces the placeholder with the error, unless the reply was saved in the meantime or an
 # edit is running.
-@firestore.transactional
+@transactional
 def _persist_failure_transaction(transaction: Any, chat: Any, uid: str,
                                  request: ConversationTurnRequest, status_code: int) -> None:
     traveller = chat.collection("messages").document(request.traveller_message_id)
@@ -435,22 +441,33 @@ def _pages_reference(uid: str, chat_id: str) -> Any:
     return firestore_db.collection("conversationRecommendationPages").document(key)
 
 
+# Deletes everything below a document and checks that nothing is left, because the library does not
+# report every failed deletion.
+def delete_collections(document: Any) -> None:
+    for collection in document.collections():
+        firestore_db.recursive_delete(collection)
+    if next(iter(document.collections()), None) is not None:
+        raise RuntimeError("Some saved data could not be deleted.")
+
+
 # Deletes a chat with its messages and saved cards. It can be repeated safely if it was interrupted.
 def delete_conversation(*, uid: str, chat_id: str) -> None:
     chat = firestore_db.collection("users").document(uid).collection("chats").document(chat_id)
     try:
         if not _retire_chat(firestore_db.transaction(), chat, uid):
             return
-        for collection in chat.collections():
-            firestore_db.recursive_delete(collection)
+        delete_collections(chat)
         _pages_reference(uid, chat_id).delete()
-    except GoogleAPICallError as error:
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.warning("TRIP_LOGIC_DELETE_CHAT outcome=%s", type(error).__name__)
         raise HTTPException(status_code=503, detail="Unable to delete the conversation. Please retry.") from error
 
 
 # Replaces the chat with an empty marker. This stops the chat ID from being used again while a
 # message is still running, and without updatedAt the chat also leaves the list.
-@firestore.transactional
+@transactional
 def _retire_chat(transaction: Any, chat: Any, uid: str) -> bool:
     snapshot = chat.get(transaction=transaction)
     if not snapshot.exists:
@@ -527,7 +544,7 @@ def persist_conversation_response(
 # Saves the reply, the trip and the cards in one step, so a chat never holds only half of them.
 # Firestore requires all reads before the first write. A repeated request is recognised before the
 # revision is compared, because its first run has already raised it.
-@firestore.transactional
+@transactional
 def _persist_response_transaction(
     transaction: Any,
     state: ConversationState,

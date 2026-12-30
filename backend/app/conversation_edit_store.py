@@ -16,6 +16,7 @@ from app import conversation_store as store
 from app.conversation_models import ConversationTurnRequest, ConversationTurnResponse, TravelContext
 from app.conversation_recommendation_pages import matches_pool, restore_page_context
 from app.conversation_legacy_fields import strip_retired_card_data
+from app.firestore_transactions import transactional
 
 DELETE_CHUNK = 24
 
@@ -56,7 +57,7 @@ def reserve_edit(edit: HistoricalEdit) -> HistoricalEdit:
 # Writes the claim if the chat is unchanged and free. It ends after five minutes, so the chat
 # recovers if the server stops before it saves a plan. It does not change the time limits of the AI
 # or other services.
-@firestore.transactional
+@transactional
 def _reserve_edit(transaction: Any, edit: HistoricalEdit, token: str) -> None:
     chat = edit.state.chat_reference
     claim = _claim_reference(chat)
@@ -73,7 +74,7 @@ def _reserve_edit(transaction: Any, edit: HistoricalEdit, token: str) -> None:
 
 
 # Removes the claim, but only if it still belongs to this edit.
-@firestore.transactional
+@transactional
 def _release_edit(transaction: Any, edit: HistoricalEdit) -> None:
     claim = _claim_reference(edit.state.chat_reference)
     value = claim.get(transaction=transaction).to_dict() or {}
@@ -266,7 +267,7 @@ def persist_historical_edit(
 
 # Saves the whole plan and locks the chat before anything is deleted, so the server can resume
 # after an interruption.
-@firestore.transactional
+@transactional
 def _begin_edit(transaction: Any, edit: HistoricalEdit, request: ConversationTurnRequest,
                 response: ConversationTurnResponse, pages: tuple[dict | None, dict] | None,
                 ) -> ConversationTurnResponse | None:
@@ -354,7 +355,7 @@ def resume_pending_edit(
 
 # Deletes one part of the replaced messages. When none are left, it saves the new text and reply and
 # unlocks the chat.
-@firestore.transactional
+@transactional
 def _finish_edit_chunk(transaction: Any, chat: Any, journal: Any, uid: str, chunk: int) -> bool:
     chat_snapshot, plan_snapshot = store._read_together(transaction, chat, journal)
     data = chat_snapshot.to_dict() or {}

@@ -5,12 +5,12 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from google.api_core.exceptions import GoogleAPICallError
-from google.cloud import firestore
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.auth import get_current_user
 from app.conversation_scope import supported_planning_text
 from app.firebase import firestore_db
+from app.firestore_transactions import transactional
 from app.traveller_preferences import FACETS, activated, aggregate_events
 
 router = APIRouter(prefix="/traveller-preferences")
@@ -77,7 +77,7 @@ def public_profile(data: dict) -> dict:
 # Saves one change, but only if the preferences are unchanged since the app loaded them.
 # Switching learning or resetting starts a new generation, so replies still in progress cannot
 # bring old choices back.
-@firestore.transactional
+@transactional
 def _change(transaction, document, change):
     data = _current_profile(document.get(transaction=transaction).to_dict())
     if change.revision != data.get("revision", "0"):
@@ -134,7 +134,7 @@ def merge_memories(facts: list[str], updates: list, *, automatic: bool) -> list[
 
 
 # Saves the facts only when they have changed.
-@firestore.transactional
+@transactional
 def _save_memories(transaction, document, updates):
     data = _current_profile(document.get(transaction=transaction).to_dict())
     previous = remembered_facts(data)
