@@ -120,3 +120,7 @@ for check in range(2):
 Both passes ran 31 tests. The IB23 test exercised separate emulator identities, manual edits, two transactional learning events, chat deletion, opt-out, confirmed reset and a stale post-reset update. The rules test now changes an automatically assigned title flag from true to false because writing the existing value leaves the changed-key set empty. No production rules changed.
 
 Two local builds with `flutter build apk --release --no-pub --dart-define=API_BASE_URL=http://127.0.0.1:8000` succeeded. The Android toolchain reported an SDK XML version warning. The first debug-signed build reached the signed-out welcome screen on a physical SM-A546E. The 602 ms launch measurement is a single observation. Authenticated device journeys, cross-device persistence, actual provider compatibility and production signing remain unverified.
+
+## Later work
+
+The category forecast was retrained on 31 December 2026. See [the V5 results](ML08-v5.md) and [their protocol](ML08-v5-protocol.md).
