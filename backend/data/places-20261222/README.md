@@ -1,6 +1,6 @@
 # Sri Lanka place indexes
 
-The two databases are distributed separately. Each file is read locally with SQLite R*Tree. Search suppresses secondary records with the same normalised name and kind within 35 metres of an earlier result. The indexes do not contain user profiles, customer ratings or popularity estimates.
+The two databases are distributed separately. Each file is read locally with SQLite R*Tree. Search suppresses secondary records with the same normalised name and kind within 35 metres of an earlier result. The indexes do not contain user profiles or customer ratings.
 
 ## Overture
 
@@ -13,6 +13,14 @@ The filtered overture.sqlite contains 136,044 points. SHA-256 `eeecd8e234137ea02
 © OpenStreetMap contributors. [Copyright and attribution](https://www.openstreetmap.org/copyright). The derived database osm.sqlite is offered here under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). [Geofabrik Sri Lanka](https://download.geofabrik.de/asia/sri-lanka/) extract retrieved 22 December 2026, MD5 `214b7e119b06bf2e869108dfc9e74546`. The transformation keeps named nodes and representative points for eligible areas, filters to the country boundary, normalises categories, removes duplicates and spatially indexes the result.
 
 The filtered osm.sqlite contains 44,786 points. SHA-256 `c90f7e4cf58d3b2249427a75069322fd2f099c1ed55bce6571b7f5286c33ce59`.
+
+## Mentions
+
+mentions.json counts, for 330 sights, how many different names within 2.5 km contain the name of the sight, such as shops around Galle Fort. Attraction searches use it as a sign that a sight is well known. It is not a visitor count or a rating. It is derived from both indexes and offered under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors, Overture Maps Foundation. Without the file all sights count the same. After changing an index, rebuild it from backend/:
+
+```
+python -m tools.build_place_mentions data/places-20261222
+```
 
 ## Reproduction and operation
 

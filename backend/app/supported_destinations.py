@@ -51,6 +51,19 @@ _THEME_WORDS = {
 }
 
 
+_TEMPLES = {"Buddhist Temple", "Hindu Temple", "Temple"}
+_KNOWN_FOR = {
+    "heritage": {"Historic and Protected Site", "Fort", "Castle", "Palace"},
+    "temple": _TEMPLES, "beach": {"Beach"}, "surfing": {"Beach"}, "snorkelling": {"Beach"},
+    "museum": {"Museum", "History Museum"}, "masks": {"Museum"}, "garden": {"Botanical Garden", "Garden"},
+    "zoo": {"Zoo"}, "turtles": {"Zoo"}, "wildlife": {"National Park", "Nature Preserve", "Zoo"},
+    "birdwatching": {"Nature Preserve", "National Park"}, "waterfall": {"Waterfall"},
+    "lake": {"Lake"}, "lagoon": {"Lake"}, "scenic": {"Scenic Lookout", "Mountain"},
+    "hiking": {"Hiking Trail", "Mountain"}, "nature": {"Nature Preserve", "National Park", "Forest", "Waterfall"},
+    "rainforest": {"Nature Preserve", "National Park", "Forest", "Waterfall"},
+}
+
+
 @dataclass(frozen=True, slots=True)
 class Destination:
     key: str
@@ -192,6 +205,14 @@ def covering_destination(location: TravelLocation, *, reach: float = SURROUNDING
 # Tells whether a point lies in or around a destination.
 def is_covered_point(latitude: float, longitude: float) -> bool:
     return _nearest(latitude, longitude)[0] <= SURROUNDINGS_KM
+
+
+# Lists the kinds of sight and the landmarks the destination around a point is known for.
+def known_sights(latitude: float, longitude: float) -> tuple[frozenset[str], tuple[str, ...]]:
+    distance, place = _nearest(latitude, longitude)
+    if distance > SURROUNDINGS_KM:
+        return frozenset(), ()
+    return frozenset().union(*(_KNOWN_FOR.get(theme, ()) for theme in place.themes)), place.landmarks
 
 
 # Names the photo of the destination a location belongs to. A phone or venue farther out gets none,

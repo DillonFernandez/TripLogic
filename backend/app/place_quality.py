@@ -28,7 +28,8 @@ _DISPUTED |= {
     "ov:bf4dc7c7-9ab3-4659-a0f0-8a49985b40f3": "buddhist temple",
 }
 _NOT_A_VISITOR_PLACE = {"home", "my home", "my hom", "our home", "the home", "sweet home", "home sweet home",
-                        "home sweet hom", "bank", "office", "pre school"}
+                        "home sweet hom", "bank", "office", "pre school", "hotel", "building", "update building",
+                        "ground", "play ground", "main play ground", "main ground", "school ground"}
 _PARKING = re.compile(
     r"\b(?:(?:car|bus|van|lorry|truck|taxi|vehicles?|(?:three|tri)[\s-]*wheel(?:er)?)[\s-]*park(?:ing)?|parking|"
     r"(?:high|express)way\s+(?:entrance|exit))\b", re.IGNORECASE)
@@ -43,7 +44,9 @@ _FOOD = re.compile(
     r"grill|eat|deli\b|rice|pizza|burger|juice|resort|dining|bistro|lounge|pub\b|lobster|fish|curry|kade|snack|sweets?", re.IGNORECASE)
 _NOT_A_SIGHT = re.compile(
     r"\b(?:apartments?|home\s?stay|guest\s?house|electronics|motors|fashion(?:\s+house)?|garments?|constructions?|"
-    r"construction chemicals|gym|bank|plant nursery|tattoo studio|tatoo studio)[.,!]*(?:\s*,.*)?$", re.IGNORECASE)
+    r"construction chemicals|gym|bank|plant nursery|tattoo studio|tatoo studio|book\s?store|mobiles?|accessories|"
+    r"school (?:play\s?)?ground|(?:safari )?jeeps?(?: safaris?)?(?: booking| service)?)[.,!]*(?:\s*,.*)?$|"
+    r"\bjeep safaris?\b|\bsafari jeeps?\b|\bcondos?\b", re.IGNORECASE)
 
 
 # Tells whether a shop or office is filed as a place to eat. Any word about food keeps the place.
@@ -83,6 +86,7 @@ _GENERIC = set("""a an and at the of in on my new old sri lanka lankan ancient b
     family tea juice pizza rice seafood sea center centre place spot
     murugan pillaiyar pillayar vinayagar ganesh ganesha amman mariamman mariyamman kali kaliamman sivan shiva
     vishnu ayyanar bodhiya""".split())
+_FILLER = {"the", "of", "and", "a", "an", "in", "at", "on", "by", "to", "sri", "lanka", "srilanka"}
 SAME_PLACE_METERS = 150
 SAME_BEACH_METERS = 3500
 
@@ -124,6 +128,11 @@ def _latin_words(name):
 def _fold(word):
     word = re.sub(r"(?<=[bcdgkpst])h", "", word).replace("w", "v")
     return re.sub(r"(.)\1+", r"\1", re.sub(r"[aeiouy]+", "a", word))
+
+
+# Returns the words of a name without filler and without small spelling differences.
+def folded_words(name):
+    return frozenset(_fold(word) if len(word) > 3 else word for word in _latin_words(name) or () if word not in _FILLER)
 
 
 # Returns how far apart two pins of one place may be. Beaches are long and need more.

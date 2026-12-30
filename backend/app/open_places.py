@@ -1,6 +1,7 @@
 """Searches the offline place data for Sri Lanka."""
 
 import asyncio
+import json
 import math
 import re
 import sqlite3
@@ -18,8 +19,9 @@ from app.config import get_settings
 from app.coordinates import distance_metres
 from app.place_address import display_address, town_names
 from app.place_quality import (
+    _fold,
     confirmed_metres, confirmed_names, disputed_attraction, disputed_eatery, disputed_place, distinct_words,
-    kept_apart, plain_name,
+    folded_words, kept_apart, plain_name,
     repeated_name_metres, same_place, same_place_metres, spelling_key, true_label, without_town,
 )
 from app.sri_lanka_boundary import is_near_coast
@@ -28,10 +30,20 @@ DEFAULT_SEARCH_RADIUS_METERS = 15000
 MISPLACED_COPY_METERS = 5000
 DEFAULT_PIN_RECORDS = 10
 FAR_PIN_METERS = 25000
+FAR_COPY_METERS = 60000
+FEWEST_PARK_COPIES = 4
 _ONE_OF_A_KIND = re.compile(r"\b(?:national park|elephant orphanage)\b", re.IGNORECASE)
 MAXIMUM_SEARCH_RADIUS_METERS = 100000
 MAXIMUM_SEARCH_RESULTS = 50
 NAMED_VENUE_RADIUS_METERS = 10000
+SAME_NAME_METERS = 2500
+_AGE_WORDS = folded_words("old dutch")
+MENTION_POINTS = 2.0
+MAXIMUM_MENTION_POINTS = 10.0
+BOTH_MAPS_POINTS = 2.0
+KNOWN_FOR_POINTS = 2.0
+LANDMARK_POINTS = 6.0
+INTEREST_POINTS_PER_KM = 0.7
 ATTRIBUTION = ("Overture Maps Foundation · © OpenStreetMap contributors · "
                "https://www.openstreetmap.org/copyright · "
                "https://github.com/DillonFernandez/TripLogic/tree/main/backend/data/places-20261222")
@@ -186,6 +198,11 @@ def _pins_far_from_address(overture, osm):
     return wrong
 
 
+# Writes a name as one word, so "Uda Walawe" and "Udawalawe" are the same park.
+def _joined(name):
+    return "".join(_fold(word) for word in _key(name).split() if word not in {"sri", "lanka", "srilanka", "the"})
+
+
 # Finds Overture records that sit on a default town pin or that OpenStreetMap maps
 # elsewhere. National parks are left out of that comparison, because they are too large for
 # two pins to be compared.
@@ -194,14 +211,26 @@ def _wrong_pins(overture, osm):
     """Overture records on a default town pin, and those that OpenStreetMap maps
     elsewhere. A national park is too large for its two pins to be compared.
     """
-    wrong, mapped, towns = set(), {}, _town_words(overture, osm)
+    wrong, mapped, towns, parks = set(), {}, _town_words(overture, osm), {}
     with closing(sqlite3.connect(osm.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
         for name, y, x in db.execute("SELECT name, lat, lon FROM places WHERE kind='attraction'"):
             if words := distinct_words(name):
                 mapped.setdefault(words, []).append((y, x))
+            if _ONE_OF_A_KIND.search(name):
+                parks.setdefault(_joined(name), []).append((y, x))
     with closing(sqlite3.connect(overture.as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
         pins = {(y, x): count for y, x, count in db.execute(
             "SELECT lat, lon, count(*) FROM places GROUP BY lat, lon HAVING count(*) > ?", (DEFAULT_PIN_RECORDS,))}
+        copies = {}
+        for uid, name, y, x in db.execute("SELECT uid, name, lat, lon FROM places WHERE name LIKE '%national park%'"):
+            copies.setdefault(_joined(name), []).append((uid, y, x))
+        for key, found in copies.items():
+            spots = parks.get(key, ())
+            if len(spots) != 1 and len(found) < FEWEST_PARK_COPIES:
+                continue
+            centre = spots[0] if len(spots) == 1 else (median(y for _, y, _ in found), median(x for _, _, x in found))
+            reach = FAR_PIN_METERS if len(spots) == 1 else FAR_COPY_METERS
+            wrong.update(uid for uid, y, x in found if distance_metres(y, x, *centre) > reach)
         busiest = [pin for pin, count in pins.items() if count >= 100]
         for uid, name, kind, label, y, x in db.execute("SELECT uid, name, kind, label, lat, lon FROM places"):
             if (y, x) in pins or any(abs(y-a) < 2e-4 and abs(x-b) < 2e-4 for a, b in busiest):
@@ -263,6 +292,24 @@ def _place_types(*indexes):
     return types
 
 
+# Loads how many places around a sight are named after it. Without the file every sight counts the same.
+@lru_cache(maxsize=1)
+def _mentions(overture):
+    try:
+        counts = json.loads(overture.with_name("mentions.json").read_text(encoding="ascii"))
+        return {uid: count for uid, count in counts.items() if type(count) is int and count > 0}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+# Returns the points for a sight that is well known where it stands: nearby places are named after it,
+# both maps list it, or the destination is known for this kind of place.
+def _interest(mentions, sources, label, known_for):
+    return (min(MAXIMUM_MENTION_POINTS, MENTION_POINTS * math.log2(1 + mentions))
+            + (BOTH_MAPS_POINTS if sources > 1 else 0)
+            + (KNOWN_FOR_POINTS if label in known_for else 0))
+
+
 _preparing = Lock()
 
 
@@ -280,6 +327,7 @@ def prepare_place_names():
         town_names(*indexes)
         _place_types(*indexes)
         _beaches(settings.osm_index, settings.overture_index)
+        _mentions(settings.overture_index)
 
 
 class _KeptPlaces:
@@ -441,7 +489,7 @@ async def named_venues(name, *, latitude=None, longitude=None):
 # each other up. Among several spellings of one place, the one searched for wins, then the area's
 # own spelling, then the record with the right type. Details from OpenStreetMap are never added
 # to a different record.
-def _search(lat, lon, radius, limit, sort, near, query, ids):
+def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=(frozenset(), ())):
     prepare_place_names()
     settings = get_settings()
     dy = radius/110000
@@ -490,23 +538,44 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
 
     town = _key(near) if near else ""
     seen, places = {}, {}
-    unique = []
+    unique, well_known = [], []
+    mentions = _mentions(settings.overture_index) if sort == "INTEREST" else {}
     for priority, relevance, dist, uid, identity, row in sorted(
             rows, key=lambda r: (r[1][:1], bool(town) and town not in r[4],
                                 r[5][3] != true_label(r[5][1], r[5][3]), *r)):
         _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
         nearby = seen.setdefault((identity,kind), [])
-        if any(distance_metres(y,x,a,b) <= 35 for a,b in nearby):
+        family = "attraction" if kind == "other" else kind
+        same = places.get(family) or places.setdefault(family, _KeptPlaces(family))
+        known = next((note for a,b,note in nearby if distance_metres(y,x,a,b) <= 35), None) or same.find(name, label, y, x)
+        if known:
+            known["mentions"] = max(known["mentions"], mentions.get(uid, 0))
+            known["sources"].add(priority)
             continue
-        sort = "attraction" if kind == "other" else kind
-        same = places.get(sort) or places.setdefault(sort, _KeptPlaces(sort))
-        if same.find(name, label, y, x):
-            continue
-        nearby.append((y,x))
-        same.add(name, label, y, x, True)
-        unique.append((relevance, dist, priority, uid, row))
+        if sort == "INTEREST" and (mentions.get(uid) or _ONE_OF_A_KIND.search(name)):
+            alike, reach = folded_words(name) - _AGE_WORDS, FAR_PIN_METERS if _ONE_OF_A_KIND.search(name) else SAME_NAME_METERS
+            if any(alike == words and distance_metres(y,x,a,b) <= reach for words,a,b in well_known):
+                continue
+            well_known.append((alike,y,x))
+        note = dict(mentions=mentions.get(uid, 0), sources={priority})
+        nearby.append((y,x,note))
+        same.add(name, label, y, x, note)
+        unique.append((relevance, dist, priority, uid, row, note))
+    interest = {}
+    if sort == "INTEREST":
+        labels, landmarks = known_for
+        interest = {uid: _interest(note["mentions"], len(note["sources"]), row[3], labels)
+                    for _,_,_,uid,row,note in unique}
+        for landmark in landmarks:
+            wanted = re.compile(rf"\b{re.escape(_key(landmark))}s?\b")
+            found = [(-interest[uid], dist, uid) for _,dist,_,uid,row,_ in unique
+                     if wanted.search(re.sub(r"\W+", " ", re.sub(r"['\u2018\u2019`]", "", row[1].casefold())))]
+            if found:
+                interest[min(found)[2]] += LANDMARK_POINTS
+        unique = [((INTEREST_POINTS_PER_KM*dist/1000 - interest[uid],), dist, priority, uid, row, note)
+                  for _,dist,priority,uid,row,note in unique]
     results = []
-    for _,dist,priority,uid,row in sorted(unique)[:limit]:
+    for _,dist,priority,uid,row,_ in sorted(unique, key=lambda item: item[:4])[:limit]:
         _,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
         labels = [label]
         if kind == "restaurant":
@@ -517,13 +586,14 @@ def _search(lat, lon, radius, limit, sort, near, query, ids):
         results.append(dict(id=uid,name=name,latitude=y,longitude=x,distanceMeters=round(dist),
                             categories=[dict(id=_category(c) or None,name=c) for c in dict.fromkeys(labels)],
                             location=location, telephone=None, website=None,
-                            source="OpenStreetMap" if priority else "Overture Maps", attribution=ATTRIBUTION))
+                            source="OpenStreetMap" if priority else "Overture Maps", attribution=ATTRIBUTION,
+                            **({"interest": round(interest[uid], 2)} if uid in interest else {})))
     return results
 
 
 # Checks a search and runs it without blocking other requests.
 async def search_places(*, latitude, longitude, query=None, near=None, category_ids=None,
-                        radius=DEFAULT_SEARCH_RADIUS_METERS, limit=6, sort="RELEVANCE"):
+                        radius=DEFAULT_SEARCH_RADIUS_METERS, limit=6, sort="RELEVANCE", known_for=(frozenset(), ())):
     if (any(type(v) not in (int,float) for v in (latitude,longitude)) or
             not -90 <= latitude <= 90 or not -180 <= longitude <= 180 or
             type(radius) is not int or not 1 <= radius <= MAXIMUM_SEARCH_RADIUS_METERS or
@@ -539,11 +609,11 @@ async def search_places(*, latitude, longitude, query=None, near=None, category_
             not isinstance(i,str) or not re.fullmatch("[a-zA-Z0-9]{1,64}",i) for i in category_ids)):
         raise HTTPException(422, "Invalid place category.")
     sort = sort.strip().upper() if isinstance(sort,str) else ""
-    if sort not in ("RELEVANCE","DISTANCE"):
+    if sort not in ("RELEVANCE","DISTANCE","INTEREST"):
         raise HTTPException(422, "Unknown place sort.")
     try:
         return await asyncio.to_thread(_search,latitude,longitude,radius,limit,sort,near,query,
-                                       {i.lower() for i in category_ids or []})
+                                       {i.lower() for i in category_ids or []}, known_for)
     except (sqlite3.Error,OSError) as exc:
         raise HTTPException(503, "Places are unavailable right now. Please try again.") from exc
 

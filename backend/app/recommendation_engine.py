@@ -32,6 +32,7 @@ from app.weather import WMO_CODES, forecast_conditions, get_weather_forecast, se
 from app.venue_accessibility import ACCESS_ORDER, AccessibilityAssessment, assess_venue_accessibility
 from app.trip_constraints import constraint_access_needs, evaluate_constraints
 from app.recommendation_warnings import has_conflict, suitability_warnings
+from app.supported_destinations import known_sights
 from app.traveller_preferences import FACETS, card_facets
 
 DEFAULT_RECOMMENDATION_RESULTS = 6
@@ -1086,6 +1087,7 @@ async def _collect_candidates(
 
         logical_to_unique_search_indexes.append(unique_search_index)
 
+    by_interest = request.recommendation_type == "attraction"
     unique_search_results = await asyncio.gather(
         *(
             search_places(
@@ -1099,7 +1101,8 @@ async def _collect_candidates(
                 ),
                 radius=radius,
                 limit=provider_result_limit,
-                sort="RELEVANCE",
+                **({"sort": "INTEREST", "known_for": known_sights(request.location.latitude, request.location.longitude)}
+                   if by_interest and provider_filter.category_ids else {"sort": "RELEVANCE"}),
                 **({"near": near} if near is not None else {}),
             )
             for provider_filter in unique_provider_filters
@@ -1651,6 +1654,7 @@ def _score_candidates(
             weather_score = 0.0
 
         search_score = _search_rank_score(candidate)
+        interest_score = _number_or_none(candidate.pop("interest", None)) or 0.0
         preference_evidence = evaluate_preferences(request, candidate)
         preference_score = min(len(preference_evidence.matched), 3) * 2
         accessibility = assess_venue_accessibility(
@@ -1675,7 +1679,7 @@ def _score_candidates(
             ]
 
         total_score = (
-            category_score + route_score + weather_score + partner_score + search_score
+            category_score + route_score + weather_score + partner_score + search_score + interest_score
             + preference_score
             + min(6, 2 * sum(check.status == "met" and check.requirement.strength == "preferred" for check in checks))
         )
@@ -1695,6 +1699,8 @@ def _score_candidates(
             "travelPartner": round(partner_score, 2),
             "searchRelevance": round(search_score, 2),
         }
+        if interest_score:
+            candidate["scoreBreakdown"]["localInterest"] = round(interest_score, 2)
         if preference_score:
             candidate["scoreBreakdown"]["preferences"] = preference_score
 
