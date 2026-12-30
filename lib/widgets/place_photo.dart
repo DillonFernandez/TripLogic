@@ -48,8 +48,9 @@ class ChatPhoto extends StatelessWidget {
   final CityPhoto? city;
   final Alignment alignment;
 
-  /// Shows the photo of a chat's destination in the chat, its side menu entry
-  /// and its trip summary, or the default photo when it has none.
+  /// Shows the photo of a chat's destination in the chat, its side menu entry,
+  /// the chat search and its trip summary, or the default photo when it has
+  /// none.
   @override
   Widget build(BuildContext context) =>
       TripPhotoView(city ?? TripPhoto.hills, alignment: alignment);
@@ -61,7 +62,7 @@ class DestinationPhoto extends StatelessWidget {
   final String? destination;
   final String? title;
 
-  /// Shows the photo of a trip's area in the chat search and on the profile.
+  /// Shows the photo of a trip's area on the profile.
   /// Well-known areas have their own photo, other places show the hills, and a
   /// trip without a place uses the chat name or a scene from Sri Lanka.
   @override

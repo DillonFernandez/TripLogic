@@ -327,7 +327,7 @@ class _HomePageState extends State<HomePage> {
                   entry.displayTitle,
                   entry.preview,
                   entry.updatedAt,
-                  entry.travelContext.destination,
+                  entry.travelContext.photo,
                 ),
           ],
           selectedChatId: _selectedChat.id,
@@ -2862,14 +2862,14 @@ class SavedChatSearchEntry {
     this.title,
     this.preview,
     this.updatedAt, [
-    this.destination,
+    this.photo,
   ]);
 
   final String id;
   final String title;
   final String preview;
   final DateTime? updatedAt;
-  final String? destination;
+  final CityPhoto? photo;
 }
 
 class ChatSearchPage extends StatefulWidget {
@@ -2985,10 +2985,7 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
           final chat = chats[index];
           return TripPhotoTile(
             key: ValueKey(chat.id),
-            photo: DestinationPhoto(
-              destination: chat.destination,
-              title: chat.title,
-            ),
+            photo: ChatPhoto(chat.photo),
             title: chat.title,
             subtitle: _details(context, chat),
             selected: chat.id == widget.selectedChatId,
@@ -3022,13 +3019,7 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
         minVerticalPadding: 10,
         horizontalTitleGap: 14,
         contentPadding: EdgeInsets.zero,
-        leading: TripThumbnail(
-          size: 52,
-          child: DestinationPhoto(
-            destination: chat.destination,
-            title: chat.title,
-          ),
-        ),
+        leading: TripThumbnail(size: 52, child: ChatPhoto(chat.photo)),
         title: Text(chat.title),
         subtitle: details == null
             ? null
