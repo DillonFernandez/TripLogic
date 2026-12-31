@@ -265,14 +265,29 @@ def activity_clarification_patch(
     }
 
 
-# Says that an activity cannot be searched for, unless the reply already does. Only activities named in
-# the latest message count.
-def unsupported_activity_notice(names: list[str], message: str, reply: str, *, has_summary: bool) -> str | None:
+# Returns the names from the latest message that the reply does not already say it cannot handle.
+def _unexplained(names: list[str], message: str, reply: str) -> list[str]:
     def plain(text: str) -> str:
         return " ".join(text.casefold().replace("-", " ").split())
 
     said = plain(reply) if re.search(r"\b(?:cannot|could not|(?:ca|could|is|are)n['’]t)\b", reply, re.I) else ""
-    left = [name for name in dict.fromkeys(names) if plain(name) in plain(message) and plain(name) not in said]
+    return [name for name in dict.fromkeys(names) if plain(name) in plain(message) and plain(name) not in said]
+
+
+# Says that a search cannot be sorted by nearness to a landmark, unless the reply already does.
+def near_landmark_notice(names: list[str], message: str, reply: str, groups: list[TravelRequestGroup]) -> str | None:
+    areas = " ".join(group.search_location.display_name for group in groups if group.search_location).casefold()
+    left = [name[:80] for name in _unexplained(names, message, reply)
+            if re.sub(r"^the\s+", "", name.casefold()) not in areas]
+    if not left or not groups:
+        return None
+    return f"I can't sort places by how close they are to {' or '.join(left)}, so the search covers the whole town."
+
+
+# Says that an activity cannot be searched for, unless the reply already does. Only activities named in
+# the latest message count.
+def unsupported_activity_notice(names: list[str], message: str, reply: str, *, has_summary: bool) -> str | None:
+    left = _unexplained(names, message, reply)
     if not left:
         return None
     named = " or ".join(f"“{name[:80]}”" for name in left)

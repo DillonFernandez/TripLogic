@@ -541,6 +541,11 @@ class ConversationInterpretation(CamelModel):
         description="Activities in the latest message that the attraction search has no type for.",
     )
 
+    near_landmark_texts: list[PatchText] = Field(
+        default_factory=list, max_length=5,
+        description="Landmarks in the latest message that places should be near, when they are not the search location.",
+    )
+
     primary_destination_text: PatchText | None = Field(
         default=None, description="The destination the traveller calls the main one of several.",
     )

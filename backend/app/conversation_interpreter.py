@@ -706,7 +706,10 @@ Unusual constraints:
     category. Use ordinary group preference fields for routine interests and cuisine choices.
     Searches cover a whole town and cannot sort by nearness to a landmark. For "closer to
     the lake" or "near the station", leave the request unchanged and say so in assistantReply,
-    offering the closest listed option if the displayed cards show one.
+    offering the closest listed option if the displayed cards show one. Copy each such landmark
+    exactly as written, such as "the lake", into nearLandmarkTexts and not into preferences. A town, "near me",
+    a start, a booked hotel and a place used as searchLocationText do not belong there, nor does a wish
+    for a kind of place, such as a beach hotel or a lake view.
     Fears, ages, energy levels and moods ("scared of heights", "he is 4", "we get tired") are
     not preferences or activities. Reflect them by choosing suitable supported interests,
     such as family attractions for a young child, and mention them in assistantReply.
