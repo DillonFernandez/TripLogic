@@ -192,6 +192,13 @@ def _short_request(clause: str, literals: set[str]) -> str:
     return re.sub(r"\s+please$", "", _LEAD.sub("", text).strip(" ,.;"), flags=re.I) or text
 
 
+# Returns the part of the message that states a travel limit, without the other trip details.
+def _limit_wording(clause: str, limit: re.Match) -> str:
+    start = clause.rfind(",", 0, limit.start()) + 1
+    end = clause.find(",", limit.end())
+    return clause[start:end if end != -1 else len(clause)].strip(" ,.;") or clause
+
+
 _PLACE_KINDS = {
     "nature": r"nature|natural|forest|park|garden|waterfall|lake|mountain|hik\w*|trail|reserve|sanctuary|beach|river|viewpoint|lookout",
     "temple": r"temples?|shrine|kovil|vihara\w*|monastery|church|mosque|spiritual|buddhist|hindu",
@@ -311,7 +318,8 @@ def update_constraints(
                         if "limit" in match["qualifier"].casefold():
                             exclusive = previous.exclusive
                 items.append(TripConstraint(kind=kind, scope=scope, subject=subject,
-                                            strength=strength, value=value, exclusive=exclusive, wording=clause))
+                                            strength=strength, value=value, exclusive=exclusive,
+                                            wording=_limit_wording(clause, match)))
         elif _ACCESS.search(clause) and _STRENGTH.search(clause):
             if scope is None:
                 raise ConstraintConflict("Which group needs those accessibility facilities, or should I apply them to all venues?")
