@@ -84,6 +84,32 @@ def unresolved_mode_request(text: str, interpretation: ConversationInterpretatio
     return interpretation.unresolved_travel_mode
 
 
+_NAMED_MODES = {
+    "driving": r"(?:car|taxi|driving|drive)", "walking": r"(?:walking|walk|foot)", "cycling": r"(?:cycling|cycle|bicycle)",
+}
+_STATED_MODE = {
+    "driving": r"(?:by|in) (?:(?:my|our|a|own|hired?|rental|private) ){0,2}(?:car|taxi)",
+    "walking": r"(?:on|by) foot", "cycling": r"by bicycle",
+}
+
+
+# Returns the travel mode when the text names exactly one, such as "car" or "by car". The AI sometimes
+# reports such a clear choice as unclear or leaves it out.
+def named_travel_mode(value: str | None) -> str | None:
+    words = re.sub(r"^(?:by|on|in|using) |\b(?:my|our|a|the|own|hired?|rental|private) ", "", (value or "").casefold().strip(" .!?"))
+    return next((mode for mode, pattern in _NAMED_MODES.items() if re.fullmatch(pattern, words)), None)
+
+
+# Returns the only travel mode that a message states in clear words, such as "Kandy on Saturday by car".
+def stated_travel_mode(text: str) -> str | None:
+    if "?" in text or UNSUPPORTED_MODE_WORDS.search(text) or requests_wheelchair_mode(text) or is_mode_advice(text):
+        return None
+    if re.search(r"\b(?:not|no|don't|dont|can't|cant|without|or|maybe|instead of|rather than)\s+(?:(?:by|on|in|a|my) )*(?:car|taxi|foot|bicycle|driv\w*|walk\w*|cycl\w*)\b", text, re.I):
+        return None
+    modes = {mode for mode, pattern in _STATED_MODE.items() if re.search(rf"\b{pattern}\b", text, re.I)}
+    return modes.pop() if len(modes) == 1 and len(SUPPORTED_MODE_WORDS.findall(text)) <= 1 else None
+
+
 # Tells whether the traveller wants a new trip or a change to this one. A short correction such as
 # "make the start 9am" is enough for a change, but the AI may not reset the trip on its own.
 def trip_decision(text: str, interpretation: ConversationInterpretation) -> str | None:

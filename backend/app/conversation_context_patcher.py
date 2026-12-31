@@ -52,7 +52,9 @@ from app.conversation_party import (
     literal_ages,
     composition_without_quantities,
 )
-from app.conversation_decisions import SUPPORTED_MODE_WORDS, is_mode_advice, requests_wheelchair_mode, unresolved_mode_request
+from app.conversation_decisions import (
+    SUPPORTED_MODE_WORDS, is_mode_advice, named_travel_mode, requests_wheelchair_mode, stated_travel_mode, unresolved_mode_request,
+)
 from app.conversation_preference_rules import activity_presets
 from app.conversation_scope import supported_preferences
 from app.trip_constraints import ConstraintConflict, TripConstraint, update_constraints
@@ -693,8 +695,12 @@ def apply_conversation_interpretation(
     context_data["traveller_ages"] = ages
 
     unresolved_mode = unresolved_mode_request(traveller_message, interpretation)
+    clear_mode = named_travel_mode(unresolved_mode) or (
+        stated_travel_mode(traveller_message) if unresolved_mode is None and patch.travel_modes is None else None)
     if confirmed_question and "do you mean a bicycle" in confirmed_question:
         context_data.update(travel_modes=["cycling"], unresolved_travel_mode=None)
+    elif clear_mode is not None:
+        context_data.update(travel_modes=[clear_mode], unresolved_travel_mode=None)
     elif unresolved_mode is not None:
         context_data["unresolved_travel_mode"] = unresolved_mode
         context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)

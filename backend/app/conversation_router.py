@@ -148,7 +148,7 @@ from app.conversation_question_builder import (
     is_relevant_question,
 )
 from app.conversation_titles import start_chat_title
-from app.conversation_trip_window import TIMING_FIELDS, window_problem
+from app.conversation_trip_window import TIMING_FIELDS, sri_lanka_now, window_problem
 from app.trip_constraints import constraint_problem, literal_constraint_turn
 from app.conversation_alternatives import AlternativeRequest, alternative_request, offer_alternatives
 from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
@@ -1386,6 +1386,14 @@ async def _process_conversation_turn(
             and "startingLocation" in patched_context.missing_fields and _leaves_it_open(planning_text)
             and state.recent_messages and re.search(r"\b(?:trip|itinerary|route) (?:to )?start\b[^?]*\?$", state.recent_messages[-1], re.I)):
         patched_context = refresh_missing_fields(patched_context.model_copy(update={"starting_location": towns[0]}))
+    # A one-day plan without any times uses the same usual day as a longer trip. The summary shows the
+    # hours, so the traveller can change them. A trip today is asked about, because part of it has passed.
+    if (patched_context.requires_complete_itinerary and {"dailyStartTime", "dailyEndTime"} <= set(patched_context.missing_fields)
+            and patched_context.trip_start_date is not None and patched_context.trip_start_date > sri_lanka_now().date()
+            and not patched_context.available_time_description and not patched_context.uncertainties):
+        patched_context = refresh_missing_fields(patched_context.model_copy(update={
+            "daily_start_time": "09:00:00", "daily_end_time": "18:00:00",
+        }))
     if (patched_context.requires_complete_itinerary and {"dailyStartTime", "dailyEndTime"} & set(patched_context.missing_fields)
             and _leaves_it_open(planning_text) and state.recent_messages
             and re.search(r"\btimes?\b[^?]*\?", state.recent_messages[-1], re.I)):
