@@ -108,7 +108,7 @@ from app.conversation_combined_requests import literal_combined_discovery, liter
 from app.recommendation_warnings import has_conflict
 from app.traveller_preferences import (
     preference_labels,
-    REUSE_QUESTION, collect_events, explicit_card_acceptance, reuse_reply, usual_preferences,
+    REUSE_QUESTION, asks_about_preferences, collect_events, explicit_card_acceptance, reuse_reply, usual_preferences,
 )
 from app.conversation_route_overrun import (
     accepted_itinerary, explicitly_accepts_overrun, explicitly_declines_overrun, overrun_offer,
@@ -997,7 +997,8 @@ async def _process_conversation_turn(
             traveller_message=planning_text, current_context=state.context,
             recent_messages=state.recent_messages, traveller_name=traveller_first_name,
             displayed_recommendations=displayed_cards(state.context, *saved_results) if saved_results else (),
-            remembered=remembered_facts(profile), saved_preferences=preference_labels(profile),
+            remembered=remembered_facts(profile),
+            saved_preferences=preference_labels(profile) if asks_about_preferences(planning_text) else (),
         )
 
     try:

@@ -134,6 +134,12 @@ def preference_labels(profile: dict | None) -> list[str]:
             for key, value in {**learned, **profile.get("manual", {})}.items() if key in FACETS]
 
 
+# Tells whether the traveller asks what the app knows about them. Only then does the AI see the saved
+# preferences, so it cannot use them for a trip before the traveller agreed.
+def asks_about_preferences(text: str) -> bool:
+    return bool(re.search(r"\b(?:prefer\w*|remember\w*|learn\w*|saved|usual\w*|know (?:about|of) me|my (?:likes|dislikes|taste|profile)|(?:do|did) i (?:usually )?(?:like|dislike|avoid|enjoy))\b", text, re.I))
+
+
 # Reads whether the traveller wants to use their usual preferences. A plain yes or no counts only
 # after that question was asked.
 def reuse_reply(text: str, pending: bool) -> bool | None:
