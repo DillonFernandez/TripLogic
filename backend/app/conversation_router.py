@@ -99,7 +99,8 @@ from app.conversation_selections import (
 )
 from app.conversation_destinations import (
     confirm_uncovered, coverage_message, decline_alternatives, declines_offer, hold_uncovered_places, named_alternative,
-    settled_choice, with_destination_image, without_foreign_places, without_uncovered,
+    left_out_stops_notice, limit_required_stops, settled_choice, with_destination_image, without_foreign_places,
+    without_uncovered,
 )
 from app.conversation_navigation import navigation_plan
 from app.conversation_combined_requests import literal_combined_discovery, literal_duration_and_groups, literal_modified_deadline
@@ -1080,6 +1081,7 @@ async def _process_conversation_turn(
         "proposed_next_question": safe_model_question(interpretation.proposed_next_question),
     })
     interpretation = without_foreign_places(interpretation, planning_text)
+    interpretation, left_out_stops = limit_required_stops(interpretation, state.context, planning_text)
     if gps_target is not None and not gps_waiting:
         interpretation = apply_gps_target(interpretation, gps_target)
 
@@ -2022,6 +2024,7 @@ async def _process_conversation_turn(
             assistant_text = f"{lead_in}\n\n{assistant_text}"
 
     for search_notice in (
+        left_out_stops_notice(left_out_stops, updated_context),
         near_landmark_notice(
             interpretation.near_landmark_texts, planning_text, assistant_text, updated_context.request_groups,
         ),

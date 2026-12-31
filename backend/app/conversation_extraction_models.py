@@ -427,7 +427,7 @@ class TravelContextPatch(CamelModel):
     booked_hotel_name: Annotated[str, StringConstraints(min_length=2, max_length=150)] | None = None
     booked_hotel_stay: PatchText | None = None
     final_ending_location: StartingLocationPatch | None = None
-    required_stop_names: list[PatchText] | None = Field(default=None, max_length=5)
+    required_stop_names: list[PatchText] | None = Field(default=None, max_length=20)
 
     trip_start_date: DateFieldPatch | None = None
     trip_end_date: DateFieldPatch | None = None

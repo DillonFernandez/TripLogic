@@ -17,6 +17,7 @@ from app.supported_destinations import (
 
 _STOP_ROLES = {FixedTravelPlaceRole.REQUIRED_STOP, FixedTravelPlaceRole.OVERNIGHT_STOP}
 _TRANSIT = "Transit point"
+MAXIMUM_NEW_STOPS = 5
 _DECLINES = re.compile(r"^(?:no|nope|nah|none|neither|skip|leave|drop|remove|forget|without|just|only)\b", re.I)
 
 
@@ -63,6 +64,33 @@ def without_foreign_places(interpretation: ConversationInterpretation, message: 
         "assistant_reply": None, "proposed_next_question": None, "suggested_travel_mode": None,
         "unsupported_destination_texts": [name for name in interpretation.unsupported_destination_texts if not is_foreign(name)],
     })
+
+
+# Keeps the first five new required stops of a message and returns the names of the others.
+def limit_required_stops(
+    interpretation: ConversationInterpretation, context: TravelContext, message: str,
+) -> tuple[ConversationInterpretation, list[str]]:
+    patch, text = interpretation.context_patch, message.casefold()
+    known = {place.name.casefold() for place in context.fixed_places if place.role is FixedTravelPlaceRole.REQUIRED_STOP}
+    new = [name for name in dict.fromkeys(patch.required_stop_names or []) if name.casefold() not in known]
+    if len(new) <= MAXIMUM_NEW_STOPS:
+        return interpretation, []
+    patch = patch.model_copy(update={"required_stop_names": new[:MAXIMUM_NEW_STOPS]})
+    return (interpretation.model_copy(update={"context_patch": patch}),
+            [name for name in new[MAXIMUM_NEW_STOPS:] if name.casefold() in text])
+
+
+# Names the required stops that were left out and says how to include them. Says nothing when the kept
+# stops did not reach the trip either.
+def left_out_stops_notice(left_out: list[str], context: TravelContext) -> str | None:
+    if not left_out or not any(place.role is FixedTravelPlaceRole.REQUIRED_STOP for place in context.fixed_places):
+        return None
+    names = " and ".join(filter(None, [", ".join(name[:60] for name in left_out[:-1]), left_out[-1][:60]]))
+    if context.trip_start_date is not None and context.trip_start_date == context.trip_end_date:
+        return (f"A one-day trip can have up to {MAXIMUM_NEW_STOPS} stops, so I left out {names}. "
+                "You could add more days or plan a separate trip for the rest.")
+    return (f"I can add up to {MAXIMUM_NEW_STOPS} required stops from one message, so I left out {names}. "
+            "Send them in another message to add them, or plan a separate trip for them.")
 
 
 # Tells whether the traveller plans to visit this place. A start, an end, a booked hotel or a town on
