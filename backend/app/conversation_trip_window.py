@@ -16,12 +16,21 @@ _OPEN_ENDED = re.compile(
     r"\b(?:from|to)\s+(?:the\s+)?(?:\d|today|tonight|tom|tmr|tmw|mon|tue|wed|thu|fri|sat|sun|next|this|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|new year|christmas)", re.I,
 )
 TIMING_FIELDS = {"trip_start_date", "trip_end_date", "daily_start_time", "daily_end_time", "available_time_description"}
+# Today, tomorrow, the day after and the weekdays in Sinhala and Tamil, in English letters and in their
+# own scripts.
+_LOCAL_DAYS = (
+    r"\b(?:(?:ada|heta|anidda|sanduda|angaharu?wada|badada|brahas?pathinda|sikurada|senasurada|irida)(?:ta)?|"
+    r"in(?:dru|naikk?u|nikk?u)|na+lai(?:k+[ui])?|na+lann?ikk?u|"
+    r"(?:thingal|sevvai|budhan|puthan|viya+[lz]h?an|velli|sani|nya+yiru)(?:\s*k?ki(?:zh|l)amai)?)\b|"
+    r"(?<![\u0d80-\u0dff])(?:අද|හෙට|අනිද්දා|සඳුදා|අඟහරුවාදා|බදාදා|බ්\u200d?රහස්පතින්දා|සිකුරාදා|සෙනසුරාදා|ඉරිදා)ට?(?![\u0d80-\u0dff])|"
+    r"(?<![\u0b80-\u0bff])(?:இன்று|இன்னைக்கு|நாளை|திங்கள்|திங்கட்|செவ்வாய்|புதன்|வியாழன்|வியாழக்|வெள்ளி|சனி|ஞாயிறு|ஞாயிற்றுக்)"
+)
 DATE_REFERENCE = re.compile(
     r"\b(?:today|tonight|tonite|2nite|2night|tomorrow|tomoz|tomo|tmrw?|tmro|tmw|that (?:same )?day|same day|(?:driest|sunniest|best) day|2moro|2mrw|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
     r"mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|weekend|christmas|xmas|boxing day|new year(?:'?s)?|nye|poya|"
     r"day after|next (?:day|week)|this week|\d{1,2}(?:st|nd|rd|th)|"
     r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|"
-    r"sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}|\bin \w+ days?\b",
+    r"sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}|\bin \w+ days?\b|" + _LOCAL_DAYS,
     re.I,
 )
 CLOCK_REFERENCE = re.compile(
