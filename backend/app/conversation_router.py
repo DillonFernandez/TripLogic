@@ -398,9 +398,10 @@ def _set_location_path(data: dict, path: tuple, location: TravelLocation) -> Non
     target[path[-1]] = location.model_dump(mode="python")
 
 
-# Applies the traveller's reply to an open question about a location. A plain yes takes the first
-# suggestion, and other searches with the same question are answered too. A plain no drops the parts
-# of a trip that are not covered.
+# Applies the traveller's reply to an open question about a location. A plain yes accepts a single
+# match or the first suggested alternative, but never chooses between places that share a name. Other
+# searches with the same question are answered too. A plain no drops the parts of a trip that are not
+# covered.
 def _apply_saved_location_choice(context: TravelContext, text: str) -> TravelContext | None:
     if (declined := decline_alternatives(context, text)) is not None:
         return declined
@@ -408,7 +409,9 @@ def _apply_saved_location_choice(context: TravelContext, text: str) -> TravelCon
         if not location.verification_candidates:
             continue
         choice = named_alternative(location, text) or choose_location_candidate(location, text)
-        if choice is None and _is_simple_confirmation(text):
+        if choice is None and _is_simple_confirmation(text) and (
+            len(location.verification_candidates) == 1 or offers_destinations(location)
+        ):
             choice = location.verification_candidates[0]
         if choice is None:
             return None
