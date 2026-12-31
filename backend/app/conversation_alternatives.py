@@ -190,6 +190,9 @@ def offer_alternatives(request, context, state, groups, *, anchor_identity=None)
         text, pages, updated = next_pages([anchor.group_id], context, state, groups)
         return (f"No saved option is clearly closer or more accessible than {anchor.name}. {text} "
                 "Your choices are unchanged."), pages, updated
+    if not choices and anchor_identity is not None:
+        return (f"Look at the warning on the card for {anchor.name} before you go. "
+                "I couldn't find a better option nearby in these results."), [], None
     if not choices:
         return (f"I couldn't find another suitable place near {anchor.name} in these results. Your choices are unchanged. "
                 "Tell me what kind of place you'd like, such as parks or lakes, and I'll search for it."), [], None
