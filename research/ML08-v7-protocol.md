@@ -2,11 +2,13 @@
 
 31 December 2026. Written and committed before any answer was collected. V6 failed its check on Sri Lankan reviews. That result stands. V7 is a new study with new data, not another reading of the old one.
 
+Revised later, still without looking at any answer. The first form (commit 90ed2b0) was replaced by a more engaging one. Places that could not be confirmed online were replaced or left out, two towns changed, and the kinds now take turns in the order of the options. Any answers to the first form are not used and were not opened. The model, comparisons and decision rule are unchanged. The count of people per liked kind now covers both halves of the towns, not only the first scored one.
+
 ## Why a survey
 
-Reviews hold no record of places that were offered and refused. The survey does. Each person sees places the app finds in 12 covered Sri Lankan towns, names the one they would visit first and ticks those they would not want to visit.
+Reviews hold no record of places that were offered and refused. The survey does. The form is a 12-day road trip. Each person sees places the app finds in 12 Sri Lankan towns, names the one they would visit first and ticks those they would not want to visit.
 
-[create_form.gs](survey/create_form.gs) creates the form and holds the towns, places, order and app scores. It asks for no name, email or other personal detail. Participants confirm that they are 18 or over and agree to take part. Raw answers stay out of Git.
+[create_form.gs](survey/create_form.gs) creates the form and holds the towns, places, order and app scores. It asks for no name, email or other personal detail. Participants confirm that they are 18 or over and agree to take part. Raw answers stay out of Git. The stories between the towns name no kind of place.
 
 Only real people may answer, once each. Invented or generated answers are not data and must not be entered.
 
@@ -37,17 +39,19 @@ V7 is switched on for ordinary travellers only when the whole 95% interval of th
 
 ## Dry run
 
-Simulated answers were used only to find errors, choose the inputs and judge the size of the study. They are not evidence and were deleted. In 20 simulated surveys per setting, V7 passed this often:
+Simulated answers were used only to find errors, choose the inputs and judge the size of the study. They are not evidence. In 20 simulated surveys per setting with the new form, V7 passed this often:
 
-| Personal taste in the simulation | 50 people | 100 people | 200 people |
-|---|---:|---:|---:|
-| None | 5% | 25% | 35% |
-| Mild | 5% | 15% | 45% |
-| Clear | 45% | 50% | 70% |
-| Strong | 65% | 80% | 95% |
+| Personal taste in the simulation | 50 people | 100 people | 200 people | 500 people |
+|---|---:|---:|---:|---:|
+| None | 10% | 15% | 20% | 25% |
+| Mild | 5% | 25% | 50% | 85% |
+| Clear | 50% | 50% | 85% | 95% |
+| Strong | 50% | 80% | 95% | 95% |
 
-Without personal taste V7 can still pass, because it learns which kinds are popular and then compares with the app and with a popularity order that ignores refusals. A pass alone therefore does not prove personalisation. The comparison with popularity and with the simple count shows how much of a gain is personal. With 50 people a failure can also mean that the study was too small.
+The owner aims for 500 people. The minimum stays 50.
+
+Without personal taste V7 can still pass, because it learns which kinds are popular and then compares with the app and with a popularity order that ignores refusals. A pass alone therefore does not prove personalisation. The comparison with popularity and with the simple count shows how much of a gain is personal. In the simulations the simple count did as well as V7 whenever people had personal taste.
 
 ## Limits
 
-Stated choices in a form are not trips. People reached through the owner are not a random sample of travellers. Google Forms cannot prove that each person answered once.
+Stated choices in a form are not trips. People reached through the owner are not a random sample of travellers. Google Forms cannot prove that each person answered once. Art galleries appear in only three towns, so they may not reach 10 people. Well-known places can be chosen for their fame rather than their kind.

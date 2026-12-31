@@ -42,7 +42,7 @@ def read_answers(path, towns):
     rows = pd.read_csv(path, dtype=str, keep_default_na=False)
     people = []
     for _, row in rows[rows[CONSENT].eq("Yes")].iterrows():
-        first = [row[f"{town['town']}: which place would you visit first?"] for town in towns]
+        first = [row[f"{town['town']}: where do you go first?"] for town in towns]
         if not all(first):
             continue
         refused = [row[f"{town['town']}: which places would you not want to visit?"] for town in towns]
@@ -130,7 +130,7 @@ def report(people, tasks):
     if len(people) < MINIMUM_PEOPLE:
         raise SystemExit(f"{len(people)} complete answers. The protocol needs {MINIMUM_PEOPLE}, so nothing was scored.")
     result = evaluate(tasks)
-    likes = np.sum([next(task["kinds"] for task in tasks if task["person"] == person)
+    likes = np.sum([np.any([task["kinds"] for task in tasks if task["person"] == person], axis=0)
                     for person in {task["person"] for task in tasks}], axis=0)
     gains = {name: interval(result["v7"][:, 0] - rows[:, 0]) for name, rows in result.items() if name != "v7"}
     return dict(people=len(people), scored_people=len(result["v7"]), tasks=len(tasks),
