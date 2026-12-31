@@ -30,7 +30,7 @@ const NONE = 'None of these';
 function createForm() {
   const form = FormApp.create('12 Days in Sri Lanka: plan your road trip 🚐', true);
   form.setDescription(
-      'You just won a free 12-day road trip around Sri Lanka! 🎉\n\n' +
+      'Imagine you have 12 free days for a road trip around Sri Lanka! 🚐\n\n' +
       'Every morning you wake up in a new town. Pick the place you would visit first, then tell us what you would skip. ' +
       'That is it. It takes about 5 minutes, and a little surprise is waiting at the end.\n\n' +
       'Go with your gut. There are no right answers, and it is fine if you do not know a place.\n\n' +
