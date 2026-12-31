@@ -265,6 +265,21 @@ def activity_clarification_patch(
     }
 
 
+# Says that an activity cannot be searched for, unless the reply already does. Only activities named in
+# the latest message count.
+def unsupported_activity_notice(names: list[str], message: str, reply: str, *, has_summary: bool) -> str | None:
+    def plain(text: str) -> str:
+        return " ".join(text.casefold().replace("-", " ").split())
+
+    said = plain(reply) if re.search(r"\b(?:cannot|could not|(?:ca|could|is|are)n['’]t)\b", reply, re.I) else ""
+    left = [name for name in dict.fromkeys(names) if plain(name) in plain(message) and plain(name) not in said]
+    if not left:
+        return None
+    named = " or ".join(f"“{name[:80]}”" for name in left)
+    notice = f"I can't search for {named}, so it is not part of this search."
+    return f"{notice} The place types below are used instead." if has_summary else notice
+
+
 # Returns a question when wishes are unclear, contradict each other or are not supported.
 def request_preference_problem(groups: list[TravelRequestGroup]) -> str | None:
     for group in groups:

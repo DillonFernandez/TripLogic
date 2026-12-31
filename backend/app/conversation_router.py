@@ -39,6 +39,7 @@ from app.conversation_preference_rules import (
     apply_no_specific_preference_reply,
     build_request_preference_question,
     request_preference_problem,
+    unsupported_activity_notice,
 )
 from app.conversation_party import is_literal_age_correction
 from app.conversation_gps import (
@@ -2018,6 +2019,13 @@ async def _process_conversation_turn(
         lead_in = fitted_text(_apply_conversation_punctuation_style(lead_in), 4000 - len(assistant_text) - 2)
         if len(lead_in) + len(assistant_text) + 2 <= 4000:
             assistant_text = f"{lead_in}\n\n{assistant_text}"
+
+    activity_notice = unsupported_activity_notice(
+        interpretation.unsupported_activity_texts, planning_text, assistant_text,
+        has_summary=message_type is ConversationMessageType.CONFIRMATION,
+    )
+    if activity_notice and len(activity_notice) + len(assistant_text) + 2 <= 4000:
+        assistant_text = f"{activity_notice}\n\n{assistant_text}"
 
     if coverage_notice_text and len(coverage_notice_text) + len(assistant_text) + 2 <= 4000:
         assistant_text = f"{coverage_notice_text}\n\n{assistant_text}"

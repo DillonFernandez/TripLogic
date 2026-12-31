@@ -536,6 +536,11 @@ class ConversationInterpretation(CamelModel):
         description="Places outside Sri Lanka that the latest message wants to use for the trip or a search.",
     )
 
+    unsupported_activity_texts: list[PatchText] = Field(
+        default_factory=list, max_length=5,
+        description="Activities in the latest message that the attraction search has no type for.",
+    )
+
     primary_destination_text: PatchText | None = Field(
         default=None, description="The destination the traveller calls the main one of several.",
     )
