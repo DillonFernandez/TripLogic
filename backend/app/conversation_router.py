@@ -565,7 +565,10 @@ def _awaiting_confirmation(context: TravelContext) -> TravelContext:
 
 
 # No stated length, or just a day such as "a full day".
-_WHOLE_DAY = re.compile(r"(?:(?:for )?(?:the |a |an |one |1 |single )?(?:(?:full|whole|entire|single|all) ?)?days?(?: trip)?)?", re.I)
+_WHOLE_DAY = re.compile(r"(?:(?:for )?(?:the |a |an |one |1 |single )?(?:(?:full|whole|entire|single|calendar|all) ?)?days?(?: trip)?)?", re.I)
+# A question for the time that repeats no time from the message, unlike "Do you mean 7 AM or 7 PM?"
+_OPEN_TIME_QUESTION = re.compile(r"(?:what|which) time\b[^?\d]*\?", re.I)
+_TIME_HINT = re.compile(r"\b(?:\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm|o'?clock|hours?|hrs?)|morning|noon|afternoon|evening|night|sunrise|sunset|early|late)\b", re.I)
 
 
 # Tells whether the traveller leaves the answer to the app, as in "you choose" or "not sure".
@@ -1398,9 +1401,10 @@ async def _process_conversation_turn(
     if (patched_context.requires_complete_itinerary and {"dailyStartTime", "dailyEndTime"} <= set(patched_context.missing_fields)
             and patched_context.trip_start_date is not None and patched_context.trip_start_date > sri_lanka_now().date()
             and _WHOLE_DAY.fullmatch(patched_context.available_time_description or "")
-            and not patched_context.uncertainties):
+            and all(_OPEN_TIME_QUESTION.fullmatch(question.strip()) for question in patched_context.uncertainties)
+            and not _TIME_HINT.search(planning_text)):
         patched_context = refresh_missing_fields(patched_context.model_copy(update={
-            "daily_start_time": "09:00:00", "daily_end_time": "18:00:00",
+            "daily_start_time": "09:00:00", "daily_end_time": "18:00:00", "uncertainties": [],
         }))
     if (patched_context.requires_complete_itinerary and {"dailyStartTime", "dailyEndTime"} & set(patched_context.missing_fields)
             and _leaves_it_open(planning_text) and state.recent_messages
