@@ -409,8 +409,14 @@ def apply_selections(
                 if len(replacements) != 1:
                     raise SelectionClarification("Which one displayed card should replace the current selection?")
         except SelectionClarification as error:
+            if modifying and str(error).startswith("I could not match"):
+                names = list(dict.fromkeys(result.name for result in eligible))
+                error = SelectionClarification(
+                    f"You have chosen {_listed(names)}. Which one do you mean?" if len(names) > 1
+                    else f"{names[0]} is the only place you have chosen so far. Do you mean that one?" if names
+                    else "You haven't chosen that yet. Which displayed place would you like to choose?")
             if not partial:
-                raise
+                raise error
             questions.append(str(error))
             continue
         for result in matches:

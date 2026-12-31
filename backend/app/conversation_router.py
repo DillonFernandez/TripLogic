@@ -973,6 +973,7 @@ async def _process_conversation_turn(
     interpret_started_at = perf_counter()
     saved_results = None
     card_question = None
+    unclear_selection = None
     if selection_text is not None and edit is None:
         if state.context.is_confirmed and _has_current_confirmation_summary(state.context):
             saved_results = await run_in_threadpool(load_recommendation_pages, state)
@@ -981,7 +982,7 @@ async def _process_conversation_turn(
                 raise SelectionClarification("No displayed cards.")
             apply_selections(selection_text, state.context, *saved_results)
         except SelectionClarification as error:
-            selection_text = None
+            unclear_selection, selection_text = selection_text, None
             if saved_results is not None and build_choice is None and not str(error).startswith("I could not match"):
                 card_question = str(error)
             build_choice = None
@@ -1209,6 +1210,16 @@ async def _process_conversation_turn(
         and not interpretation.requires_clarification
     ):
         selection_text = selection_command(planning_text, explicit_action=True)
+    # Keeps the clear choices of a message when only one part of it needs a question.
+    if (selection_text is None and page_target is None and card_question is not None and saved_results is not None
+            and not interpretation.context_patch.model_dump(exclude_none=True)):
+        try:
+            apply_selections(unclear_selection, state.context, *saved_results, partial=True)
+        except SelectionClarification:
+            pass
+        else:
+            selection_text = unclear_selection
+            interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
     action_validation = validate_requested_action(
         interpretation, state.context, request.device_location, planning_text,
         saved_page_request=page_target is not None,
