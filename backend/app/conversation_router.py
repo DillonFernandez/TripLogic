@@ -564,6 +564,10 @@ def _awaiting_confirmation(context: TravelContext) -> TravelContext:
     })
 
 
+# No stated length, or just a day such as "a full day".
+_WHOLE_DAY = re.compile(r"(?:(?:for )?(?:the |a |an |one |1 |single )?(?:(?:full|whole|entire|single|all) ?)?days?(?: trip)?)?", re.I)
+
+
 # Tells whether the traveller leaves the answer to the app, as in "you choose" or "not sure".
 def _leaves_it_open(text: str) -> bool:
     return _is_simple_confirmation(text) or bool(re.fullmatch(
@@ -1393,7 +1397,8 @@ async def _process_conversation_turn(
     # hours, so the traveller can change them. A trip today is asked about, because part of it has passed.
     if (patched_context.requires_complete_itinerary and {"dailyStartTime", "dailyEndTime"} <= set(patched_context.missing_fields)
             and patched_context.trip_start_date is not None and patched_context.trip_start_date > sri_lanka_now().date()
-            and not patched_context.available_time_description and not patched_context.uncertainties):
+            and _WHOLE_DAY.fullmatch(patched_context.available_time_description or "")
+            and not patched_context.uncertainties):
         patched_context = refresh_missing_fields(patched_context.model_copy(update={
             "daily_start_time": "09:00:00", "daily_end_time": "18:00:00",
         }))
