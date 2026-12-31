@@ -21,7 +21,8 @@ MODE_QUESTION = (
 SUPPORTED_MODE_WORDS = re.compile(r"\b(?:driving|drive|car|taxi|walking|walk|on foot|cycling|cycle|bicycle|bike)\b", re.I)
 _WHEELCHAIR_MODE = re.compile(
     r"^\s*(?:please )?(?:use )?(?:a |my |our )?wheelchair(?: (?:routing|mode|travel))?[.!?\s]*$|"
-    r"\b(?:by|(?:travel|go|get around) (?:in|using))\s+(?:a |my |our |the )?wheelchair\b(?![- ]accessib)|"
+    r"\b(?:by|(?:travel(?:l?ing)?|go(?:ing)?|get(?:ting)? around) (?:in|by|using))\s+(?:a |my |our |the )?wheelchair\b(?![- ]accessib)|"
+    r"\b(?:\d ?[ap]m|today|tomorrow),? in a wheelchair\b(?![- ]accessib)|"
     r"\b(?:use|choose|want|need|prefer|switch to) wheelchair (?:routing|mode|travel)\b|"
     r"\b(?:using (?:a |my |our )?wheelchair to (?:travel|get around)|"
     r"(?:or|versus) wheelchair|wheelchair (?:or|versus))\b|"

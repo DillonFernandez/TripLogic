@@ -249,6 +249,10 @@ _COUNTED_HIKE = re.compile(
     r"(?:hikes?|hiking trails?))\b",
     re.I,
 )
+_WHEELCHAIR_USER = re.compile(
+    r"(?<!not )(?<!n't )(?<!no longer )\b(?:(?:am|is|are|'s|'m|who|father|mother|dad|mum|mom|grand\w+|gran|wife|husband|partner|friend|son|daughter)"
+    r"(?: is)? in a|uses? a|using a|needs? a|has a|have a|with a) wheelchair\b(?![- ]accessib)", re.I,
+)
 _VENUES_TO_AVOID = re.compile(
     r"(?<!don't )(?<!do not )(?<!don’t )\bavoid(?:ing)?\s+((?:any\s+)?(?:places?|venues?|restaurants?|hotels?|spots?|bars?|caf[eé]s?)\s+"
     r"(?:that|which|who|where|with|serving|selling|playing|near|full of)\b[^.,;!?\n]*?)(?=\s+(?:and|but)\s|[.,;!?\n]|$)", re.I)
@@ -829,6 +833,11 @@ def apply_conversation_interpretation(
             ),
             patch=patch.accessibility_needs,
         )
+
+    # A traveller in a wheelchair who chose no wheelchair route still needs places they can enter.
+    if (_WHEELCHAIR_USER.search(traveller_message) and context_data.get("travel_modes") != ["wheelchair"]
+            and not context_data.get("accessibility_needs")):
+        context_data["accessibility_needs"] = ["Wheelchair access"]
 
     if patch.avoidances is not None:
         context_data["avoidances"] = _apply_text_list_patch(
