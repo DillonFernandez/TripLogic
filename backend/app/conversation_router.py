@@ -20,6 +20,7 @@ from fastapi import (
 )
 
 from app.auth import get_current_user
+from app.conversation_acceptance import plan_acceptance, without_acceptance
 from app.conversation_claims import (
     UNCLEAR_DETAIL,
     supported_prose,
@@ -40,7 +41,7 @@ from app.conversation_preference_rules import (
     build_request_preference_question,
     near_landmark_notice,
     request_preference_problem,
-    unsupported_activity_notice,
+    activity_notice, unsupported_activity_notice,
 )
 from app.conversation_party import is_literal_age_correction
 from app.conversation_gps import (
@@ -99,7 +100,7 @@ from app.conversation_selections import (
 )
 from app.conversation_destinations import (
     confirm_uncovered, coverage_message, decline_alternatives, declines_offer, hold_uncovered_places, named_alternative,
-    left_out_stops_notice, limit_required_stops, settled_choice, with_destination_image, without_foreign_places,
+    destination_question, left_out_stops_notice, limit_required_stops, settled_choice, with_destination_image, with_places_on_the_way, without_foreign_places,
     without_uncovered,
 )
 from app.conversation_navigation import navigation_plan
@@ -117,7 +118,7 @@ from app.conversation_weather import (
     weather_answer_evidence, weather_card_data, weather_card_text, weather_fallback_text,
 )
 from app.plan_feasibility import plan_notice
-from app.supported_destinations import offers_destinations
+from app.supported_destinations import activities_in, offers_destinations
 from app.traveller_preference_store import remembered_facts, update_memories
 from app.conversation_location_verifier import (
     LocationResolution,
@@ -573,13 +574,14 @@ def _leaves_it_open(text: str) -> bool:
 
 
 _ACCEPTED_SUMMARY_TEXT = "Your trip details are confirmed. Your recommendations are ready."
+_KEPT_PLAN_TEXT = "Great, we'll continue with your current plan."
 
 
-# Tells whether a short reply accepts the summary in the traveller's own words. Any sign of doubt or
-# change rules that out.
+# Tells whether a short reply that the AI read as a yes accepts the summary in the traveller's own
+# words. Any sign of doubt, a condition or a change beside the acceptance rules that out.
 def _is_natural_summary_acceptance(text: str) -> bool:
-    normalized = " ".join(re.sub(r"[^\w\s]", " ", text.casefold().replace("'", "").replace("’", "")).split())
-    return bool(normalized) and "?" not in text and len(normalized.split()) <= 12 and not re.search(
+    normalized = without_acceptance(text)
+    return bool(text.strip()) and "?" not in text and len(text.split()) <= 20 and not re.search(
         r"\b(?:no|nah|nope|not|never|dont|doesnt|isnt|wrong|reject|cancel|wait|hold|maybe|perhaps|unsure|uncertain|"
         r"except|but|unless|if|later|change|instead|actually|almost|nearly|\d+|"
         r"make|keep|build|create|add|remove|find|set|use|itinerary)\b", normalized,
@@ -601,7 +603,7 @@ def _asks_question_only(interpretation: ConversationInterpretation) -> bool:
 def _is_explicit_summary_acceptance(text: str) -> bool:
     if "?" in text:
         return False
-    if _is_simple_confirmation(text):
+    if _is_simple_confirmation(text) or plan_acceptance(text) is not None:
         return True
     normalized = re.sub(
         r"[^a-z0-9\s]", " ", text.casefold().replace("’", "'").replace("'", ""),
@@ -647,7 +649,7 @@ def _has_recorded_summary_acceptance(
             message == f"Assistant: {summary}" or message.endswith(f"\n\n{summary}") for summary in summaries
         ):
             shown = True
-        elif shown and message.startswith(f"Assistant: {_ACCEPTED_SUMMARY_TEXT}"):
+        elif shown and message.startswith((f"Assistant: {_ACCEPTED_SUMMARY_TEXT}", f"Assistant: {_KEPT_PLAN_TEXT}")):
             return True
         elif shown and message.startswith("Traveller: "):
             reply = message.removeprefix("Traveller: ")
@@ -942,17 +944,31 @@ async def _process_conversation_turn(
         and (planning_text.strip().casefold().rstrip(".!?") in {"yes", "no", "maybe", "not sure", "okay", "ok"}
              or _is_explicit_summary_acceptance(request.text))
     )
+    accepted_plan = None if excluded_scope else plan_acceptance(request.text)
     confirmation_fast_path = (
         state.context.stage is TravelContextStage.AWAITING_CONFIRMATION
         and _has_current_confirmation_summary(state.context)
-        and _is_simple_confirmation(request.text)
+        and (_is_simple_confirmation(request.text) or accepted_plan is not None)
     )
     confirmation_review_fast_path = (
         not confirmation_fast_path
         and not state.context.is_confirmed
         and state.context.is_ready_for_confirmation
-        and _is_simple_confirmation(request.text)
+        and (_is_simple_confirmation(request.text) or accepted_plan is not None and not pending_reuse)
     )
+    last_reply = state.recent_messages[-1] if state.recent_messages else ""
+    kept_plan_reply = None
+    if edit is None and evidence_notice is None and declined_overrun_page is None and not accepts_overrun:
+        if state.context.awaiting_trip_decision and accepted_plan in {"keep", "praise"}:
+            kept_plan_reply = "Great, your plan stays as it is. Tell me whenever you want to change something or start a new trip."
+        elif (state.context.is_confirmed and not state.context.awaiting_trip_decision and accepted_plan == "keep"
+                and _has_current_confirmation_summary(state.context) and not last_reply.rstrip().endswith("?")):
+            kept_plan_reply = _KEPT_PLAN_TEXT + (
+                "" if not state.context.requires_complete_itinerary
+                else " Ask me to build the itinerary when you're ready." if _has_selected_cards(state.context)
+                else f" {_SELECT_FOR_ROUTE}")
+    if kept_plan_reply is not None:
+        selection_text = build_choice = page_target = rejected_group = card_acceptance = alternatives = None
 
     interpret_started_at = perf_counter()
     saved_results = None
@@ -990,7 +1006,7 @@ async def _process_conversation_turn(
         )
         if accepts_overrun or declined_overrun_page is not None:
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
-        elif reuse_choice is not None or card_acceptance is not None:
+        elif reuse_choice is not None or card_acceptance is not None or kept_plan_reply is not None:
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
         elif compound_correction is not None:
             interpretation = ConversationInterpretation.model_validate({
@@ -1081,6 +1097,7 @@ async def _process_conversation_turn(
         "proposed_next_question": safe_model_question(interpretation.proposed_next_question),
     })
     interpretation = without_foreign_places(interpretation, planning_text)
+    interpretation = with_places_on_the_way(interpretation, planning_text)
     interpretation, left_out_stops = limit_required_stops(interpretation, state.context, planning_text)
     if gps_target is not None and not gps_waiting:
         interpretation = apply_gps_target(interpretation, gps_target)
@@ -1199,7 +1216,9 @@ async def _process_conversation_turn(
     )
     if card_question is not None and (action_validation.explanation or "").startswith("I could not match that to a place"):
         action_validation = replace(action_validation, explanation=card_question)
-    if (state.context.awaiting_trip_decision and action_validation.explanation is None and evidence_notice is None
+    if kept_plan_reply is not None:
+        decision_reply = kept_plan_reply
+    elif (state.context.awaiting_trip_decision and action_validation.explanation is None and evidence_notice is None
             and page_target is None and selection_text is None and card_acceptance is None
             and not _asks_question_only(interpretation)):
         decision = trip_decision(planning_text, interpretation)
@@ -1237,6 +1256,7 @@ async def _process_conversation_turn(
             or action_validation.explanation is not None
             or (state.context.awaiting_trip_decision and decision is None)
             or (decision == "modify" and decision_reply is not None)
+            or kept_plan_reply is not None
         )
         patched_context = route_time_context or (state.context if keep_current_facts else apply_conversation_interpretation(
             current_context=location_choice_context or state.context,
@@ -1805,6 +1825,11 @@ async def _process_conversation_turn(
                 if key not in {"routeOverrun", "pendingRouteOverrun"}
             })
 
+    activity_question = None
+    if (not uncovered and not question_only and not keep_current_facts and not confirmation_accepted
+            and not updated_context.is_confirmed and gps_target is None and pending_location is None):
+        activity_question = destination_question(planning_text, updated_context)
+
     if uncovered:
         reply = without_uncovered(reply, uncovered)
         answers_message = answers_message and reply is not None
@@ -1872,11 +1897,21 @@ async def _process_conversation_turn(
     elif decision_reply is not None:
         assistant_text = decision_reply
         message_type = ConversationMessageType.TEXT
-        next_action = (ConversationNextAction.ASK_MODIFY_OR_NEW_TRIP if decision is None
+        next_action = (ConversationNextAction.NONE if kept_plan_reply is not None and not state.context.awaiting_trip_decision
+                       else ConversationNextAction.ASK_MODIFY_OR_NEW_TRIP if decision is None
                        else ConversationNextAction.ASK_QUESTION)
 
+    elif activity_question is not None:
+        assistant_text = activity_question
+        message_type = ConversationMessageType.TEXT
+        next_action = ConversationNextAction.ASK_QUESTION
+        updated_context = updated_context.model_copy(update={
+            "stage": TravelContextStage.COLLECTING, "is_confirmed": False, "confirmation_summary": None,
+        })
+
     elif confirmation_accepted:
-        assistant_text = _ACCEPTED_SUMMARY_TEXT
+        assistant_text = (_ACCEPTED_SUMMARY_TEXT if accepted_plan not in {"keep", "praise"}
+                          else f"{_KEPT_PLAN_TEXT} Your recommendations are ready.")
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.NONE
 
@@ -1982,7 +2017,7 @@ async def _process_conversation_turn(
         next_action = ConversationNextAction.NONE
 
     lead_in = None
-    if (answers_message and assistant_text != reply and evidence_notice is None and itinerary_text is None
+    if (answers_message and assistant_text != reply and activity_question is None and evidence_notice is None and itinerary_text is None
             and action_validation.explanation is None and selection_reply is None and page_reply is None):
         lead_in = reply if reply != assistant_text and "have verified information to answer that here" not in reply else None
         if lead_in and message_type is not ConversationMessageType.CONFIRMATION and "?" in reply:
@@ -2029,9 +2064,12 @@ async def _process_conversation_turn(
         near_landmark_notice(
             interpretation.near_landmark_texts, planning_text, assistant_text, updated_context.request_groups,
         ),
+        None if activity_question is not None or question_only else activity_notice(
+            interpretation.unsupported_activity_texts, planning_text, updated_context,
+        ) if not uncovered else None,
         unsupported_activity_notice(
-            interpretation.unsupported_activity_texts, planning_text, assistant_text,
-            has_summary=message_type is ConversationMessageType.CONFIRMATION,
+            [name for name in interpretation.unsupported_activity_texts if not activities_in(name)],
+            planning_text, assistant_text, has_summary=message_type is ConversationMessageType.CONFIRMATION,
         ),
     ):
         if search_notice and len(search_notice) + len(assistant_text) + 2 <= 4000:

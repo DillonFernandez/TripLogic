@@ -10,6 +10,9 @@ from app.conversation_models import (
     TravelRequestGroup,
     TravelRequestKind,
 )
+from app.supported_destinations import (
+    Activity, Destination, activities_in, covering_destination, popular_destinations, suits_activity,
+)
 from app.place_categories import (
     ATTRACTION_INTENT_ALIASES,
     normalize_attraction_intent_text,
@@ -293,6 +296,40 @@ def unsupported_activity_notice(names: list[str], message: str, reply: str, *, h
     named = " or ".join(f"“{name[:80]}”" for name in left)
     notice = f"I can't search for {named}, so it is not part of this search."
     return f"{notice} The place types below are used instead." if has_summary else notice
+
+
+# Joins names such as "Arugam Bay, Weligama and Hikkaduwa".
+def joined_names(names: list[str]) -> str:
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+# Says which places are known for an activity. Only one of them is a place, the others are places.
+def known_for_sentence(activity: Activity, places: list[Destination]) -> str:
+    kind = "place" if len(places) == 1 else "places"
+    return f"{joined_names([place.name for place in places])} {'is a' if len(places) == 1 else 'are'} popular {kind} for {activity.name}."
+
+
+# Explains how an activity without a search type of its own fits the planned towns. A town known for it
+# is confirmed, and for other towns the best-known places are named.
+def activity_notice(names: list[str], message: str, context: TravelContext) -> str | None:
+    towns = {place.key: place for group in context.request_groups if group.kind is TravelRequestKind.ATTRACTION
+             if group.search_location is not None and (place := covering_destination(group.search_location)) is not None}
+    if not towns:
+        return None
+    lines = []
+    for activity in activities_in(" , ".join(name for name in names if name.casefold() in message.casefold())):
+        if activity.providers is None:
+            continue
+        fitting = [place for place in towns.values() if suits_activity(place, activity)]
+        if fitting:
+            lines.append(f"{known_for_sentence(activity, fitting)} I can't check {activity.providers}, "
+                         f"so I'll look for {activity.searched} there.")
+        else:
+            lines.append(f"{joined_names([place.name for place in towns.values()])} "
+                         f"{'is' if len(towns) == 1 else 'are'} not known for {activity.name}. "
+                         f"{known_for_sentence(activity, popular_destinations(activity))} "
+                         "Name one of them if you'd like to go there instead.")
+    return "\n".join(lines) or None
 
 
 # Returns a question when wishes are unclear, contradict each other or are not supported.

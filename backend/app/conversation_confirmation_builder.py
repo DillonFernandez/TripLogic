@@ -7,6 +7,8 @@ from datetime import date, time
 from app.conversation_models import (
     FixedTravelPlaceRole,
     TravelContext,
+    TravelLocation,
+    TravelLocationSource,
     TravelRequestGroup,
     TravelRequestKind,
     TravellerType,
@@ -169,6 +171,32 @@ def _request_group_detail_lines(
     return lines
 
 
+# Describes the route in one sentence when the traveller named places on the way, such as "Your trip
+# starts in Colombo, passes through Nuwara Eliya and ends in Ella."
+def _route_line(context: TravelContext) -> str | None:
+    # Names a place without its region.
+    def name(location: TravelLocation, given: str) -> str:
+        return "your current location" if location.source is TravelLocationSource.CURRENT else given.split(",")[0].strip()
+
+    parts: list[str] = []
+    for place in context.fixed_places:
+        if place.role is not FixedTravelPlaceRole.REQUIRED_STOP:
+            continue
+        verb = "passes through" if place.notes == "Transit point" else "stops in"
+        if parts and parts[-1].startswith(verb):
+            parts[-1] += f", then {name(place.location, place.name)}"
+        else:
+            parts.append(f"{verb} {name(place.location, place.name)}")
+    if not parts:
+        return None
+    if (start := context.starting_location) is not None:
+        parts.insert(0, f"starts {'from' if start.source is TravelLocationSource.CURRENT else 'in'} {name(start, start.display_name)}")
+    end = next((place for place in context.fixed_places if place.role is FixedTravelPlaceRole.END_POINT), None)
+    if end is not None:
+        parts.append(f"ends {'at' if end.location.source is TravelLocationSource.CURRENT else 'in'} {name(end.location, end.name)}")
+    return "Your trip " + (f"{', '.join(parts[:-1])} and {parts[-1]}" if len(parts) > 1 else parts[0]) + "."
+
+
 # Lists the places, dates, times, travellers and requirements that apply to the whole trip.
 def _trip_detail_lines(
     context: TravelContext,
@@ -179,6 +207,9 @@ def _trip_detail_lines(
         lines.append(
             f"• Starting location: {context.starting_location.display_name}"
         )
+
+    if route := _route_line(context):
+        lines.append(f"• Route: {route}")
 
     for place in context.fixed_places:
         if place == context.booked_planning_base:

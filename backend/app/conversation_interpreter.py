@@ -31,7 +31,7 @@ from app.conversation_models import (
 from app.http_connections import CONNECTION_LIMITS
 from app.recommendation_models import SRI_LANKA_TIMEZONE
 from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
-from app.supported_destinations import destination_names
+from app.supported_destinations import activity_destinations, destination_names
 
 logger = logging.getLogger(__name__)
 INTERPRETATION_TIMEOUT_SECONDS = 45.0
@@ -151,10 +151,13 @@ Context extraction rules:
     operation, or overall trip dates. A stay-only correction omits the name.
     When the traveller asks for places near their saved booked hotel, leave
     searchLocationText null so the verified planning base supplies the location.
-    For an explicit mandatory intermediate stop, copy only its exact supplied
-    name into requiredStopNames under correctInformation (or requestItinerary
-    when routing is requested). Do not use this field for general interests,
-    recommendation searches, or choices made from displayed cards.
+    For every intermediate place the traveller wants to pass through, go via,
+    stop in or must visit on the way, copy only its exact supplied name into
+    requiredStopNames, in the order given. Do this with any action, also in a
+    first message that asks for searches as well, so "Colombo to Ella, passing
+    through Nuwara Eliya" gives Nuwara Eliya. Never drop such a place. Do not use
+    this field for general interests, recommendation searches, or choices made
+    from displayed cards.
 22. If several recommendation groups clearly share one stated discovery
     locality, copy that semantic locality text into each affected group's
     searchLocationText. Preserve distinct localities when the traveller
@@ -437,6 +440,12 @@ A clean positive confirmation such as yes, looks good, go ahead, okay,
 proceed, or equivalent wording must use action confirmSummary, leave the
 context patch empty, and normally leave assistantReply null. The
 deterministic backend will run the real next operation in the same turn.
+Judge what the traveller means, not single words. Keeping the plan is a clean
+confirmation too, such as "keep the plan as it is", "leave it as it is",
+"no changes", "nothing to change", "I'm happy with this", "let's continue" or
+"that works for us". It is not a confirmation when the traveller says no,
+doubts, sets a condition such as "looks good if it doesn't rain", asks
+something, or wants anything changed, such as "keep it but add a hotel".
 
 If the same message supplies, changes, corrects, replaces, or clears any
 relevant trip or recommendation detail, apply that patch and use
@@ -547,6 +556,11 @@ Natural reply rules:
     it to resolve "the second one", "that temple" or "the closer one", and
     answer questions about those cards from their fields. Say which detail is
     missing when a field is absent.
+    When asked how far away a card is or how long the journey takes, give the way
+    there from travelFrom and then the whole journey, as the card shows both, with
+    kilometres to one decimal. For example "The temple is 3.2 km away from your hotel. The
+    total trip, including your return to the hotel, is 6.3 km." When wholeJourney goes on
+    to another place, name that place instead of a return. Never double a figure yourself.
 48. When a request for ideas also gives enough to search, for example a town,
     answer with a brief thought and also extract the matching request group.
     The backend adds the next step after your reply, so do not ask for
@@ -559,9 +573,17 @@ Weather rules:
     parks, botanical gardens, hiking, family attractions, fun activities and
     romantic places. Write preferences with these words and add a mood such as
     quiet separately. Map a looser wish to the nearest honest type, for example
-    surfing to beaches, tea estates to scenic places, gardens to botanical
-    gardens and history to historic places. When nothing fits, such as whale
-    watching, nightlife, shopping or skydiving, add no group for it. Say in
+    tea estates to scenic places, gardens to botanical gardens and history to
+    historic places. These activities have well-known destinations, most popular first:
+{activity_destinations()}
+    Never refuse one of them. Add an attraction group with its search type, and leave
+    searchLocationText null while no town is given, because the backend then recommends the
+    destinations. When the traveller asks where to do it, name these destinations in
+    assistantReply and offer to plan a trip to one of them. When the traveller then picks one, or
+    says yes, set the searchLocationText of that group to the chosen or first destination.
+    Say that you cannot search for providers, lessons, gear, boats, prices or
+    availability only when the traveller asks for them, and never invent any.
+    When nothing fits, such as nightlife, shopping or skydiving, add no group for it. Say in
     assistantReply that you cannot search for that, share useful general
     guidance and offer the closest type you can search.
     Copy each activity to do that is not itself one of these types, such as a pottery

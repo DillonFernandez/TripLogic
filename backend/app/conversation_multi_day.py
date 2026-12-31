@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 from fastapi import HTTPException
 
 from app.conversation_itinerary_builder import (
-    ItineraryNotFeasible, MAXIMUM_ITINERARY_STOPS, _explicit_candidates, _format_duration,
+    ItineraryNotFeasible, MAXIMUM_ITINERARY_STOPS, ORDER_CHANGED, _explicit_candidates, _format_duration,
     _accommodation_access, _fixed_base_candidates, _format_time, _prepare_visits,
     _route_anchor, _route_endpoint, _verify_itinerary_constraints,
 )
@@ -127,6 +127,7 @@ class Schedule:
     metrics: tuple[list, list]
     indexes: dict[Point, int]
     forecasts: dict | None = None
+    keep_order: bool = True
     _ratings: dict[tuple, tuple[int, int, int]] = field(default_factory=dict)
 
     # Adds check-in or checkout, with waiting time until the room is ready. A requested time that is
@@ -255,7 +256,7 @@ class Schedule:
                     continue
                 for index, candidate in enumerate(self.candidates):
                     bit = 1 << index
-                    if not remaining & bit or route.mask & bit:
+                    if not remaining & bit or route.mask & bit or self._earlier(index) & remaining & ~route.mask:
                         continue
                     extended = (*order, index)
                     appended = scored(extended, lambda: self.visit(route, last, index, day, share))
@@ -268,6 +269,14 @@ class Schedule:
                 break
             partial = sorted(successors.values(), key=lambda item: item[1])[:_SEARCH_WIDTH]
         return [route for route, _ in best.values()]
+
+    # Returns the stops on the way that the traveller wants to reach before this one.
+    def _earlier(self, index: int) -> int:
+        rank = self.candidates[index].get("ordered")
+        if not self.keep_order or rank is None:
+            return 0
+        return sum(1 << other for other, candidate in enumerate(self.candidates)
+                   if (before := candidate.get("ordered")) is not None and before < rank)
 
     # Counts visits with a missing forecast, high risk or moderate risk, in that
     # order of importance.
@@ -502,7 +511,9 @@ async def build_multi_day_itinerary(
     custom_notes = _verify_itinerary_constraints(context, [*choices, *_fixed_base_candidates(context)], metrics, points, _point(origin))
     scheduler = Schedule(candidates, metrics, {point: index for index, point in enumerate(points)})
     routes = None
-    for any_meal in (False, True):
+    ordered = sum(candidate.get("ordered") is not None for candidate in candidates) > 1
+    for any_meal, keep_order in ((False, True), (True, True), *(((True, False),) if ordered else ())):
+        scheduler.keep_order = keep_order
         if any_meal:
             for candidate in candidates:
                 if len(candidate.get("mealOptions", ())) > 1:
@@ -555,6 +566,8 @@ async def build_multi_day_itinerary(
                      }.items()
                  ], **totals}
     text = _text(destinations, routes, mode, weather_shift, scheduler, base_access)
+    if not scheduler.keep_order:
+        text += f"\n\n{ORDER_CHANGED}"
     if custom_notes:
         text += "\n\n" + "\n".join(custom_notes)
     return text, itinerary

@@ -13,6 +13,7 @@ from app.conversation_models import (
     FixedTravelPlaceRole,
     TravelContext,
 )
+from app.conversation_destinations import ORDERED_STOPS
 from app.conversation_trip_window import sri_lanka_now
 from app.conversation_itinerary_access import access_barrier, access_notices, access_order_penalty, fixed_place_access
 from app.conversation_itinerary_timing import (
@@ -162,6 +163,11 @@ async def build_conversation_itinerary(
     schedule_args = (start, base_name, endpoint[0], travel_mode, candidates)
     positions = tuple(range(1, len(candidates) + 1))
     options = await asyncio.to_thread(_route_options, schedule_args, positions, metrics, endpoint_index, allowance)
+    requested = [option for option in options if keeps_requested_order(option[0].order, candidates)]
+    order_changed = bool(options) and not any(option[0].seconds <= allowance for option in requested) and any(
+        option[0].seconds <= allowance for option in options)
+    if requested and not order_changed:
+        options = requested
     if not options:
         if not any(_route_legs(metrics[0], order, endpoint_index) is not None
                    and _route_legs(metrics[1], order, endpoint_index, rounded=False) is not None
@@ -229,6 +235,8 @@ async def build_conversation_itinerary(
         text += f"\n{DRIVING_TIME_NOTICE}"
     for notice in access_notices([*stops, *base_access]):
         text += f"\n{notice}"
+    if order_changed:
+        text += f"\n{ORDER_CHANGED}"
     if access_reordered:
         text += "\nI scheduled stops with stronger venue accessibility evidence earlier."
     if custom_notes:
@@ -287,6 +295,15 @@ async def build_conversation_itinerary(
         )
         raise SelectedRouteOverrun(total, allowance, suggestions, text, itinerary)
     return text, itinerary
+
+
+ORDER_CHANGED = "The stops on the way did not fit in the order you gave, so I changed their order."
+
+
+# Tells whether an order of stops visits the places on the way in the order the traveller gave.
+def keeps_requested_order(order: tuple[int, ...], candidates: list[dict]) -> bool:
+    given = [rank for index in order if (rank := candidates[index - 1].get("ordered")) is not None]
+    return given == sorted(given)
 
 
 # Reads the travel times or distances for one order of stops. Returns None when any leg
@@ -511,6 +528,8 @@ def _explicit_candidates(
         raise ItineraryNotFeasible("Some selected stops could not be verified against the saved results. Please select them again from the current cards.")
     if not candidates:
         raise ItineraryNotFeasible("Select at least one displayed place before building the final itinerary.")
+    ordered = {place.id: number for number, place in enumerate(context.fixed_places)
+               if place.role is FixedTravelPlaceRole.REQUIRED_STOP and place.notes in ORDERED_STOPS}
     for place in context.fixed_places:
         if place.role is not FixedTravelPlaceRole.REQUIRED_STOP:
             continue
@@ -525,13 +544,14 @@ def _explicit_candidates(
         )), None)
         if matching is not None:
             matching["notes"] = place.notes
+            matching["ordered"] = ordered.get(place.id)
             matching["required"] = True
             continue
         candidates[f"fixed:{place.id}"] = {
             "id": place.id, "name": place.name, "latitude": location.latitude,
             "longitude": location.longitude, "recommendationType": "attraction",
             "requestGroupId": None, "explanation": None, "categories": location.provider_venue_categories,
-            "notes": place.notes, "required": True,
+            "notes": place.notes, "required": True, "ordered": ordered.get(place.id),
             "venueAccessibility": fixed_place_access(place, context, sri_lanka_now().date()),
             "constraintAccess": fixed_place_access(
                 place, context, sri_lanka_now().date(),

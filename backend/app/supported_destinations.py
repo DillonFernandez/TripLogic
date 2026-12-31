@@ -52,6 +52,46 @@ _THEME_WORDS = {
 }
 
 
+
+
+@dataclass(frozen=True, slots=True)
+class Activity:
+    name: str
+    pattern: str
+    keys: tuple[str, ...]
+    themes: frozenset[str]
+    searched: str
+    providers: str | None = None
+
+
+# The best-known destinations for activities, most popular first. The search has no type of its own for
+# those with providers, so it looks for the named kind of place there instead.
+_ACTIVITIES = (
+    Activity("kitesurfing", r"kite[ -]?(?:surf|board)\w*", ("kalpitiya",), frozenset({"kitesurfing"}), "beaches",
+             "kite schools"),
+    Activity("surfing", r"surf(?:ing|ers?)?", ("arugam_bay", "weligama", "hikkaduwa", "ahangama", "mirissa", "hiriketiya"),
+             frozenset({"surfing"}), "beaches", "surf schools or board hire"),
+    Activity("scuba diving", r"scuba\w*|(?<!sky )(?<!sky-)diving|dive|dives", ("trincomalee", "hikkaduwa", "unawatuna", "kalpitiya"),
+             frozenset(), "beaches", "dive centres"),
+    Activity("snorkelling", r"snorkel\w*", ("nilaveli", "hikkaduwa", "unawatuna", "polhena"), frozenset({"snorkelling"}),
+             "beaches", "snorkelling tours or gear hire"),
+    Activity("whale watching", r"whales?(?:[ -]?watching)?", ("mirissa", "trincomalee"), frozenset({"whales"}), "beaches",
+             "whale watching boats"),
+    Activity("dolphin watching", r"dolphins?(?:[ -]?watching)?", ("kalpitiya", "mirissa", "trincomalee"), frozenset({"dolphins"}),
+             "beaches", "dolphin watching boats"),
+    Activity("camping", r"camp|camping|campsites?", ("tissamaharama", "udawalawe", "ohiya", "nochchiyagama"), frozenset(), "nature",
+             "campsites or permits"),
+    Activity("white-water rafting", r"(?:white[ -]?water )?rafting", ("kitulgala",), frozenset({"rafting"}), "nature",
+             "rafting operators"),
+    Activity("wildlife watching", r"safaris?|wildlife(?:[ -]?watching)?|elephants?|leopards?",
+             ("tissamaharama", "udawalawe", "minneriya", "nochchiyagama"), frozenset({"wildlife"}), "wildlife"),
+    Activity("hiking", r"hik(?:e|es|ing)|trek(?:s|king)?", ("ella", "nallathanniya", "ohiya", "hunnasgiriya"), frozenset({"hiking"}),
+             "hiking"),
+    Activity("adventure activities", r"adventure (?:activit\w+|sports?)|adventures?", ("kitulgala", "ella", "arugam_bay"),
+             frozenset({"rafting", "hiking", "surfing"}), "fun activities"),
+)
+_NOT_WANTED = re.compile(r"\b(?:no|not|without|avoid\w*|skip|except|hate|don['’]?t (?:like|want|enjoy)|scared of|afraid of)(?: \w+){0,2} $", re.I)
+
 _TEMPLES = {"Buddhist Temple", "Hindu Temple", "Temple"}
 _KNOWN_FOR = {
     "heritage": {"Historic and Protected Site", "Fort", "Castle", "Palace"},
@@ -245,24 +285,56 @@ def mentioned_themes(text: str) -> list[set[str]]:
     return [themes for pattern, themes in _THEME_WORDS.values() if re.search(rf"\b(?:{pattern})\b", text, re.I)]
 
 
+# Finds the activities a traveller wants that have well-known destinations. One that is refused does
+# not count.
+def activities_in(text: str) -> list[Activity]:
+    return [activity for activity in _ACTIVITIES if any(
+        not _NOT_WANTED.search(f"{text[:match.start()].rstrip()} ")
+        for match in re.finditer(rf"\b(?:{activity.pattern})\b", text, re.I))]
+
+
+# Lists the best-known destinations for an activity, most popular first.
+def popular_destinations(activity: Activity, limit: int = MAXIMUM_ALTERNATIVES) -> list[Destination]:
+    by_key = {place.key: place for place in destinations()}
+    return [by_key[key] for key in activity.keys[:limit]]
+
+
+# Tells whether a destination is known for an activity.
+def suits_activity(place: Destination, activity: Activity) -> bool:
+    return place.key in activity.keys or bool(place.themes & activity.themes)
+
+
+# Lists the activities with their destinations for the AI.
+def activity_destinations() -> str:
+    return "\n".join(f"    - {activity.name} (search type {activity.searched}): "
+                     f"{', '.join(place.name for place in popular_destinations(activity, len(activity.keys)))}"
+                     for activity in _ACTIVITIES)
+
+
 # Finds covered destinations that fit a place Trip Logic does not cover. They must be close by and
 # offer at least one of the interests. An interest that nothing nearby offers is looked for farther
 # away, and the distance is always shown. Without an interest, a coastal place gets coastal ones
 # first. Destinations much farther away than the closest and towns only used in transit are left out.
+# An activity that nothing in reach offers gets its best-known destinations, however far they are.
 def alternatives_for(location: TravelLocation, interests: str, *, planned: frozenset[str] = frozenset()) -> list[Destination]:
     if location.latitude is None or location.longitude is None:
         return []
+    activities = activities_in(interests)
     wanted = mentioned_themes(interests)
-    coastal = not wanted and is_near_coast(location.latitude, location.longitude, 3000)
+    known_for = {key for activity in activities for key in activity.keys}
+    themed = bool(wanted or known_for)
+    coastal = not themed and is_near_coast(location.latitude, location.longitude, 3000)
     scored = []
     for place in destinations():
         distance = _distance(location.latitude, location.longitude, place)
-        matches = sum(bool(themes & place.themes) for themes in wanted)
-        if (place.key in planned or not place.themes or wanted and not matches
-                or distance > (FARTHEST_ALTERNATIVE_KM if wanted else ALTERNATIVE_KM)):
+        matches = sum(bool(themes & place.themes) for themes in wanted) or int(place.key in known_for)
+        if (place.key in planned or not place.themes or themed and not matches
+                or distance > (FARTHEST_ALTERNATIVE_KM if themed else ALTERNATIVE_KM)):
             continue
         inland = coastal and not is_near_coast(place.latitude, place.longitude, 3000)
         scored.append((distance - 25 * matches + (40 if inland else 0), distance, place))
+    if not scored and activities:
+        return [place for place in popular_destinations(activities[0]) if place.key not in planned]
     if any(distance <= THEMED_ALTERNATIVE_KM for _, distance, _ in scored):
         scored = [item for item in scored if item[1] <= THEMED_ALTERNATIVE_KM]
     closest = min((distance for _, distance, _ in scored), default=0)

@@ -127,7 +127,8 @@ def _available_results(state: dict, groups: list[dict[str, Any]]) -> list[Result
 
 
 # Describes the cards on screen for the AI, so it can tell which one is meant. Only the last
-# twelve are sent. The main figures of a card include the way back, so the way there is used.
+# twelve are sent. The way there and the whole journey are kept apart, because the way back can
+# take another road.
 def displayed_cards(context: TravelContext, state: dict, groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_id = {group.id: group for group in context.request_groups}
     cards = []
@@ -138,15 +139,22 @@ def displayed_cards(context: TravelContext, state: dict, groups: list[dict[str, 
         place = result.place
         route, weather = place.get("route") or {}, place.get("weather") or {}
         distance = place.get("distanceMeters")
-        seconds, metres = (route.get(field) if route.get("available") and is_number(route.get(field)) else None
-                           for field in ("outboundDurationSeconds", "outboundDistanceMeters"))
+        seconds, metres, whole_seconds, whole_metres = (
+            route.get(field) if route.get("available") and is_number(route.get(field)) else None
+            for field in ("outboundDurationSeconds", "outboundDistanceMeters", "durationSeconds", "distanceMeters"))
+        whole = {} if group.kind.value == "hotel" or whole_seconds is None or whole_metres is None else {
+            "wholeJourney": f"there and then on to {route['endpointName'].split(',')[0]}" if route.get("endpointName") else "there and back",
+            "wholeJourneyKm": round(whole_metres / 1000, 1), "wholeJourneyMinutes": round(whole_seconds / 60),
+        }
         facts = {
             "number": place.get("rank"), "name": result.name, "group": group.query, "kind": group.kind.value,
             "categories": [item["name"] for item in place.get("categories") or [] if item.get("name")],
             "address": (place.get("location") or {}).get("displayAddress"),
             "straightLineKmFromSearchArea": round(distance / 1000, 1) if isinstance(distance, (int, float)) else None,
+            "travelFrom": (route.get("originName") or "").split(",")[0] if seconds is not None else None,
             "travelMinutesOneWay": seconds / 60 if seconds is not None else None,
-            "travelKmOneWay": metres / 1000 if metres is not None else None,
+            "travelKmOneWay": round(metres / 1000, 1) if metres is not None else None,
+            **whole,
             "forecastConditions": weather.get("conditions"),
             "forecastAverageC": weather.get("temperatureAverageC"),
             "website": place.get("website"),

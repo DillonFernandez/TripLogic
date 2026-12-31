@@ -587,7 +587,7 @@ def apply_conversation_interpretation(
         supplied_text = " ".join(traveller_message.casefold().split())
         route = [name for name in patch.required_stop_names if _names_place(name, supplied_text)]
         lists_route = len(route) == len(patch.required_stop_names) and re.search(
-            r"\b(?:via|through|then|(?:from )?\w+ to [\w ]+ to \w+|visit|cover)\b|->|→", supplied_text,
+            r"\b(?:via|through|pass(?:ing)? by|stop(?:ping|s|over)|on the way|en route|along the way|then|(?:from )?\w+ to [\w ]+ to \w+|visit|cover)\b|->|→", supplied_text,
         )
         if not lists_route and not re.search(r"\b(?:must|mandatory|required|fixed|definitely|make sure|stop at|stop in|have to|need to|gotta|got to|don'?t skip|can'?t miss|stop by)\b", supplied_text):
             raise ContextPatchClarificationRequired("Which places must stay in the route as fixed stops?")

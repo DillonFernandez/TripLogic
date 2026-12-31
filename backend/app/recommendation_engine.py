@@ -1377,14 +1377,8 @@ async def _load_route_information(
                 "durationSeconds": None,
                 "durationMinutes": None,
                 "outboundDistanceMeters": fallback_distance,
-                "returnDistanceMeters": (
-                    fallback_distance
-                    if request.recommendation_type != "hotel"
-                    else None
-                ),
-                "roundTripDistanceMeters": (
-                    journey_distance if request.recommendation_type != "hotel" else None
-                ),
+                "returnDistanceMeters": None,
+                "roundTripDistanceMeters": None,
                 "distanceMeters": journey_distance,
                 "distanceKilometres": (
                     journey_distance / 1000 if journey_distance is not None else None
@@ -1456,6 +1450,7 @@ async def _load_route_information(
                 journey_duration is not None and journey_distance is not None
             ),
             "directedEstimateSource": "OpenRouteService",
+            "originName": route_origin.display_name,
             "travelMode": request.travel_mode,
             "outboundDurationSeconds": outbound_duration,
             "returnDurationSeconds": return_duration,
