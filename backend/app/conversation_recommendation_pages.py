@@ -33,6 +33,10 @@ _REJECTION = re.compile(
     r"|none of (?:these|those)(?: (.+?))? (?:suits?|works? for) me"
     r"|reject (?:these|those)(?: (.+))?)"
 )
+_ASKS_FOR_OTHERS = re.compile(
+    r" (?:(?:so|and|please|can you|could you) )*(?:show|give|find|suggest)(?: me)?"
+    r"(?: some| the)?(?: (?:other|others|different|more|new)(?: (?:ones|options))?| something (?:else|different))$"
+)
 
 
 # Returns the meaningful words in singular form, so "temple" and "temples" match.
@@ -65,7 +69,7 @@ def rejection_target(text: str, recent_messages: tuple[str, ...]) -> str | None:
     if "?" in text:
         return None
     normalized = _normalize(text).removeprefix("please ").removesuffix(" please")
-    if match := _REJECTION.fullmatch(normalized):
+    if match := _REJECTION.fullmatch(_ASKS_FOR_OTHERS.sub("", normalized)):
         target = next((value for value in match.groups() if value), "")
         if not re.search(r"\b(?:and|but|unless|if|because|instead|except)\b", target):
             return target
