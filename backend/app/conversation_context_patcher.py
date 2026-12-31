@@ -24,6 +24,7 @@ from app.conversation_extraction_models import (
     TextFieldPatch,
     TextListPatch,
     TimeFieldPatch,
+    TravelContextPatch,
     TravelModeListPatch,
     TravellerTypeFieldPatch,
 )
@@ -473,6 +474,19 @@ def _restore_omitted_explicit_scope_groups(
     return [group.model_dump(mode="python") for group in parsed_groups]
 
 
+# Keeps the dates and times that fill a gap when another detail of the message needs a question, so
+# "tomorrow from 25:00" still sets the day. Facts the trip already has never change here.
+def _new_timing_only(patch: TravelContextPatch, current_context: TravelContext) -> TravelContextPatch | None:
+    if current_context.is_confirmed:
+        return None
+    fields = {
+        name: value for name in ("trip_start_date", "trip_end_date", "daily_start_time", "daily_end_time")
+        if (value := getattr(patch, name)) is not None and value.value is not None
+        and getattr(current_context, name) is None
+    }
+    return TravelContextPatch(**fields) if fields else None
+
+
 # Applies everything the AI understood to a copy of the trip and checks the result. A duration
 # replaces the old dates but keeps the first day and the daily times, and booked hotel nights count
 # until checkout. Ages belong to the group they were given for. Travel mode is asked only when a
@@ -508,11 +522,12 @@ def apply_conversation_interpretation(
                 stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None,
                 uncertainties=list(interpretation.uncertainties))
             return refresh_missing_fields(TravelContext.model_validate(context_data))
-        raise ContextPatchClarificationRequired(
-            next(iter(interpretation.uncertainties), None)
-            or interpretation.proposed_next_question
-            or "Which details should I change? Please clarify the intended correction."
-        )
+        question = (next(iter(interpretation.uncertainties), None) or interpretation.proposed_next_question
+                    or "Which details should I change? Please clarify the intended correction.")
+        patch = _new_timing_only(patch, current_context)
+        if patch is None:
+            raise ContextPatchClarificationRequired(question)
+        interpretation = interpretation.model_copy(update={"context_patch": patch, "uncertainties": [question[:200]]})
 
     base = current_context.verified_booked_base
     both_at_base = (
