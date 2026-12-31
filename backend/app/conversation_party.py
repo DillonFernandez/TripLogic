@@ -33,6 +33,16 @@ _AGE = re.compile(
     r"|(\d{1,3})[- ]years?[- ]old)\b",
     re.I,
 )
+# Ages straight after a word for children, such as "kids 5 and 8" or "my son is 7". What follows must
+# not turn the numbers into a count, a time or a date.
+_CHILD_AGE = re.compile(
+    r"\b(?:child(?:ren)?|kids?|sons?|daughters?|boys?|girls?|toddlers?|teen(?:ager)?s?)"
+    r"(?:\s+(?:who\s+)?(?:is|are)|'s)?\s*[(:,]?\s*"
+    r"((?:1[0-7]|\d)(?:\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)(?:1[0-7]|\d))*)"
+    r"(?=\s*(?:$|[);!?]|[.,](?!\s*\d)|(?:and|&)(?!\s*\d)|years?[- ]old\b|"
+    r"(?:who|with|for|today|tomorrow|this|next|on)\b|in\s+(?!the\s+(?:morning|afternoon|evening)|\d)))",
+    re.I,
+)
 _AGE_CHANGE = re.compile(
     r"\b(?:age|aged|age of)\s+(\d{1,3})\s+(?:to|should be|is now|is)\s+(\d{1,3})\b", re.I,
 )
@@ -83,8 +93,11 @@ def literal_ages(message: str, previous: list[int]) -> tuple[list[int], str | No
         previous and re.fullmatch(r"(?:ages?|aged)\s+[\d,\s]+(?:and\s+\d+)?[.!]?", message.strip(), re.I)
     ):
         return previous, None
-    ages = [int(value) for match in _AGE.finditer(message)
-            for value in re.findall(r"\d+", match[1] or match[2])]
+    children = list(_CHILD_AGE.finditer(message))
+    others = [match for match in _AGE.finditer(message)
+              if not any(child.start() < match.end() and match.start() < child.end() for child in children)]
+    ages = [int(value) for match in sorted([*children, *others], key=lambda match: match.start())
+            for value in re.findall(r"\d+", match[0])]
     if not ages:
         return previous, None
     if len(ages) > MAXIMUM_RECORDED_AGES:
