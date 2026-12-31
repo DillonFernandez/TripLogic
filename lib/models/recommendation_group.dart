@@ -266,6 +266,8 @@ class RecommendationRoute {
     this.timeFeasible,
     this.outboundDurationSeconds,
     this.outboundDistanceMeters,
+    this.originName,
+    this.endpointName,
   });
 
   /// Reads the travel details. Every figure is optional, because the route
@@ -284,6 +286,8 @@ class RecommendationRoute {
           : null,
       outboundDurationSeconds: _doubleValue(json['outboundDurationSeconds']),
       outboundDistanceMeters: _doubleValue(json['outboundDistanceMeters']),
+      originName: stringValue(json['originName']),
+      endpointName: stringValue(json['endpointName']),
     );
   }
 
@@ -300,6 +304,10 @@ class RecommendationRoute {
 
   final double? outboundDurationSeconds;
   final double? outboundDistanceMeters;
+
+  /// Where the journey starts, and where it ends when that is another place.
+  final String? originName;
+  final String? endpointName;
 }
 
 /// Describes the forecast in one line. Newer replies send the conditions as

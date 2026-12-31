@@ -123,7 +123,9 @@ class _PlaceCard extends StatelessWidget {
     final details = <(IconData, String)>[
       if (place.displayAddress case final address?) (TripIcons.place, address),
       if (_routeKilometres(place) == null)
-        (TripIcons.route, _distanceDescription(place, searchedPlace)),
+        (TripIcons.route, _distanceDescription(place, searchedPlace))
+      else if (_wholeJourney(route, kind) case final journey?)
+        (TripIcons.route, journey),
       if (remaining != null)
         (
           TripIcons.clock,
@@ -361,20 +363,19 @@ class _Metrics extends StatelessWidget {
 /// The three main figures of the route, leaving out what is not known.
 List<(String, String, String)> _metrics(RecommendationRoute? route) {
   if (route == null) return const [];
-  final kilometres = route.distanceKilometres;
-  final minutes = route.durationMinutes;
+  final metres = route.outboundDistanceMeters;
+  final seconds = route.outboundDurationSeconds;
   final visit = route.plannedVisitSeconds;
   return [
-    if (route.available &&
-        kilometres != null &&
-        kilometres.isFinite &&
-        kilometres >= 0)
-      (kilometres.toStringAsFixed(1), ' km', 'Route distance'),
-    if (route.available && minutes != null)
+    if (route.available && metres != null && metres.isFinite && metres >= 0)
+      ((metres / 1000).toStringAsFixed(1), ' km', 'One-way distance'),
+    if (route.available && seconds != null)
       (
-        minutes.round() < 1 ? 'Under 1' : '${minutes.round()}',
+        _minutes(seconds),
         ' min',
-        route.travelMode == null ? 'Travel time' : 'By ${route.travelMode}',
+        route.travelMode == null
+            ? 'One-way travel'
+            : 'One-way ${route.travelMode}',
       ),
     if (visit != null && visit.isFinite && visit > 0)
       (
@@ -385,6 +386,38 @@ List<(String, String, String)> _metrics(RecommendationRoute? route) {
             : 'Estimated visit',
       ),
   ];
+}
+
+/// Rounds seconds to whole minutes, as the figures on a card show them.
+String _minutes(double seconds) =>
+    seconds < 30 ? 'Under 1' : '${(seconds / 60).round()}';
+
+/// Describes the journey there and back, or on to where the trip ends. A hotel
+/// is where the traveller stays, so it only has the way there.
+String? _wholeJourney(RecommendationRoute? route, TravelRequestKind kind) {
+  final kilometres = route?.distanceKilometres;
+  final minutes = route?.durationMinutes;
+  if (route == null ||
+      kind == TravelRequestKind.hotel ||
+      kilometres == null ||
+      minutes == null) {
+    return null;
+  }
+  String name(String place) => place.split(',').first.trim();
+  final figures =
+      '${kilometres.toStringAsFixed(1)} km, ${_minutes(minutes * 60)} min';
+  final start = switch (route.originName) {
+    null => null,
+    'Current location' || 'Approximate current location' => 'your location',
+    final origin => name(origin),
+  };
+  if (route.endpointName case final end?) {
+    return 'Total ${start == null ? '' : 'from $start '}and on to '
+        '${name(end)}: $figures';
+  }
+  return start == null
+      ? 'Round trip: $figures'
+      : 'Round trip from $start and back: $figures';
 }
 
 /// Sums up what matters most about a place in fewer than 50 words, starting
