@@ -625,6 +625,7 @@ def apply_conversation_interpretation(
         previous=(TravelContext().model_dump(mode="python") if interpretation.action is ConversationInterpretationAction.START_NEW_TRIP else current_context.model_dump(mode="python")),
         message=f"{traveller_message} ({confirmed_question})" if confirmed_question else traveller_message,
         finding_places=bool(context_data.get("request_groups") or patch.request_groups),
+        asks_weather=interpretation.weather_query is not None,
         changed_fields={field for field in TIMING_FIELDS if getattr(patch, field) is not None},
         cleared_fields={field for field in TIMING_FIELDS if getattr(patch, field) is not None and getattr(patch, field).operation is PatchOperation.CLEAR},
     )

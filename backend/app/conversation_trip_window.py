@@ -30,10 +30,27 @@ CLOCK_REFERENCE = re.compile(
     r"(?:early |late )?(?:morning|afternoon|evening)|half past \w+|quarter (?:past|to) \w+)\b", re.I,
 )
 
+_VAGUE_PERIOD = re.compile(r"\b(?:(?:next|this) week|sometime soon|some ?day soon|one of these days)\b", re.I)
+_WHOLE_PERIOD = re.compile(r"\b(?:all|whole|entire|full|every day)(?: of| during)?(?: the)?(?: next| this)? week\b", re.I)
+_ANY_DAY = re.compile(r"\b(?:any|whichever|whatever) (?:day|date)\b|\bwhenever\b|\bflexible\b", re.I)
+
 
 # Returns the current time in Sri Lanka, whatever the time zone of the server.
 def sri_lanka_now() -> datetime:
     return datetime.now(SRI_LANKA_TIMEZONE)
+
+
+# Asks for the day when a message only names a loose period, such as "next week". A named day, the
+# whole week or "any day" needs no question. "May" counts as a month only next to a number.
+def vague_date_question(message: str) -> str | None:
+    period = _VAGUE_PERIOD.search(message)
+    if period is None or _WHOLE_PERIOD.search(message) or _ANY_DAY.search(message):
+        return None
+    others = re.sub(r"(?<!\d )(?<!\dth )(?<!of )\bmay\b(?! \d)", " ", _VAGUE_PERIOD.sub(" ", message), flags=re.I)
+    if DATE_REFERENCE.search(others):
+        return None
+    named = period[0].casefold()
+    return f"Which day {named} should your trip start?" if named.endswith("week") else "Which day should your trip start?"
 
 
 # Finds a problem with the dates or times, such as a start in the past or beyond the forecast
@@ -69,7 +86,7 @@ def window_problem(data: Mapping[str, Any]) -> str | None:
 # because the AI chose one, and "2 or 3 hours" does not become two hours.
 def resolve_timing_details(
     data: dict[str, Any], *, previous: Mapping[str, Any], message: str, changed_fields: set[str],
-    cleared_fields: set[str] | None = None, finding_places: bool = False,
+    cleared_fields: set[str] | None = None, finding_places: bool = False, asks_weather: bool = False,
 ) -> list[str]:
     """Supplied dates and times always win. Conflicts are raised as a question
     instead of being moved to fit.
@@ -77,6 +94,11 @@ def resolve_timing_details(
     issues: list[str] = []
     text = message.casefold()
     changed = TIMING_FIELDS & changed_fields
+    if not asks_weather and (day_question := vague_date_question(text)) is not None:
+        for field in ("trip_start_date", "trip_end_date"):
+            data[field] = previous.get(field)
+        changed -= {"trip_start_date", "trip_end_date"}
+        issues.append(day_question)
     may_derive = bool(changed) and not cleared_fields
     if (re.search(r"\b(?:finish|trip to end|trip finish|trip end)\b[^?]*\?\)$", text) and data.get("trip_start_date") is not None
             and data.get("trip_end_date") is None):
@@ -104,7 +126,7 @@ def resolve_timing_details(
     date_fields = {field for field in {"trip_start_date", "trip_end_date"} & changed if data.get(field) is not None}
     named_days = {int(value) for value in re.findall(r"(?<![\d:.])\d{1,2}(?![\d:.])(?!\s*(?:[ap]\.?m\b|hours?|hrs?|min|days?|nights?|people))", text)}
     answers_open_date = all(data[field].day in named_days for field in date_fields if data[field] != previous.get(field))
-    if date_fields and not DATE_REFERENCE.search(text) and not answers_open_date:
+    if date_fields and not DATE_REFERENCE.search(text) and not answers_open_date and not _ANY_DAY.search(text):
         if any(data[field] != previous.get(field) for field in date_fields) and (
             re.search(r"\d|\b(?:dates?|days?|weeks?|later|earlier|sooner|move|change|push|postpone|delay|bring|shift|resched\w*)\b", text)
         ):
