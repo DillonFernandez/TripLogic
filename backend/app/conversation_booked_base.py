@@ -49,6 +49,17 @@ def literal_planning_details(text: str, *, has_booked_base: bool) -> dict:
     return {}
 
 
+# Tells whether the message calls this hotel the traveller's own, such as "near my booked hotel, the X"
+# or "near the X, our booked hotel".
+def names_booked_hotel(text: str, hotel_name: str) -> bool:
+    name = re.escape(re.sub(r"^the\s+", "", hotel_name.strip(), flags=re.I))
+    own = r"(?:(?:my|our|the) (?:already[- ]?)?booked|my|our) (?:hotel|accommodation)"
+    return bool(re.search(
+        rf"\b{own}\b[\s,:(]*(?:(?:called|named|at|is|which is)\s+)?(?:the\s+)?{name}\b|\b{name}[\s,(]+(?:which is\s+)?{own}\b",
+        text, re.I,
+    ))
+
+
 # Tells whether the message mentions the hotel that is already booked.
 def refers_to_booked_base(text: str) -> bool:
     return bool(_BOOKED_REFERENCE.search(text))

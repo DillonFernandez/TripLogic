@@ -48,7 +48,7 @@ from app.conversation_gps import (
 )
 from app.conversation_booked_base import (
     STAY_STATEMENT,
-    BOOKED_STATEMENT, NEGATED_STAY, is_booked_base_reference, literal_planning_details, refers_to_booked_base,
+    BOOKED_STATEMENT, NEGATED_STAY, is_booked_base_reference, literal_planning_details, names_booked_hotel, refers_to_booked_base,
     requests_hotel_discovery,
 )
 from app.conversation_confirmation_builder import (
@@ -1090,7 +1090,8 @@ async def _process_conversation_turn(
     if not planning_details and (extracted.booked_hotel_name or extracted.booked_hotel_stay):
         hotel_name = extracted.booked_hotel_name
         literal_hotel = (hotel_name and hotel_name.casefold() in supplied
-                         and (BOOKED_STATEMENT.search(supplied) or STAY_STATEMENT.search(supplied)) and not NEGATED_STAY.search(supplied))
+                         and (BOOKED_STATEMENT.search(supplied) or STAY_STATEMENT.search(supplied)
+                              or names_booked_hotel(supplied, hotel_name)) and not NEGATED_STAY.search(supplied))
         stay = extracted.booked_hotel_stay
         hotel_updates = {
             "booked_hotel_name": hotel_name if literal_hotel else None,
