@@ -897,7 +897,7 @@ async def _process_conversation_turn(
     combined_discovery = literal_combined_discovery(planning_text)
     compound_correction = literal_duration_and_groups(planning_text) if state.context.request_groups else None
     modified_deadline = literal_modified_deadline(planning_text) if state.context.request_groups else None
-    constraint_literals = literal_constraint_turn(planning_text)
+    constraint_literals = literal_constraint_turn(planning_text, state.context.custom_constraints)
     gps_target, simple_gps = gps_location_target(planning_text, has_area=has_search_area(state.context))
     alternatives = alternative_request(planning_text, state.recent_messages) if evidence_notice is None else None
     if alternatives is not None and alternatives.nearby and (

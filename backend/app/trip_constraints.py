@@ -86,6 +86,11 @@ _EXPLICIT_ROUTE = re.compile(
 _DIFFERENT_ORIGIN = re.compile(r"\b(?:from (?:the |my |our )?(?:hotel|base)|round trip|each leg|between stops|per day|daily)\b", re.I)
 _CLEAR_LIMIT = re.compile(r"\b(?:remove|drop|forget|relax|clear) (?:the |my |our )?(travel time|travel distance) (?:cap|limit)\b", re.I)
 _CLEAR_OTHER = re.compile(r"\b(?:drop|remove|forget|relax|clear) (?:the |my |our )?(?:requirement|constraint) (?:for |about |that )?(.+)$", re.I)
+_REMOVE_REQUIREMENT = re.compile(
+    r"^(?:(?:ok(?:ay)?|yes|yeah|yep|sure|fine|please|just|then|(?:can|could) you|you can)[, ]+)*"
+    r"(?:remove|drop|forget|relax|clear|skip|ignore|delete|never ?mind|leave out)\s+(?:about\s+)?(?P<object>.+?)"
+    r"(?:[, ]+(?:please|then|instead|for now|out|from (?:the|my) (?:trip|search)))*$", re.I,
+)
 _MAKE_OPTIONAL = re.compile(r"^make (?:the |my |our )?(.+?) (?:requirement )?(?:optional|flexible)$", re.I)
 _ACCESS = re.compile(
     r"\b(?:step[- ]free (?:summit|(?:access|route|ascent) (?:to (?:the )?)?summit|entrance|access|entry)|"
@@ -120,9 +125,28 @@ def _clauses(message: str) -> list[str]:
         message, flags=re.I) if clause.strip(" ,.;!?")]
 
 
+# Finds the requirement that a reply such as "remove that requirement" or "drop the allergy safe one"
+# takes away. Only a required point that cannot be checked counts, because the app asks about the first
+# of those until it is changed or removed.
+def _removed_requirement(clause: str, existing: list[TripConstraint]) -> TripConstraint | None:
+    asked = [item for item in existing if item.kind == "unverified" and item.strength == "required"]
+    if not asked or (match := _REMOVE_REQUIREMENT.fullmatch(clause)) is None:
+        return None
+
+    def plain(text: str) -> str:
+        return " ".join(re.sub(r"[^\w\s]", " ", text.casefold()).split())
+
+    label = re.sub(r"^(?:that|this|the|my|our|it)\b\s*|\s*\b(?:requirement|constraint|condition|rule|one)$", "", plain(match["object"])).strip()
+    if not label:
+        return asked[0]
+    named = [item for item in asked
+             if re.search(rf"\b{re.escape(label)}\b", plain(item.wording)) or plain(item.wording) in label]
+    return named[0] if len(named) == 1 else None
+
+
 # Returns the parts of a message that holds nothing but clear requirements. Such a message can be
 # handled without the AI.
-def literal_constraint_turn(message: str) -> list[str]:
+def literal_constraint_turn(message: str, existing: list[TripConstraint] = ()) -> list[str]:
     clauses = _clauses(message)
     if not clauses or "?" in message or len(clauses) > 10:
         return []
@@ -130,7 +154,8 @@ def literal_constraint_turn(message: str) -> list[str]:
         if len(clause) > 200:
             return []
         if (_CLEAR_LIMIT.fullmatch(clause) or _CLEAR_OTHER.fullmatch(clause)
-                or _MAKE_OPTIONAL.fullmatch(clause) or _UNVERIFIABLE_DECLARATION.fullmatch(clause)):
+                or _MAKE_OPTIONAL.fullmatch(clause) or _UNVERIFIABLE_DECLARATION.fullmatch(clause)
+                or _removed_requirement(clause, existing) is not None):
             continue
         if limit := _ROUTE_LIMIT.search(clause):
             prefix = clause[:limit.start()].strip()
@@ -217,6 +242,9 @@ def update_constraints(
         if clear := _CLEAR_LIMIT.search(clause):
             kind = "travelTimeLimit" if clear[1].casefold() == "travel time" else "travelDistanceLimit"
             current = {key: value for key, value in current.items() if value.kind != kind}
+            continue
+        if (removed := _removed_requirement(clause, list(current.values()))) is not None:
+            del current[removed.key]
             continue
         clear = _CLEAR_OTHER.search(clause)
         optional = _MAKE_OPTIONAL.search(clause)
