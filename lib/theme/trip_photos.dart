@@ -99,9 +99,10 @@ enum TripPhoto implements BundledPhoto {
   ),
   island(
     'screens/location_request_screen',
-    'Sri Lanka (MODIS 2025-02-22).jpg',
-    'MODIS Land Rapid Response Team, NASA GSFC',
+    'Sri Lanka from the Terra satellite, 9 March 2025',
+    'NASA EOSDIS Worldview',
     'Public domain',
+    'worldview.earthdata.nasa.gov',
   ),
 
   // The photos below are used only by popups, one each.

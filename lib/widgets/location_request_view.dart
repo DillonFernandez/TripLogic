@@ -153,27 +153,40 @@ class LocationRequestView extends StatelessWidget {
     }
 
     return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: constraints.maxHeight),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              SizedBox(
-                height: (constraints.maxHeight * .72).clamp(240.0, 590.0),
-                child: LayoutBuilder(
-                  builder: (context, map) => Stack(
+      builder: (context, constraints) {
+        // The island lies in the middle of the page. The photo is shorter above
+        // two buttons, so that the text always starts where it has faded out.
+        final share = buttons.length > 1 ? .76 : .86;
+        final photoHeight = (constraints.maxHeight * share).clamp(
+          240.0,
+          double.infinity,
+        );
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: constraints.maxWidth,
+              minHeight: constraints.maxHeight,
+            ),
+            child: Stack(
+              alignment: Alignment.bottomCenter,
+              children: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: photoHeight,
+                  child: Stack(
                     fit: StackFit.expand,
                     children: [
                       const Positioned.fill(
                         bottom: 1,
                         child: TripPhotoView(TripPhoto.island),
                       ),
-                      const TripPhotoFade(from: .72),
+                      const TripPhotoFade(from: .9),
                       Positioned(
                         left: 0,
                         right: 0,
-                        top: map.maxHeight * .54 - 160,
+                        top: photoHeight * .57 - 160,
                         height: 320,
                         child: Stack(
                           alignment: Alignment.center,
@@ -189,57 +202,59 @@ class LocationRequestView extends StatelessWidget {
                     ],
                   ),
                 ),
-              ),
-              Transform.translate(
-                offset: const Offset(0, -20),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            state.title,
-                            textAlign: TextAlign.center,
-                            style: text.headlineMedium?.copyWith(fontSize: 27),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 22),
-                          child: Semantics(
-                            liveRegion: true,
+                Padding(
+                  padding: EdgeInsets.only(top: photoHeight * .91, bottom: 20),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Semantics(
+                            header: true,
                             child: Text(
-                              state.message,
+                              state.title,
                               textAlign: TextAlign.center,
-                              style: text.bodyMedium?.copyWith(
-                                color: colors.secondaryText,
+                              style: text.headlineMedium?.copyWith(
+                                fontSize: 27,
                               ),
                             ),
                           ),
-                        ),
-                        if (waiting) ...[
-                          const SizedBox(height: 22),
-                          const Center(child: TripSpinner(size: 26)),
-                          const SizedBox(height: 20),
-                        ] else
-                          const SizedBox(height: 10),
-                        for (final button in buttons) ...[
-                          const SizedBox(height: 10),
-                          button,
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 22),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                state.message,
+                                textAlign: TextAlign.center,
+                                style: text.bodyMedium?.copyWith(
+                                  color: colors.secondaryText,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (waiting) ...[
+                            const SizedBox(height: 22),
+                            const Center(child: TripSpinner(size: 26)),
+                            const SizedBox(height: 20),
+                          ] else
+                            const SizedBox(height: 10),
+                          for (final button in buttons) ...[
+                            const SizedBox(height: 10),
+                            button,
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
