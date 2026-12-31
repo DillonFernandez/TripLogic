@@ -172,7 +172,7 @@ def food_exclusion_key(value: str) -> str:
 _MOOD_ONLY = re.compile(
     r"(?:(?:a|an|and|or|very|really|super|somewhere|something|places?|spots?|vibes?|for|with|not|too|less|"
     r"relax(?:ed|ing)?|chill(?:ed|ing|ax)?|calm|quiet|peaceful|romantic|scenic|beautiful|pretty|cute|cosy|cozy|fun|cool|nice|"
-    r"good|interesting|unique|special|popular|famous|must see|hidden|gems?|touristy|busy|crowded|easy|gentle|"
+    r"good|best|top|main|interesting|unique|special|popular|famous|well known|must sees?|must|sights?|landmarks?|highlights?|attractions?|hidden|gems?|touristy|busy|crowded|easy|gentle|"
     r"family|kid|kids|couple|couples|friendly|instagrammable|photogenic|laid back|slow|slow paced)\s*)+"
 )
 
