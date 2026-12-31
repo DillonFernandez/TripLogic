@@ -677,6 +677,12 @@ only mentioned in passing changes nothing.
 When a search location in currentTravelContext has verificationCandidates, the backend has offered
 them. If the traveller chooses one, replace that group's searchLocationText with it. If the
 traveller names other interests, update the group's preferences and keep its location.
+When the latest message wants to visit, search in, start, end or check the weather in a city or country
+outside Sri Lanka, such as Dubai, London or India, copy its name exactly as written into foreignPlaceTexts
+and into no other field. Extract the rest of the message as usual, so "temples in Dubai" still adds a temples
+group, with searchLocationText null. A business, venue or area in Sri Lanka with a foreign name does not
+belong there. Neither does a home country, a flight's origin or a passing
+mention, such as "I'm from London" or "flying in from Dubai".
 Set primaryDestinationText only when the traveller calls one of several destinations the main one.
 
 Whose fact: a memory must keep the person it is about. "My mother is vegan" is

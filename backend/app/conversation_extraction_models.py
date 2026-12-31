@@ -531,6 +531,11 @@ class ConversationInterpretation(CamelModel):
         description="Places in Sri Lanka to visit or ask about that are not on the destination list.",
     )
 
+    foreign_place_texts: list[PatchText] = Field(
+        default_factory=list, max_length=5,
+        description="Places outside Sri Lanka that the latest message wants to use for the trip or a search.",
+    )
+
     primary_destination_text: PatchText | None = Field(
         default=None, description="The destination the traveller calls the main one of several.",
     )

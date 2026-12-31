@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from app.conversation_context_requirements import refresh_missing_fields
+from app.conversation_extraction_models import ConversationInterpretation
 from app.conversation_location_verifier import LocationResolutionStatus, resolve_sri_lankan_location
 from app.conversation_models import (
     FixedTravelPlace, FixedTravelPlaceRole, TravelContext, TravelContextStage, TravelLocation, TravelLocationSource,
@@ -30,6 +31,38 @@ class UncoveredPlace:
         if self.location.source is TravelLocationSource.CURRENT:
             return "your current area"
         return re.sub(r"\s+\([\d., ]+\)$", "", self.location.display_name.split(",")[0]).strip()
+
+
+# Takes foreign places out of the trip details and asks for a Sri Lankan town instead, so that they are
+# never matched to a local place with a similar name. Only names in the latest message count.
+def without_foreign_places(interpretation: ConversationInterpretation, message: str) -> ConversationInterpretation:
+    text = message.casefold()
+    names = [name for name in interpretation.foreign_place_texts if name.casefold() in text and destination_named(name) is None]
+    if not names:
+        return interpretation
+
+    def is_foreign(value: str | None) -> bool:
+        return value is not None and any(re.search(rf"\b{re.escape(name)}\b", value, re.I) for name in names)
+
+    patch, changes = interpretation.context_patch, {}
+    for field in ("starting_location", "final_ending_location"):
+        location = getattr(patch, field)
+        if location is not None and is_foreign(location.search_text):
+            changes[field] = None
+    if patch.required_stop_names:
+        changes["required_stop_names"] = [name for name in patch.required_stop_names if not is_foreign(name)] or None
+    if patch.request_groups is not None:
+        changes["request_groups"] = patch.request_groups.model_copy(update={"groups": [
+            group.model_copy(update={"search_location_text": None}) if is_foreign(group.search_location_text) else group
+            for group in patch.request_groups.groups
+        ]})
+    question = (f"Trip Logic only covers places in Sri Lanka. Which Sri Lankan town should I use instead of "
+                f"{' and '.join(name[:40] for name in names[:2])}?")
+    return interpretation.model_copy(update={
+        "context_patch": patch.model_copy(update=changes), "uncertainties": [question], "weather_query": None,
+        "assistant_reply": None, "proposed_next_question": None, "suggested_travel_mode": None,
+        "unsupported_destination_texts": [name for name in interpretation.unsupported_destination_texts if not is_foreign(name)],
+    })
 
 
 # Tells whether the traveller plans to visit this place. A start, an end, a booked hotel or a town on
