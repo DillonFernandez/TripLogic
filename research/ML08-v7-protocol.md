@@ -16,7 +16,7 @@ Only real people may answer, once each. Invented or generated answers are not da
 
 The [transfer gate](Q58-transfer-gate.md) asked for 1000 reviewers, 100 per input and 100 mixed avoidance cases. The project owner reported on 31 December 2026 that the supervisor accepts 50 participants and sees no need for ethics approval. V7 therefore needs at least 50 complete answers and 10 people per liked kind. This is a pilot and supports a smaller claim than the earlier gate would have.
 
-Collection ends on a date chosen without scoring any answers. All complete answers are used, also when there are more than 50. Scoring runs once, and the script refuses fewer than 50.
+Collection ends on 3 January 2027 at the end of the day in Sri Lanka. The owner chose this date on 31 December 2026, before any answer was scored. All complete answers are used, also when there are more than 50. Scoring runs once, and the script refuses fewer than 50.
 
 ## Model
 
