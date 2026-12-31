@@ -23,7 +23,7 @@ from app.recommendation_models import (
     RecommendationRequest,
     SRI_LANKA_TIMEZONE,
 )
-from app.recommendation_preferences import evaluate_preferences, food_match, lacks_food_match, has_excluded_food_category, unconfirmed_wishes_notice
+from app.recommendation_preferences import evaluate_preferences, food_match, lacks_food_match, has_excluded_food_category, stay_match, unconfirmed_wishes_notice
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.conversation_itinerary_timing import (
     STOP_BUFFER_SECONDS, leg_buffer_seconds, matrix_value, scheduled_travel_seconds, visit_duration,
@@ -1743,6 +1743,7 @@ def _score_candidates(
         return (
             ACCESS_ORDER.get(candidate.get("venueAccessibility", {}).get("status"), 0),
             food_match(request, candidate),
+            stay_match(request, candidate),
             usual_order.get(id(candidate), (False, False, 0)),
         )
 

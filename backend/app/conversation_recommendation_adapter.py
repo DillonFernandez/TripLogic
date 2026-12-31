@@ -31,6 +31,7 @@ from app.place_categories import (
     RESTAURANT_CATEGORY_ID,
     strip_generic_attraction_signals,
 )
+from app.recommendation_preferences import stay_kinds
 from app.recommendation_models import (
     PlaceFilter,
     RecommendationCategory,
@@ -244,7 +245,10 @@ def _build_group_request(
             checkOutDate=check_out_date,
         )
 
-        request.attach_place_preferences(provider_preferences(group))
+        wishes = list(provider_preferences(group))
+        if stay_kinds(group.query) - stay_kinds(*wishes):
+            wishes.append(group.query)
+        request.attach_place_preferences(wishes)
         request.attach_provider_filters(provider_filters)
         request.attach_route_origin(route_origin)
         return request

@@ -113,6 +113,25 @@ def food_match(request: RecommendationRequest, candidate: dict[str, Any]) -> int
     return 2 if any(_SPECIAL_MENU.search(name) for name in names) else 1
 
 
+_STAY_KINDS = {
+    "hostel": "hostel", "resort": "resort", "guest house": "guesthouse", "guesthouse": "guesthouse",
+    "villa": "villa", "homestay": "homestay", "home stay": "homestay", "bungalow": "bungalow",
+    "bed and breakfast": "bed and breakfast", "motel": "motel",
+}
+_STAY_KIND = re.compile(rf"\b(?:{'|'.join(_STAY_KINDS)})s?\b", re.I)
+
+
+# Returns the kind of stay that a wording names, such as "hostel". A plain "hotel" names no special kind.
+def stay_kinds(*values: str) -> set[str]:
+    return {_STAY_KINDS[match[0].casefold().removesuffix("s")] for value in values for match in _STAY_KIND.finditer(value)}
+
+
+# Returns 0 when a place to stay is listed as the wanted kind and 1 when it is not.
+def stay_match(request: RecommendationRequest, candidate: dict[str, Any]) -> int:
+    wanted = stay_kinds(*request.place_preferences) if request.recommendation_type == "hotel" else set()
+    return int(bool(wanted) and not wanted & stay_kinds(*(category["name"] for category in _categories(candidate))))
+
+
 # Says plainly which wishes the map data cannot confirm for the places shown.
 def unconfirmed_wishes_notice(
     request: RecommendationRequest, candidates: list[dict[str, Any]], query: str | None = None,
@@ -130,6 +149,15 @@ def unconfirmed_wishes_notice(
             names = " and ".join(listed) if len(listed) < 3 else f"The first {len(listed)}"
             notices.append(f"{names} {'is' if len(listed) == 1 else 'are'} listed for {food}. "
                            "The others are places to eat nearby, so ask about the menu before you go.")
+    if candidates and request.recommendation_type == "hotel" and (kinds := stay_kinds(*request.place_preferences)):
+        kind = " or ".join(sorted(kinds))
+        listed = [candidate["name"] for candidate in candidates if stay_match(request, candidate) == 0]
+        if not listed:
+            notices.append(f"I couldn't find a place listed as a {kind} here. These are other places to stay nearby.")
+        elif len(listed) < len(candidates):
+            names = " and ".join(listed) if len(listed) < 3 else f"The first {len(listed)}"
+            notices.append(f"{names} {f'is listed as a {kind}' if len(listed) == 1 else f'are listed as {kind}s'}. "
+                           "The others are other places to stay nearby.")
     wishes = " ".join([query or "", *(category.name for category in request.categories), *request.place_preferences])
     if candidates and _QUIET.search(wishes):
         notices.append("The map data doesn't say how quiet a place is, so I can't promise these are quiet.")
