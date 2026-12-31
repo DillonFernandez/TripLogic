@@ -257,10 +257,11 @@ def _inland_problem(context: TravelContext) -> str | None:
 
 
 # Checks a complete plan before the traveller confirms it. It only advises, so the traveller may still
-# keep the plan, and a problem in this check never stops the chat.
-async def plan_notice(context: TravelContext) -> str | None:
+# keep the plan, and a problem in this check never stops the chat. The coast is left out when another
+# notice already names better places for the activity.
+async def plan_notice(context: TravelContext, *, coast_explained: bool = False) -> str | None:
     try:
-        problems = [_inland_problem(context), await _travel_problem(context)]
+        problems = [None if coast_explained else _inland_problem(context), await _travel_problem(context)]
     except (ValueError, TypeError, ArithmeticError, LookupError):
         logging.getLogger(__name__).warning("Plan check unavailable")
         return None

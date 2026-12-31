@@ -53,7 +53,7 @@ from app.conversation_booked_base import (
     requests_hotel_discovery,
 )
 from app.conversation_confirmation_builder import (
-    build_confirmation_summary,
+    build_confirmation_summary, route_sentence,
 )
 from app.conversation_confirmation_handler import (
     confirm_travel_context,
@@ -2016,8 +2016,11 @@ async def _process_conversation_turn(
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.NONE
 
+    activity_note = None if activity_question is not None or question_only or uncovered else activity_notice(
+        interpretation.unsupported_activity_texts, planning_text, updated_context,
+    )
     lead_in = None
-    if (answers_message and assistant_text != reply and activity_question is None and evidence_notice is None and itinerary_text is None
+    if ((activity_note is None or "not known for" not in activity_note) and answers_message and assistant_text != reply and activity_question is None and evidence_notice is None and itinerary_text is None
             and action_validation.explanation is None and selection_reply is None and page_reply is None):
         lead_in = reply if reply != assistant_text and "have verified information to answer that here" not in reply else None
         if lead_in and message_type is not ConversationMessageType.CONFIRMATION and "?" in reply:
@@ -2059,14 +2062,16 @@ async def _process_conversation_turn(
         if len(lead_in) + len(assistant_text) + 2 <= 4000:
             assistant_text = f"{lead_in}\n\n{assistant_text}"
 
+    known_stops, planned_stops = ({place.name for place in context.fixed_places if place.role is FixedTravelPlaceRole.REQUIRED_STOP}
+                                  for context in (state.context, updated_context))
+    new_route = planned_stops - known_stops and next_action is ConversationNextAction.ASK_QUESTION
     for search_notice in (
+        route_sentence(updated_context) if new_route else None,
         left_out_stops_notice(left_out_stops, updated_context),
         near_landmark_notice(
             interpretation.near_landmark_texts, planning_text, assistant_text, updated_context.request_groups,
         ),
-        None if activity_question is not None or question_only else activity_notice(
-            interpretation.unsupported_activity_texts, planning_text, updated_context,
-        ) if not uncovered else None,
+        activity_note,
         unsupported_activity_notice(
             [name for name in interpretation.unsupported_activity_texts if not activities_in(name)],
             planning_text, assistant_text, has_summary=message_type is ConversationMessageType.CONFIRMATION,
@@ -2078,7 +2083,8 @@ async def _process_conversation_turn(
     if coverage_notice_text and len(coverage_notice_text) + len(assistant_text) + 2 <= 4000:
         assistant_text = f"{coverage_notice_text}\n\n{assistant_text}"
 
-    if message_type is ConversationMessageType.CONFIRMATION and (plan_problem := await plan_notice(updated_context)) is not None:
+    if message_type is ConversationMessageType.CONFIRMATION and (plan_problem := await plan_notice(
+            updated_context, coast_explained=activity_note is not None)) is not None:
         plan_problem = _apply_conversation_punctuation_style(plan_problem)
         if len(plan_problem) + len(assistant_text) + 2 <= 4000:
             assistant_text = f"{plan_problem}\n\n{assistant_text}"

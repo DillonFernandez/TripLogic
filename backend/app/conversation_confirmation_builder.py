@@ -173,7 +173,7 @@ def _request_group_detail_lines(
 
 # Describes the route in one sentence when the traveller named places on the way, such as "Your trip
 # starts in Colombo, passes through Nuwara Eliya and ends in Ella."
-def _route_line(context: TravelContext) -> str | None:
+def route_sentence(context: TravelContext) -> str | None:
     # Names a place without its region.
     def name(location: TravelLocation, given: str) -> str:
         return "your current location" if location.source is TravelLocationSource.CURRENT else given.split(",")[0].strip()
@@ -208,7 +208,7 @@ def _trip_detail_lines(
             f"• Starting location: {context.starting_location.display_name}"
         )
 
-    if route := _route_line(context):
+    if route := route_sentence(context):
         lines.append(f"• Route: {route}")
 
     for place in context.fixed_places:
