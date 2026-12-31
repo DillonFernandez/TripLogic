@@ -213,6 +213,7 @@ def evaluate_preferences(
             else:
                 unverified.append(value)
     else:
+        other_kinds = []
         for value in request.place_preferences:
             ids = {
                 category_id
@@ -231,6 +232,11 @@ def evaluate_preferences(
             if relevant_names and (_NATURE.fullmatch(plain) or _BROAD_WISH.fullmatch(plain)
                                    or _HIKING.fullmatch(plain) and "Hiking Trail" in relevant_names):
                 continue
+            if ids and not relevant_names:
+                other_kinds.append(value)
             if not any(_names_category(value, name) for name in relevant_names):
                 unverified.append(value)
+        # A search for temples and nature wants either, so a lake is not expected to be a temple as well.
+        if matched:
+            unverified = [value for value in unverified if value not in other_kinds]
     return PreferenceEvidence(tuple(dict.fromkeys(matched)), tuple(dict.fromkeys(unverified)))
