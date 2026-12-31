@@ -18,6 +18,7 @@ from app.traveller_preferences import _normalize
 from app.venue_accessibility import assess_venue_accessibility
 
 _COMMAND = re.compile(r"^(?:please\s+)?(choose|select|pick|include|add|remove|drop|replace|swap|keep)\s+(.+)$", re.I)
+_REMOVE = re.compile(r"^(please\s+)?(?:leave out|take out|take off|get rid of|skip)\s+(?=\S)", re.I)
 _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
              "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
              "eighteenth", "nineteenth")
@@ -61,6 +62,8 @@ def selection_command(text: str, *, explicit_action: bool = False) -> str | None
     if "?" in text:
         return None
     command = re.sub(r"^(?:i(?:'d| would) like to|i want to|let's|i(?:'ll| will)?)\s+", "", text.strip(), flags=re.I)
+    command = re.sub(r"^(please\s+)?(?:leave|take)\s+(.+?)\s+out([.!]*)$", r"\1leave out \2\3", command, flags=re.I)
+    command = _REMOVE.sub(lambda found: f"{found[1] or ''}remove ", command)
     match = _COMMAND.fullmatch(command)
     if not match:
         return None
@@ -420,6 +423,9 @@ def apply_selections(
                     else "You haven't chosen that yet. Which displayed place would you like to choose?")
             if not partial:
                 raise error
+            if str(error).startswith("I could not match"):
+                name = re.sub(r"^the\s+", "", target.strip(' "'), flags=re.I)
+                error = SelectionClarification(f'I couldn\'t find "{name}" among the places shown. Which displayed place did you mean?')
             questions.append(str(error))
             continue
         for result in matches:

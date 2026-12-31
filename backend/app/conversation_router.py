@@ -1212,7 +1212,10 @@ async def _process_conversation_turn(
     ):
         selection_text = selection_command(planning_text, explicit_action=True)
     # Keeps the clear choices of a message when only one part of it needs a question.
-    if (selection_text is None and page_target is None and card_question is not None and saved_results is not None
+    names_cards = bool(interpretation.recommendation_actions) or (
+        interpretation.action is ConversationInterpretationAction.SELECT_RECOMMENDATION)
+    if (selection_text is None and page_target is None and saved_results is not None
+            and (card_question is not None or unclear_selection is not None and build_choice is None and names_cards)
             and not interpretation.context_patch.model_dump(exclude_none=True)):
         try:
             apply_selections(unclear_selection, state.context, *saved_results, partial=True)
