@@ -290,6 +290,9 @@ def _reference(
     matches = matches or others
     if chosen_order is not None:
         matches.sort(key=lambda result: chosen_order.index((result.group_id, result.identity)))
+    # The chosen places of several groups have no order the traveller can see, so a bare "second place" is asked about.
+    if chosen_order is not None and counted and not terms and len({result.group_id for result in matches}) > 1:
+        raise SelectionClarification(f"You have chosen {_listed([result.name for result in matches])}. Which one do you mean?")
     if rank is not None:
         ranked = [result for result in matches if result.place.get("rank") == rank]
         position = matches[rank - 1:rank] if rank else matches[-1:]
