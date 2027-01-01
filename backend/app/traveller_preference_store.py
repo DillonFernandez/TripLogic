@@ -40,7 +40,7 @@ def read_preferences(db, uid):
 
 class PreferenceChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["setManual", "removeManual", "setLearning", "reset"]
+    action: Literal["setManual", "removeManual", "setLearning", "setAlwaysUse", "reset"]
     revision: Annotated[str, Field(min_length=1, max_length=40)]
     facet: str | None = None
     value: Literal["like", "avoid"] | None = None
@@ -55,6 +55,7 @@ class PreferenceChange(BaseModel):
             "setManual": present == {"facet", "value"} and self.facet in FACETS and self.value is not None,
             "removeManual": present == {"facet"} and self.facet in FACETS,
             "setLearning": present == {"enabled"} and self.enabled is not None,
+            "setAlwaysUse": present == {"enabled"} and self.enabled is not None,
             "reset": present == {"confirmed"} and self.confirmed is True,
         }
         if not valid[self.action]:
@@ -68,6 +69,7 @@ def public_profile(data: dict) -> dict:
     return {
         "revision": data.get("revision", "0"),
         "learningEnabled": data.get("learningEnabled", True),
+        "alwaysUse": data.get("alwaysUse", False),
         "manual": data.get("manual", {}),
         "learned": activated(data.get("learning", {})),
         "choices": [{"id": key, "group": item.group, "label": item.label} for key, item in FACETS.items()],
@@ -92,8 +94,11 @@ def _change(transaction, document, change):
     elif change.action == "setLearning":
         data["learningEnabled"] = change.enabled
         data["learningGeneration"] = uuid4().hex
+    elif change.action == "setAlwaysUse":
+        data["alwaysUse"] = change.enabled
     else:
-        data = {"learningEnabled": data.get("learningEnabled", True), "learningGeneration": uuid4().hex}
+        data = {"learningEnabled": data.get("learningEnabled", True), "alwaysUse": data.get("alwaysUse", False),
+                "learningGeneration": uuid4().hex}
     data["revision"] = uuid4().hex
     transaction.set(document, data)
     return data

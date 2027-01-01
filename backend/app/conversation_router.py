@@ -1425,15 +1425,25 @@ async def _process_conversation_turn(
             and "?" not in planning_text and (len(planning_text.split()) <= 5 or re.search(r"\bof us\b|\bpeople\b", planning_text, re.I)) and not question_only and not keep_current_facts):
         patched_context = refresh_missing_fields(patched_context.model_copy(update={"travel_party_description": "Not specified"}))
 
-    if reuse_choice is not None:
+    # With the switch on the Travel preferences page, the saved preferences are used without asking.
+    # Skipping them in a chat still counts for that chat.
+    apply_preferences = reuse_choice
+    if (reuse_choice is None and profile and profile.get("alwaysUse") is True and not keep_current_facts
+            and patched_context.use_usual_preferences is not False and not patched_context.is_confirmed):
+        matching = [group for group in patched_context.request_groups
+                    if usual_preferences(profile, patched_context, group)]
+        if matching and (patched_context.use_usual_preferences is None
+                         or any(not group.preferences for group in matching)):
+            apply_preferences = True
+    if apply_preferences is not None:
         patched_context = patched_context.model_copy(update={
-            "use_usual_preferences": reuse_choice,
+            "use_usual_preferences": apply_preferences,
             "stage": TravelContextStage.COLLECTING,
             "is_confirmed": False,
             "confirmation_summary": None,
             "request_groups": [
                 group.model_copy(update={"preferences": [NO_SPECIFIC_PREFERENCE]})
-                if reuse_choice and not group.preferences and usual_preferences(profile or {}, patched_context, group)
+                if apply_preferences and not group.preferences and usual_preferences(profile or {}, patched_context, group)
                 else group for group in patched_context.request_groups
             ],
         })
@@ -2062,6 +2072,7 @@ async def _process_conversation_turn(
          or message_type is ConversationMessageType.TEXT
          and assistant_text == build_request_preference_question(updated_context)) and profile
             and updated_context.use_usual_preferences is None and not excluded_scope
+            and profile.get("alwaysUse") is not True
             and any(usual_preferences(profile, updated_context, group) for group in updated_context.request_groups)):
         assistant_text = REUSE_QUESTION
         message_type = ConversationMessageType.TEXT

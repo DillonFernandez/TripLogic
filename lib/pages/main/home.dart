@@ -397,6 +397,13 @@ class _HomePageState extends State<HomePage> {
     }
 
     final messageText = _messageController.text.trim();
+    if (messageText.runes.length > 4000) {
+      showTripMessage(
+        context,
+        'Your message is too long. Use 4,000 characters or fewer.',
+      );
+      return;
+    }
     final selectedChat = _selectedChat;
     if (requestsCurrentGps(messageText, hasArea: selectedChat.hasSearchArea)) {
       await _requestGps(selectedChat, user.uid, messageText);

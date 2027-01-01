@@ -81,7 +81,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
       icon: TripIcons.reset,
       title: 'Reset travel preferences?',
       message:
-          'This clears your manual and learned preferences. Your chats and learning setting are kept.',
+          'This clears your manual and learned preferences. Your chats and both switches are kept.',
       actionLabel: 'Reset preferences',
     );
     if (mounted && confirmed) {
@@ -116,7 +116,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
   }
 
   /// Builds the page with the manual choices, the learned ones and
-  /// the learning switch.
+  /// the two switches.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -245,7 +245,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
     ),
   );
 
-  /// Builds both lists and the learning switch. While a change is saved, the
+  /// Builds both lists and the two switches. While a change is saved, the
   /// lists show placeholders.
   Widget _buildContent(Map<String, dynamic> profile) {
     final text = Theme.of(context).textTheme;
@@ -258,6 +258,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
       for (final choice in choices) choice['id']: choice['label'],
     };
     final learning = profile['learningEnabled'] == true;
+    final alwaysUse = profile['alwaysUse'] == true;
 
     /// Builds the text for a list that has no entries yet.
     Widget emptyLine(String words) => TripCard(
@@ -314,6 +315,23 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
           label: const Text('Add preference'),
         ),
         const SizedBox(height: 32),
+        TripCard(
+          padding: EdgeInsets.zero,
+          child: SwitchListTile(
+            contentPadding: const EdgeInsets.fromLTRB(20, 12, 18, 12),
+            title: const Text('Always use my preferences'),
+            subtitle: Text(
+              'Use them without asking. When off, Trip Logic asks first.',
+              style: text.bodySmall,
+            ),
+            value: alwaysUse,
+            onChanged: _busy
+                ? null
+                : (enabled) =>
+                      _save({'action': 'setAlwaysUse', 'enabled': enabled}),
+          ),
+        ),
+        const SizedBox(height: 14),
         TripCard(
           padding: EdgeInsets.zero,
           child: SwitchListTile(
@@ -903,25 +921,27 @@ class _PreferencesSkeleton extends StatelessWidget {
           const SizedBox(height: 12),
           const TripBone(width: double.infinity, height: 48),
           const SizedBox(height: 32),
-          TripCard(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-            child: const Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TripBone(width: 158, height: 14),
-                      SizedBox(height: 11),
-                      TripBone(width: 206, height: 12),
-                    ],
+          for (final gap in const [14.0, 36.0]) ...[
+            TripCard(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+              child: const Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TripBone(width: 158, height: 14),
+                        SizedBox(height: 11),
+                        TripBone(width: 206, height: 12),
+                      ],
+                    ),
                   ),
-                ),
-                TripBone(width: 54, height: 32),
-              ],
+                  TripBone(width: 54, height: 32),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 36),
+            SizedBox(height: gap),
+          ],
           const TripBone(width: 196, height: 20),
           const SizedBox(height: 14),
           const _TileBones(),

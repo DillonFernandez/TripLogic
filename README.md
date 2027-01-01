@@ -25,7 +25,7 @@
 - **Itineraries.** Single-day and multi-day plans use selected and fixed places, visit lengths, travel times, buffers, meals, rests and hotel stays. Finished driving, walking and cycling routes can open in Google Maps.
 - **Weather.** Forecasts for today and the next 14 days inform plans and answer weather questions.
 - **Location.** Place names are checked against Sri Lanka's boundary. The phone's location is used only when the traveller asks for it.
-- **Preferences.** Travellers can manage likes and dislikes, ask the app to remember or forget facts about them, and choose whether it learns from their choices.
+- **Preferences.** Travellers can manage likes and dislikes, ask the app to remember or forget facts about them, choose whether it learns from their choices, and choose whether saved preferences are used without asking first.
 - **Accounts.** Email and password sign-in, password reset, profile details, light and dark themes, saved chats that can be searched, renamed, pinned and deleted, and in-app account deletion.
 
 ## Technology stack
