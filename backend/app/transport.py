@@ -233,7 +233,6 @@ class WalkRule:
     """How far the traveller may walk instead of taking a bus."""
     metres: int = SHORT_WALK_METRES
     minutes: int | None = None
-    next_door_only: bool = False
 
     # Tells whether one walk stays inside the limit.
     def allows(self, seconds: float, metres: float) -> bool:
@@ -246,7 +245,7 @@ def short_walks(context) -> WalkRule | None:
     if not context.travel_modes or context.travel_modes[0] != "bus" or context.accessibility_needs or context.walking_limit_metres == 0:
         return None
     if context.travel_mode_required:
-        return WalkRule(NEXT_DOOR_METRES, next_door_only=True)
+        return WalkRule(NEXT_DOOR_METRES)
     if context.walking_limit_metres is None and context.walking_limit_minutes is None:
         return WalkRule()
     return WalkRule(context.walking_limit_metres or 5000, context.walking_limit_minutes)

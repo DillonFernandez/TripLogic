@@ -33,7 +33,7 @@ from app.conversation_itinerary_timing import (
 from app.journeys import Journeys, load_journeys
 from app.openrouteservice import WHEELCHAIR_ROUTE_NOTICE
 from app.transport import (
-    LONG_WALK_METRES, MODE_QUESTION, ROUTE_BASIS, ROUTE_NOTICES, TRAVEL_STEPS, route_mode, short_walks,
+    LONG_WALK_METRES, MODE_QUESTION, ROUTE_BASIS, ROUTE_NOTICES, SPOKEN_MODES, TRAVEL_STEPS, route_mode, short_walks,
     walking_limit_text,
 )
 from app.venue_accessibility import assess_venue_accessibility
@@ -379,7 +379,8 @@ def travel_notices(context, routes, weather_kept_bus: bool) -> list[str]:
         if context.accessibility_needs:
             notices.append("I can't confirm that the buses or their stops suit your accessibility needs, so ask the operator first.")
     if mode == "walking" and not context.travel_mode_required:
-        notices += [f"{source} to {target} is {metres / 1000:.1f} km on foot. Tell me if you'd rather go by bus or vehicle."
+        travelling = SPOKEN_MODES[route_mode(mode, context.accessibility_needs)]
+        notices += [f"{source} to {target} is {metres / 1000:.1f} km {travelling}. Tell me if you'd rather go by bus or vehicle."
                     for _, source, target, metres in legs if metres >= LONG_WALK_METRES]
     return notices
 
