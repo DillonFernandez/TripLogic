@@ -703,7 +703,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                 if (!mounted) return;
 
                 _showMessage(
-                  'Verification sent to $normalizedNewEmail. Open the link to complete the email change.',
+                  'Verification sent to $normalizedNewEmail. Open the link to complete the email change. Check your spam folder too.',
                 );
               } on FirebaseAuthException catch (error) {
                 if (!dialogContext.mounted) return;

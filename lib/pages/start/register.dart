@@ -162,7 +162,7 @@ class _RegisterPageState extends State<RegisterPage> {
       showTripMessage(
         context,
         verificationSent
-            ? 'Account created! Check $email to verify your email.'
+            ? 'Account created! Verify $email (check spam too).'
             : 'Account created, but the verification email could not be sent.',
         status: verificationSent ? AppStatus.success : AppStatus.warning,
         duration: const Duration(seconds: 5),
