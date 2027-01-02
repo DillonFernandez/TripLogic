@@ -56,7 +56,7 @@ from app.conversation_decisions import (
 )
 from app.conversation_preference_rules import activity_presets
 from app.conversation_scope import supported_preferences
-from app.transport import clears_walking_limit, mentioned_modes, mode_is_mandatory, uses_wheelchair, walking_limit
+from app.transport import allows_walking, clears_walking_limit, mentioned_modes, mode_is_mandatory, uses_wheelchair, walking_limit
 from app.trip_constraints import ConstraintConflict, TripConstraint, update_constraints
 from app.conversation_combined_requests import literal_combined_discovery, literal_duration_and_groups
 from app.venue_accessibility import accessibility_attribute
@@ -501,6 +501,8 @@ def _apply_travel_choice(data: dict, text: str, interpretation: ConversationInte
     if unclear is not None:
         data.update(unresolved_travel_mode=unclear, stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
         return
+    if mode == "walking" and before.travel_modes and allows_walking(text):
+        mode = None
     if mode is not None:
         if data.get("travel_modes") != [mode]:
             data["travel_mode_required"] = False
@@ -528,7 +530,8 @@ def _apply_wheelchair_and_walking(data: dict, text: str) -> None:
     limit = None if is_mode_advice(text) else walking_limit(text)
     if limit is not None and limit.metres != 0:
         needs = [need for need in needs if walking_limit(need) is None]
-    data["accessibility_needs"] = needs
+    data["accessibility_needs"] = needs = [need for need in needs if not allows_walking(need)]
+    data["preferences"] = [value for value in data.get("preferences") or [] if not allows_walking(value)]
     if clears_walking_limit(text) or (limit is not None and limit.metres == 0 and uses_wheelchair(needs)):
         data.update(walking_limit_metres=None, walking_limit_minutes=None)
     elif limit is not None:

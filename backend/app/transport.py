@@ -178,10 +178,15 @@ def mode_is_open(text: str) -> bool:
     return bool(re.search(rf"\b(?:maybe|perhaps|not sure|unsure)\b[^.;!?\n]{{0,40}}\b(?:{_ANY_WORD})\b", plain, re.I))
 
 
+# Tells whether a message only allows some walking, as in "short walks are fine". It does not choose walking.
+def allows_walking(text: str) -> bool:
+    return bool(_FLEXIBLE.search(_travel_text(text)))
+
+
 # Tells whether a message makes its way to travel a rule. Returns None when it says nothing about it.
 def mode_is_mandatory(text: str) -> bool | None:
     plain = _travel_text(text)
-    if _FLEXIBLE.search(plain) or (mentioned_modes(text) and re.search(r"\b(?:flexible|prefer\w*|ideally|if possible)\b", plain, re.I)):
+    if allows_walking(text) or (mentioned_modes(text) and re.search(r"\b(?:flexible|prefer\w*|ideally|if possible)\b", plain, re.I)):
         return False
     return True if _MANDATORY.search(plain) else None
 
