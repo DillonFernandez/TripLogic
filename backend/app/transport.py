@@ -39,6 +39,8 @@ ROUTE_BASIS = {
 }
 
 SHORT_WALK_METRES = 1000
+# Places this close are next to each other, so nobody takes a bus between them, even in the rain.
+NEXT_DOOR_METRES = 100
 LONG_WALK_METRES = 3000
 LEGACY_CYCLING = "Cycling in a saved trip"
 
@@ -232,15 +234,15 @@ class WalkRule:
         return metres <= self.metres and (self.minutes is None or seconds <= self.minutes * 60)
 
 
-# Returns how far a bus trip may use walking for short gaps. A bus-only rule, a wish not to walk or any
-# access need rules it out, because the app cannot know whether the way is suitable.
+# Returns how far a bus trip may use walking for short gaps. A bus-only rule leaves only places next to each
+# other. A wish not to walk or any access need rules it out, because the app cannot know whether the way is suitable.
 def short_walks(context) -> WalkRule | None:
-    if not context.travel_modes or context.travel_modes[0] != "bus" or context.travel_mode_required or context.accessibility_needs:
+    if not context.travel_modes or context.travel_modes[0] != "bus" or context.accessibility_needs or context.walking_limit_metres == 0:
         return None
+    if context.travel_mode_required:
+        return WalkRule(min(NEXT_DOOR_METRES, context.walking_limit_metres or NEXT_DOOR_METRES))
     if context.walking_limit_metres is None and context.walking_limit_minutes is None:
         return WalkRule()
-    if context.walking_limit_metres == 0:
-        return None
     return WalkRule(context.walking_limit_metres or 5000, context.walking_limit_minutes)
 
 

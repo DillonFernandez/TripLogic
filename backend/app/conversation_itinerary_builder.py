@@ -248,7 +248,10 @@ async def build_conversation_itinerary(
     if skipped := missing_meals(start, finish, {stop.get("meal") for stop in stops}):
         text += f"\nNo {' or '.join(skipped)} stop is planned. Choose a restaurant if you'd like one added."
     leg_names = [base_name, *(stop["name"] for stop in stops), endpoint[0]]
-    for notice in travel_notices(context, [(leg_modes, leg_names, route.distances)], bool(wet[start.date()])):
+    # Only bad weather keeps the bus on a leg that is walkable.
+    weather_kept_bus = any(pair in journeys.walks and pair not in walks
+                           for pair in zip((0, *route.order), (*route.order, endpoint_index), strict=True))
+    for notice in travel_notices(context, [(leg_modes, leg_names, route.distances)], weather_kept_bus):
         text += f"\n{notice}"
     for notice in access_notices([*stops, *base_access]):
         text += f"\n{notice}"
@@ -364,7 +367,9 @@ def travel_notices(context, routes, weather_kept_bus: bool) -> list[str]:
             for leg_mode, source, target, metres in zip(modes, names[:-1], names[1:], distances, strict=True) if metres > 0]
     if mode == "bus":
         walked = sum(leg_mode == "walking" for leg_mode, *_ in legs)
-        if walked and walked == len(legs):
+        if walked and context.travel_mode_required:
+            notices.append("Some of the stops are next to each other, so you don't need a bus between them.")
+        elif walked and walked == len(legs):
             notices[:] = ["All the stops are close together, so you can walk and need no bus. Ask for \"bus only\" if you'd rather not walk."]
         elif walked:
             notices.append("I suggest walking between the stops that are close together, because it's quicker than waiting for a bus. "

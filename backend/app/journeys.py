@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from app.conversation_itinerary_timing import matrix_value
 from app.coordinates import distance_metres
 from app.openrouteservice import get_route_matrix
-from app.transport import WalkRule
+from app.transport import NEXT_DOOR_METRES, WalkRule
 
 Pair = tuple[int, int]
 
@@ -19,9 +19,10 @@ class Journeys:
     # The walks that are quicker than the bus, with their seconds and metres.
     walks: dict[Pair, tuple[float, float]] = field(default_factory=dict)
 
-    # Returns the times, distances and walked legs, without the walks to or from places in bad weather.
+    # Returns the times, distances and walked legs, without the walks to or from places in bad
+    # weather. Places next to each other stay walks.
     def metrics(self, wet: frozenset[int] = frozenset()) -> tuple[list, list, frozenset[Pair]]:
-        walks = {pair: value for pair, value in self.walks.items() if not wet & set(pair)}
+        walks = {pair: value for pair, value in self.walks.items() if value[1] <= NEXT_DOOR_METRES or not wet & set(pair)}
         if not walks:
             return self.durations, self.distances, frozenset()
         durations, distances = [list(row) for row in self.durations], [list(row) for row in self.distances]

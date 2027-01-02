@@ -282,7 +282,7 @@ def _trip_detail_lines(
             + (" only" if context.travel_mode_required else "")
             + (" (wheelchair routes)" if route_mode(context.travel_modes[0], context.accessibility_needs) == "wheelchair" else "")
         )
-    if rule := short_walks(context):
+    if (rule := short_walks(context)) and not context.travel_mode_required:
         distance = walking_limit_text(context) or f"Up to {rule.metres / 1000:g} km at a time"
         lines.append(f"• Short walks: {distance}, when quicker than waiting for a bus")
     elif limit := walking_limit_text(context):

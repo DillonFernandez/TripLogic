@@ -381,7 +381,7 @@ def _day_data(day: Day, route: Route) -> dict:
 
 # Writes the itinerary as text, with weather and access notes at the end. Neighbouring buffers
 # become one line.
-def _text(context, days, routes, weather_shift, scheduler, bases, weather_kept_bus) -> str:
+def _text(context, days, routes, weather_shift, scheduler, bases, walks) -> str:
     lines = ["Your multi-day itinerary (Sri Lanka local time)"]
     for day, route in zip(days, routes, strict=True):
         lines.extend(("", f"{day.start:%d %b %Y} · {_format_time(day.start)} {day.origin[0]} → "
@@ -442,6 +442,12 @@ def _text(context, days, routes, weather_shift, scheduler, bases, weather_kept_b
          [leg["distanceMeters"] for leg in day_legs])
         for day, day_legs in zip(days, legs, strict=True)
     ]
+    spots = {name: scheduler.indexes[point] for name, point in (
+        *((place[0], _point(place)) for day in days for place in (day.origin, day.end)),
+        *((stop["name"], _point(stop)) for stop in scheduler.candidates))}
+    # Only bad weather keeps the bus on a leg that is walkable.
+    weather_kept_bus = any(mode == "bus" and (spots.get(source), spots.get(target)) in walks
+                           for modes, stops, _ in travelled for mode, source, target in zip(modes, stops[:-1], stops[1:], strict=True))
     lines.extend(travel_notices(context, travelled, weather_kept_bus))
     if any(leg["travelMode"] in ROUTE_BASIS for day_legs in legs for leg in day_legs):
         lines.append("I can't confirm that you'll arrive by your finish times, because the travel times are estimates.")
@@ -591,7 +597,7 @@ async def build_multi_day_itinerary(
                          **{_point(place): place[0] for day in destinations for place in (day.origin, day.end)},
                      }.items()
                  ], **totals}
-    text = _text(context, destinations, routes, weather_shift, scheduler, base_access, any(wet.values()))
+    text = _text(context, destinations, routes, weather_shift, scheduler, base_access, journeys.walks)
     if not scheduler.keep_order:
         text += f"\n\n{ORDER_CHANGED}"
     if custom_notes:
