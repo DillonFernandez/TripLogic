@@ -11,6 +11,7 @@ from app.conversation_models import TravelContext
 from app.conversation_itinerary_builder import MAXIMUM_ITINERARY_STOPS
 from app.conversation_recommendation_pages import _terms
 from app.coordinates import is_number
+from app.place_quality import plain_name
 from app.recommendation_models import SRI_LANKA_TIMEZONE
 from app.recommendation_warnings import suitability_warnings
 from app.sri_lanka_boundary import is_supported_coordinate
@@ -215,21 +216,25 @@ def disliked_reference(text: str) -> str | None:
     return match[1] if match else None
 
 
-# Finds the disliked card. Returns None when the words name no displayed card.
+# Finds the disliked card. Part of a name is enough when it has two words and fits one card. Returns
+# None when the words name no displayed card.
 def disliked_card(raw: str, context: TravelContext, state: dict, groups: list[dict[str, Any]]) -> Result | None:
     shown = [result for result in _available_results(state, groups) if result.displayed]
     reference = _normalize(raw).removeprefix("the ")
-    if not (re.search(r"(?:^| )\d{1,3}$|^\d{1,3}(?:st|nd|rd|th)\b", reference)
-            or reference.partition(" ")[0] in {*_ORDINALS, "last"}
-            or any(reference == _normalize(result.name).removeprefix("the ") for result in shown)):
-        return None
+    numbered = (re.search(r"(?:^| )\d{1,3}$|^\d{1,3}(?:st|nd|rd|th)\b", reference)
+                or reference.partition(" ")[0] in {*_ORDINALS, "last"})
+    same_name = [result for result in shown if reference in {
+        name.removeprefix("the ") for name in (_normalize(result.name), plain_name(result.name))}]
+    if len(same_name) == 1:
+        return same_name[0]
     try:
         [card] = _reference(raw, shown, context, require_latest=bool(state.get("hasPreviousResults")))
     except SelectionClarification as error:
-        if str(error).startswith("I could not match"):
+        if str(error).startswith("I could not match") or not (numbered or same_name):
             return None
         raise
-    return card
+    words = set(reference.split())
+    return card if numbered or len(words) > 1 and words <= set(plain_name(card.name).split()) else None
 
 
 # Notes that the traveller does not want this card and removes it from the choices.
