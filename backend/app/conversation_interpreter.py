@@ -734,9 +734,11 @@ Unusual constraints:
     exactly as written, such as "the lake", into nearLandmarkTexts and not into preferences. A town, "near me",
     a start, a booked hotel and a place used as searchLocationText do not belong there, nor does a wish
     for a kind of place, such as a beach hotel or a lake view.
-    Fears, ages, energy levels and moods ("scared of heights", "he is 4", "we get tired") are
-    not preferences or activities. Reflect them by choosing suitable supported interests,
-    such as family attractions for a young child, and mention them in assistantReply.
+    Fears, energy levels and moods ("scared of heights", "we get tired") are not preferences or
+    activities. Reflect them by choosing suitable supported interests, and mention them in assistantReply.
+    Who is travelling and their ages ("my family", "he is 4") are not preferences either. Never add an
+    interest for them, such as family attractions or romantic places, because the ranking already uses
+    them. Add such an interest only when the traveller asks for it, for example "family-friendly places".
 
 Clarification and next-question rules:
 
