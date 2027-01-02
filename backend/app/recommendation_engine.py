@@ -31,6 +31,7 @@ from app.conversation_itinerary_timing import (
 from app.weather import WMO_CODES, forecast_conditions, get_weather_forecast, searching_places
 from app.venue_accessibility import ACCESS_ORDER, AccessibilityAssessment, assess_venue_accessibility
 from app.trip_constraints import constraint_access_needs, evaluate_constraints
+from app.group_suitability import group_points, group_type_match
 from app.recommendation_warnings import has_conflict, suitability_warnings
 from app.supported_destinations import known_sights
 from app.traveller_preferences import FACETS, card_facets
@@ -679,9 +680,11 @@ def _partner_score(
 
 
 # Uses the traveller's group only where the data says something about it. A planned meeting can make
-# a meeting venue relevant, but a relationship or an age alone says nothing about needs.
+# a meeting venue relevant. Otherwise a sight gets points if its recorded type suits the group, it is
+# known locally and no stated access need is unconfirmed.
 def _conversation_party_evidence(
-    candidate: dict[str, Any], request: RecommendationRequest,
+    candidate: dict[str, Any], request: RecommendationRequest, accessibility: AccessibilityAssessment | None,
+    locally_known: bool,
 ) -> tuple[float, str]:
     description, ages = request.party_context or (None, ())
     if not (description or ages or request.travel_partner):
@@ -695,14 +698,22 @@ def _conversation_party_evidence(
             if isinstance(category, dict) and str(category.get("name", "")).casefold()
             in {"conference center", "convention center", "meeting room"}
         ), None)
+    group_type = None
+    if locally_known and (accessibility is None or accessibility.status == "supported"):
+        group_type = group_type_match(candidate, request.recommendation_type, request.travel_partner, description, ages)
+    score = 0.0
     reasons = []
+    if group_type:
+        score = group_points(request)
+        reasons.append(f"The place is listed as {group_type}, a type that often suits your group.")
     if meeting_category:
+        score = 4.0
         reasons.append(f"The provider lists {meeting_category} as a category relevant to your stated meeting plans.")
     if ages:
         reasons.append("Suitability for the supplied ages is unverified.")
     elif description or request.travel_partner:
         reasons.append("Suitability for your group composition is unverified.")
-    return (4.0 if meeting_category else 0.0), " ".join(reasons)
+    return score, " ".join(reasons)
 
 
 # Scores a place by its journey, with more points for shorter ones. A wheelchair journey without a
@@ -1633,13 +1644,6 @@ def _score_candidates(
             attraction=request.recommendation_type == "attraction",
         )
 
-        party_explanation = ""
-        if request.party_context is None:
-            partner_score, partner_match = _partner_score(candidate, request.travel_partner)
-        else:
-            partner_score, party_explanation = _conversation_party_evidence(candidate, request)
-            partner_match = False
-
         category_score = _category_score(candidate)
         route_score = _route_score(route=route)
 
@@ -1657,6 +1661,14 @@ def _score_candidates(
         )
         if accessibility is not None:
             candidate["venueAccessibility"] = accessibility.payload()
+        party_explanation = ""
+        if request.party_context is None:
+            partner_score, partner_match = _partner_score(candidate, request.travel_partner)
+        else:
+            partner_score, party_explanation = _conversation_party_evidence(
+                candidate, request, accessibility, locally_known=interest_score > 0,
+            )
+            partner_match = False
         checks = []
         if request.custom_constraints:
             declared = constraint_access_needs(request.custom_constraints)
