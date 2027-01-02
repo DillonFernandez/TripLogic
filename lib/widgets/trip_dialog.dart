@@ -26,6 +26,7 @@ const _framing = {
   TripPhoto.postOffice: Alignment(0, .35),
   TripPhoto.church: Alignment(0, -.8),
   TripPhoto.harbour: Alignment(0, .4),
+  TripPhoto.beeEater: Alignment(0, -.12),
 };
 
 class TripBanner extends StatelessWidget {

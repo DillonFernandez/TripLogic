@@ -16,7 +16,7 @@ Future<bool> askToShareChoices(BuildContext context) async =>
       context: context,
       barrierDismissible: false,
       builder: (context) => TripDialog(
-        photo: TripPhoto.rockyBay,
+        photo: TripPhoto.beeEater,
         icon: TripIcons.heart,
         title: 'Can we learn from your choices?',
         message:

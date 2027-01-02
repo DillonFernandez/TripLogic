@@ -214,6 +214,12 @@ enum TripPhoto implements BundledPhoto {
     'Mohamed Ansaf',
     'CC0',
   ),
+  beeEater(
+    'popup_banners/share_choices',
+    'Blue-tailed bee-eater (Merops philippinus) Yala.jpg',
+    'Charles J. Sharp',
+    'CC BY-SA 4.0',
+  ),
 
   // The photos below are used only by travel preferences, one each.
   preferenceMuseums(
