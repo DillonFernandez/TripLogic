@@ -74,9 +74,9 @@ _NEGATED = {mode: re.compile(rf"{_REFUSED}{_ARTICLE}(?:{words})\b", re.I) for mo
 _MENTIONED = {mode: re.compile(rf"\b(?:{words})\b", re.I) for mode, words in _WORDS.items()}
 _MANDATORY = re.compile(
     rf"\b(?:{_ANY_WORD}) only\b|"
-    r"\b(?:(?:only|strictly)(?: (?:be|have|use|take|catch|ride|go|travel))?|(?:must|have to|has to|need to) (?:only )?(?:be|use|take|catch|ride|go|travel))"
+    r"\b(?:(?:only|strictly)(?: (?:want|wants|wish|like|plan)(?: to)?| (?:will|can))?(?: be)?(?: (?:have|use|using|take|taking|catch|ride|go|going|travel|travelling))?|(?:must|have to|has to|need to) (?:only )?(?:be|use|take|catch|ride|go|travel))"
     rf"(?: (?:by|on|in|with|using|around|everywhere|only|my|our|a|an|the|public)){{0,3}} (?:{_ANY_WORD})\b|"
-    r"\bno other (?:transport|way|mode)\b", re.I,
+    rf"\bno other (?:transport|way|mode)\b|\b(?:{_ANY_WORD}) (?:and )?nothing else\b", re.I,
 )
 _FLEXIBLE = re.compile(
     r"\b(?:flexible|(?:don['’]?t|do not) mind (?:a (?:short |little )?walk|walking)|happy to walk|(?:short )?walk(?:s|ing) (?:is|are) (?:ok(?:ay)?|fine)|"
@@ -88,8 +88,8 @@ _AMOUNT = rf"(?P<amount{{0}}>\d+(?:\.\d+)?|{'|'.join(_NUMBERS)})" r"\s*-?(?P<uni
 _REFUSE_WALK = r"(?:can['’]?t|cannot|can not|don['’]?t (?:want|like) to|do not want to|won['’]?t|unable to|not able to|shouldn['’]?t)"
 _MOST = r"(?:at most|no more than|up to|a maximum of|maximum|max|less than|under|within)"
 _WALKING_LIMIT = re.compile(
-    rf"(?:(?:i|we|she|he|they) )?(?:{_REFUSE_WALK} walk (?:for )?(?:more|longer|further|farther|over|beyond)(?: than)? {_AMOUNT.format(1)}|"
-    rf"(?:can |could |will |only |prefer to )*walk (?:for )?(?:only )?{_MOST} {_AMOUNT.format(2)}|"
+    rf"(?:(?:i|we|she|he|they) )?(?:(?:{_REFUSE_WALK} walk|no walk(?:ing|s)?|not walk(?:ing)?) (?:for )?(?:more|longer|further|farther|over|beyond)(?: than)? {_AMOUNT.format(1)}|"
+    rf"(?:can |could |will |only |prefer to )*walk(?:ing)? (?:for )?(?:only )?{_MOST} {_AMOUNT.format(2)}|"
     rf"{_MOST} {_AMOUNT.format(3)} (?:of )?(?:walk(?:ing)?|on foot)\b(?! (?:distance )?(?:of|from|to|one way|each way)\b)|walking limit (?:is |of |to )*{_AMOUNT.format(4)})(?: at a time| at once| in one go| each time)?", re.I,
 )
 _NO_WALKING = re.compile(
