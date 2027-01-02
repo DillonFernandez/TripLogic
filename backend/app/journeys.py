@@ -51,6 +51,6 @@ async def load_journeys(points: list[tuple[float, float]], mode: str, rule: Walk
     for pair in near:
         seconds, metres = (matrix_value(on_foot[key], *pair) for key in ("durationsSeconds", "distancesMeters"))
         by_bus = matrix_value(durations, *pair)
-        if seconds is not None and metres is not None and rule.allows(seconds, metres) and (by_bus is None or seconds <= by_bus):
+        if seconds is not None and metres is not None and rule.allows(seconds, metres) and (not by_bus or seconds <= by_bus):
             walks[pair] = seconds, metres
     return Journeys(durations, distances, walks)
