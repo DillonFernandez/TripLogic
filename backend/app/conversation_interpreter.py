@@ -184,7 +184,8 @@ Context extraction rules:
     scooter, moped or "bike") and walking. Understand abbreviations and misspellings. For "bus and
     walking" use bus. There is no cycling or train travel. A wheelchair is not a travel mode: put it in
     accessibilityNeeds together with other access
-    needs (such as step-free entrances or accessible toilets), and keep the chosen travel mode. Preserve corrections as targeted list patches;
+    needs (such as step-free entrances or accessible toilets), and keep the chosen travel mode. Someone who
+    travels only by wheelchair, without a vehicle, uses walking. Preserve corrections as targeted list patches;
     neither a route estimate nor a search match verifies venue accessibility.
 30. Supported traveller types are solo traveller, couple, family,
     friends group, and senior travellers.
@@ -785,7 +786,8 @@ Clarification and next-question rules:
     choice is explicit. A mode listed on its own among trip details, such as
     "walking, solo" or "on foot", is an explicit choice, so set travelModes and do
     not ask about it. A wish for walks or hikes as an activity is not a mode.
-    A capability question is not a change to the traveller's chosen mode.
+    A capability question is not a change to the traveller's chosen mode. When the traveller asks
+    about a train, a bicycle or other unsupported transport, say plainly that Trip Logic can't plan it.
 66. When currentTravelContext.awaitingTripDecision is true, interpret a natural
     answer to modify the existing trip or start a new trip. Use startNewTrip
     only for an explicit new-trip decision. Use modifyCurrentTrip for changes
