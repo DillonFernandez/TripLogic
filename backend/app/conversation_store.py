@@ -33,6 +33,7 @@ from app.conversation_context_requirements import refresh_missing_fields
 from app.conversation_recommendation_pages import context_key, matches_pool, restore_page_context
 from app.conversation_legacy_fields import strip_retired_card_data
 from app.conversation_titles import needs_title
+from app.shared_choice_store import stage_lists
 from app.traveller_preference_store import read_preferences, stage_learning
 
 
@@ -510,6 +511,7 @@ def persist_conversation_response(
     response: ConversationTurnResponse,
     recommendation_pages: tuple[dict | None, dict] | None = None,
     learning_events: list | None = None,
+    shared_lists: dict | None = None,
 ) -> ConversationTurnResponse:
     _validate_response_matches_request(
         request=request,
@@ -526,6 +528,7 @@ def persist_conversation_response(
             response,
             recommendation_pages,
             learning_events,
+            shared_lists,
         )
     except HTTPException:
         raise
@@ -552,6 +555,7 @@ def _persist_response_transaction(
     response: ConversationTurnResponse,
     recommendation_pages: tuple[dict | None, dict] | None = None,
     learning_events: list | None = None,
+    shared_lists: dict | None = None,
 ) -> ConversationTurnResponse:
     chat_reference = state.chat_reference
 
@@ -633,6 +637,7 @@ def _persist_response_transaction(
         learning_update = stage_learning(
             transaction, firestore_db, state.uid, state.traveller_preferences, learning_events,
         )
+    shared_update = stage_lists(transaction, firestore_db, state.uid, state.chat_id, shared_lists) if shared_lists else None
     if recommendation_pages is not None:
         previous_pages, updated_pages = recommendation_pages
         current_pages = pages_snapshot.to_dict()
@@ -656,6 +661,8 @@ def _persist_response_transaction(
     if learning_update is not None:
         document, preferences = learning_update
         transaction.set(document, preferences)
+    if shared_update is not None:
+        transaction.set(*shared_update)
 
     if managed_turn:
         transaction.set(

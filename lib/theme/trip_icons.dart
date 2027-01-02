@@ -78,6 +78,9 @@ class TripIcons {
   static const IconData checklist = IconData(0xeadc, fontFamily: 'Phosphor');
   static const IconData camera = IconData(0xe10e, fontFamily: 'Phosphor');
 
+  static const IconData thumbsUp = IconData(0xe48e, fontFamily: 'Phosphor');
+  static const IconData thumbsDown = IconData(0xe48c, fontFamily: 'Phosphor');
+
   static const IconData heartFill = IconData(
     0xe2a8,
     fontFamily: 'PhosphorFill',

@@ -28,6 +28,15 @@ def authorized(claims):
             and os.getenv("TRIP_LOGIC_DISABLE_FYP", "0") == "0")
 
 
+# Tells whether the served model passed its check for ordinary travellers. Only a reviewed model file, pinned
+# by its checksum, can say so, and the current one does not.
+def released():
+    try:
+        return os.getenv("TRIP_LOGIC_DISABLE_FYP", "0") == "0" and _model().get("ordinary") is True
+    except (OSError, ValueError, LookupError):
+        return False
+
+
 # Loads the trained model once. The file must match its recorded checksum.
 @lru_cache(maxsize=1)
 def _model():

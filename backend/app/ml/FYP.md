@@ -19,6 +19,10 @@ Use only a fresh isolated test identity. The existing authenticated conversation
 3. The loader checks a bounded ASCII JSON artifact against a pinned SHA-256 after newline normalization and trimming, once per process. Places of categories the traveller has not mentioned exchange positions only within the same eligibility group, warnings and weather status, and only when their scores differ by at most 2.5 points. Within such a group the categories are mixed in proportion to their probability. No scores, itinerary timing, travel feasibility, user profile or previously saved page is rewritten by inference.
 4. Repeat with a manual park avoidance, skip reuse, disable learning, reset and compare an ordinary account. Use a new request after each change. Never treat replay of saved content as fresh inference.
 
+## Ordinary travellers
+
+A model reaches ordinary travellers only when its file says ordinary is true, which [train_choices.py](../../../research/train_choices.py) writes after a passed test under [the V7 protocol](../../../research/ML08-v7-protocol.md). The current file does not say so. To serve such a model, add its file here and change VERSION and DIGEST in fyp.py after a review. The app needs no update. TRIP_LOGIC_DISABLE_FYP=1 switches it off as well.
+
 ## Rollback
 
 Set TRIP_LOGIC_DISABLE_FYP=1 in the backend environment and restart the service to suppress demo authorization for new requests. Remove demo claims and revoke refresh tokens for immediate account rollback. Mere claim removal can leave an issued token usable until expiry. Retain the deterministic app and historical chats. Missing, oversized, unreadable or mismatched model bytes leave ordering intact. A replacement model needs a reviewed version, integrity pin and new authorisation. Do not change the public release gate from this experiment.

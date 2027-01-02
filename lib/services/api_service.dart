@@ -265,6 +265,32 @@ class ApiService {
     Map<String, dynamic> change,
   ) => _requestJson('/traveller-preferences', body: change, ownerUid: uid);
 
+  /// Asks the server whether a settled trip has a question for the traveller:
+  /// "share", "rate" or none.
+  Future<String?> loadTripQuestion(String uid, String chatId) async {
+    final reply = await _requestJson(
+      '/shared-choices?chatId=${Uri.encodeQueryComponent(chatId)}',
+      ownerUid: uid,
+    );
+    return reply['ask'] as String?;
+  }
+
+  /// Saves whether the traveller shares choices, starting with this trip.
+  Future<void> answerSharing(String uid, String chatId, bool enabled) =>
+      _requestJson(
+        '/shared-choices',
+        body: {'action': 'share', 'chatId': chatId, 'enabled': enabled},
+        ownerUid: uid,
+      );
+
+  /// Saves whether the places of a trip suit the traveller.
+  Future<void> rateTrip(String uid, String chatId, String rating) =>
+      _requestJson(
+        '/shared-choices',
+        body: {'action': 'rate', 'chatId': chatId, 'rating': rating},
+        ownerUid: uid,
+      );
+
   /// Deletes the account and everything stored for it on the server.
   Future<void> deleteAccount(String uid) async {
     await _requestJson('/account/delete', body: const {}, ownerUid: uid);

@@ -124,3 +124,5 @@ Two local builds with `flutter build apk --release --no-pub --dart-define=API_BA
 ## Later work
 
 The category forecast was retrained on 31 December 2026. See [the V5 results](ML08-v5.md) and [their protocol](ML08-v5-protocol.md). It was followed by a category ranking, tested on new reviewers and countries. See [the V6 results](ML08-v6.md) and [their protocol](ML08-v6-protocol.md).
+
+On 2 January 2027 the app gained a separate, voluntary way to share choices for training. [The V7 protocol](ML08-v7-protocol.md) sets its rules, [train_choices.py](train_choices.py) counts, trains and tests, and no model has been trained with it. The private learned preferences of accounts are still never used for training.

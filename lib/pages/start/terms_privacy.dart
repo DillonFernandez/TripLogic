@@ -636,6 +636,15 @@ const _privacySections = <_LegalSectionData>[
   ),
   _LegalSectionData(
     number: '5',
+    title: 'Sharing Your Choices',
+    paragraphs: [
+      'Only if you agree, Trip Logic saves the kinds of attraction it shows you, such as museums or beaches, which of them you choose or turn down, the day, and whether the places of a trip suit you. This is off until you turn it on.',
+      'These choices are used to train and test suggestions for all travellers. They are kept under a random code, without your name, email, messages, places or location. Your account keeps the code so that the choices can be deleted.',
+      'You can turn off Share my choices in Travel preferences at any time. This deletes your shared choices, and so does deleting your account. Deleting a chat does not. Suggestions that were already trained are not changed.',
+    ],
+  ),
+  _LegalSectionData(
+    number: '6',
     title: 'Protection and Rights',
     paragraphs: [
       'Reasonable measures are used to protect information processed through the application. However, no mobile application or online service can guarantee complete security.',

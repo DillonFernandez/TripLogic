@@ -31,6 +31,7 @@ import 'package:trip_logic/widgets/exit_guard.dart';
 import 'package:trip_logic/widgets/location_request_view.dart';
 import 'package:trip_logic/widgets/place_photo.dart';
 import 'package:trip_logic/widgets/profile_avatar_background.dart';
+import 'package:trip_logic/widgets/shared_choices_dialogs.dart';
 import 'package:trip_logic/widgets/trip_dialog.dart';
 import 'package:trip_logic/widgets/trip_fields.dart';
 import 'package:trip_logic/widgets/trip_spots.dart';
@@ -106,6 +107,7 @@ class _HomePageState extends State<HomePage> {
   StreamSubscription<List<StoredConversationSummary>>? _chatSubscription;
   final _transcript = OpenConversationTranscript();
   bool _isSendingMessage = false;
+  bool _askingAboutTrip = false;
   String? _activeTurnId;
   _ChatEntry? _sendingChat;
 
@@ -652,12 +654,70 @@ class _HomePageState extends State<HomePage> {
             'The trip changed. Review the current itinerary before opening Maps.';
       } else if (!await ItineraryNavigation.open(chosen.url)) {
         error = 'Google Maps is unavailable on this device.';
+      } else {
+        unawaited(_askAboutTrip(entry, uid, chatId));
       }
     } catch (_) {
       error = 'Unable to verify and open this itinerary in Google Maps.';
     }
     if (mounted && error != null) {
       showTripMessage(context, error);
+    }
+  }
+
+  /// Asks the questions the server still has about a settled trip. It waits for
+  /// the traveller to come back from Google Maps and never interrupts another
+  /// chat or page. A failure is only logged, because the trip does not need it.
+  Future<void> _askAboutTrip(
+    _ChatEntry entry,
+    String uid,
+    String chatId,
+  ) async {
+    if (_askingAboutTrip) return;
+    _askingAboutTrip = true;
+
+    /// Whether the same trip is still on screen.
+    bool isCurrent() =>
+        mounted &&
+        identical(entry, _selectedChat) &&
+        FirebaseAuth.instance.currentUser?.uid == uid &&
+        (ModalRoute.of(context)?.isCurrent ?? false) &&
+        !(_scaffoldKey.currentState?.isDrawerOpen ?? false);
+
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      while (mounted &&
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (!isCurrent()) return;
+      var question = await _apiService.loadTripQuestion(uid, chatId);
+      if (question == 'share' && mounted && isCurrent()) {
+        _messageFocus.unfocus();
+        final agreed = await askToShareChoices(context);
+        try {
+          await _apiService.answerSharing(uid, chatId, agreed);
+        } catch (_) {
+          if (mounted && agreed) {
+            showTripMessage(
+              context,
+              'Your answer was not saved. You can turn on Share my choices in Travel preferences.',
+            );
+          }
+          rethrow;
+        }
+        if (!agreed) return;
+        question = await _apiService.loadTripQuestion(uid, chatId);
+      }
+      if (question == 'rate' && mounted && isCurrent()) {
+        _messageFocus.unfocus();
+        final rating = await askAboutPlaces(context);
+        await _apiService.rateTrip(uid, chatId, rating);
+      }
+    } catch (error) {
+      logFailure('Unable to ask about the trip', error);
+    } finally {
+      _askingAboutTrip = false;
     }
   }
 
@@ -716,6 +776,11 @@ class _HomePageState extends State<HomePage> {
         ),
       );
       _answeredTurnIds.add(turn.turnId);
+      if (response.assistantMessages.any(
+        (message) => message.data['planKept'] == true,
+      )) {
+        unawaited(_askAboutTrip(selectedChat, uid, chatId));
+      }
       if (waiting != null && _hasSearchArea(response.context)) {
         await _clearGpsIntent(selectedChat, uid, chatId);
       }

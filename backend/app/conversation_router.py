@@ -119,6 +119,7 @@ from app.conversation_weather import (
 )
 from app.plan_feasibility import plan_notice
 from app.supported_destinations import activities_in, offers_destinations
+from app.shared_choice_store import changed_lists, takes_part
 from app.traveller_preference_store import remembered_facts, update_memories
 from app.conversation_location_verifier import (
     LocationResolution,
@@ -892,6 +893,7 @@ async def _process_conversation_turn(
         and not explicitly_accepts_overrun(planning_text)
     ) else None
     learning_cards = []
+    saved_groups = []
     accepts_overrun = edit is None and not excluded_scope and explicitly_accepts_overrun(request.text)
     declined_overrun_page = None
     if (edit is None and not excluded_scope and state.context.is_confirmed
@@ -1827,8 +1829,8 @@ async def _process_conversation_turn(
                     preference_options = ({"traveller_preferences": profile}
                                           if profile and updated_context.use_usual_preferences else {})
                     if preference_options and profile.get("learningEnabled", True) is True:
-                        from app.ml.fyp import authorized
-                        if authorized(current_user):
+                        from app.ml.fyp import authorized, released
+                        if authorized(current_user) or released():
                             preference_options["fyp_demo"] = True
                     load_weather_early(updated_context)
                     recommendation_groups = await generate_conversation_recommendations(
@@ -2284,6 +2286,7 @@ async def _process_conversation_turn(
             "showRecommendationNotice": (page_reply is not None or itinerary_notice is not None
                                          or bool(forecast_text) or scope_notice_shown or bool(constraint_notice)),
             "itinerary": itinerary_data,
+            **({"planKept": True} if kept_plan_reply is not None and state.context.awaiting_trip_decision else {}),
             **({"navigationPlan": navigation} if navigation is not None else {}),
             **({"tripForecast": forecast} if forecast else {}),
             **({"weatherForecast": weather_card}
@@ -2324,6 +2327,9 @@ async def _process_conversation_turn(
         if profile is not None and profile.get("learningEnabled", True):
             if events := collect_events(state.chat_id, learning_cards):
                 persistence_options["learning_events"] = events
+        if page_update is not None and page_update[0] is not None and saved_groups and takes_part(uid):
+            if lists := changed_lists(state.chat_id, updated_context, *page_update, saved_groups):
+                persistence_options["shared_lists"] = lists
         persisted_response = await run_in_threadpool(
             persist_conversation_response,
             state=state,

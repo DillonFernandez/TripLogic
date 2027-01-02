@@ -26,6 +26,7 @@
 - **Weather.** Forecasts for today and the next 14 days inform plans and answer weather questions.
 - **Location.** Place names are checked against Sri Lanka's boundary. The phone's location is used only when the traveller asks for it.
 - **Preferences.** Travellers can manage likes and dislikes, ask the app to remember or forget facts about them, choose whether it learns from their choices, and choose whether saved preferences are used without asking first.
+- **Shared choices.** Travellers can agree to share the kinds of attraction they choose or turn down, to train and test the ranking. This is off by default, stored under a random code, and deleted when they turn it off or delete their account.
 - **Accounts.** Email and password sign-in, password reset, profile details, light and dark themes, saved chats that can be searched, renamed, pinned and deleted, and in-app account deletion.
 
 ## Technology stack
@@ -47,7 +48,7 @@ App versions are in [pubspec.yaml](pubspec.yaml) and [pubspec.lock](pubspec.lock
 - **OpenAI** reads messages, answers general questions, suggests chat titles and words weather answers. Requests are sent with `store=False`. The backend filters unsupported claims, such as prices, ratings and opening hours, from this wording.
 - **Overture Maps and OpenStreetMap** provide the places. The indexes are included in this repository. See [the index notes](backend/data/places-20261222/README.md) for sources, licences and rebuild steps.
 - **OpenRouteService** covers car, heavy vehicle, walking and wheelchair routes. Tuk-tuk, motorbike and bus times are estimates from car routes. The backend adds time for usual traffic to road routes.
-- **Research models** in `backend/app/ml` are fixed exports for controlled demonstrations. They do not affect ordinary accounts. See [their notes](backend/app/ml/FYP.md).
+- **Research models** in `backend/app/ml` are fixed exports for controlled demonstrations. They do not affect ordinary accounts. See [their notes](backend/app/ml/FYP.md). A model trained on shared choices may replace the standard order only after it passes [the test rules](research/ML08-v7-protocol.md). None has been trained yet.
 
 ## Architecture
 
@@ -84,7 +85,7 @@ backend/app/data/            Sri Lanka boundary and the covered destinations
 backend/app/ml/              Fixed research models and their notes
 backend/app/venue_evidence/  Accessibility records and their sources
 backend/data/                Place indexes and licence notices
-backend/tools/               Scripts that rebuild the place indexes
+backend/tools/               Scripts that rebuild the place indexes and export shared choices
 lib/assets/                  Fonts and images
 lib/models/                  Chat, trip and recommendation models
 lib/pages/                   Welcome, sign-in, chat and profile screens
@@ -108,6 +109,7 @@ Every endpoint except `/health` requires a Firebase ID token in the `Authorizati
 | `POST /conversation/chats/{chat_id}/resume-edit` | Finish an interrupted edit        |
 | `POST /weather/relay`                            | Exchange forecasts with the phone |
 | `GET`, `POST /traveller-preferences`             | Read or change saved preferences  |
+| `GET`, `POST /shared-choices`                    | Ask about a trip and save answers |
 | `POST /account/delete`                           | Delete the account and its data   |
 | `GET /locations/search`, `GET /places/search`    | Search towns and places           |
 | `POST /routes/matrix`                            | Travel times and distances        |
@@ -115,7 +117,7 @@ Every endpoint except `/health` requires a Firebase ID token in the `Authorizati
 
 ### Database
 
-Cloud Firestore stores each traveller's data under `users/{uid}`, including the profile, chats, messages and preferences. Saved recommendation pages are in `conversationRecommendationPages`. Only the backend can access these pages and the preferences. [firestore.rules](firestore.rules) limits travellers to their own data and reserves trip details and assistant replies for the backend. The Android backup rules leave out the phone's local copy of the chats and waiting location requests.
+Cloud Firestore stores each traveller's data under `users/{uid}`, including the profile, chats, messages and preferences. Saved recommendation pages are in `conversationRecommendationPages`, and choices shared with permission are in `sharedChoices` under a random code. Only the backend can access these two and the preferences. [firestore.rules](firestore.rules) limits travellers to their own data and reserves trip details and assistant replies for the backend. The Android backup rules leave out the phone's local copy of the chats and waiting location requests.
 
 ## Getting started
 

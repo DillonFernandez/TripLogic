@@ -81,7 +81,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
       icon: TripIcons.reset,
       title: 'Reset travel preferences?',
       message:
-          'This clears your manual and learned preferences. Your chats and both switches are kept.',
+          'This clears your manual and learned preferences. Your chats and the switches are kept.',
       actionLabel: 'Reset preferences',
     );
     if (mounted && confirmed) {
@@ -116,7 +116,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
   }
 
   /// Builds the page with the manual choices, the learned ones and
-  /// the two switches.
+  /// the switches.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -245,7 +245,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
     ),
   );
 
-  /// Builds both lists and the two switches. While a change is saved, the
+  /// Builds both lists and the switches. While a change is saved, the
   /// lists show placeholders.
   Widget _buildContent(Map<String, dynamic> profile) {
     final text = Theme.of(context).textTheme;
@@ -259,6 +259,7 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
     };
     final learning = profile['learningEnabled'] == true;
     final alwaysUse = profile['alwaysUse'] == true;
+    final sharing = profile['sharing'];
 
     /// Builds the text for a list that has no entries yet.
     Widget emptyLine(String words) => TripCard(
@@ -348,6 +349,25 @@ class _TravelPreferencesPageState extends State<TravelPreferencesPage> {
                       _save({'action': 'setLearning', 'enabled': enabled}),
           ),
         ),
+        if (sharing is bool) ...[
+          const SizedBox(height: 14),
+          TripCard(
+            padding: EdgeInsets.zero,
+            child: SwitchListTile(
+              contentPadding: const EdgeInsets.fromLTRB(20, 12, 18, 12),
+              title: const Text('Share my choices'),
+              subtitle: Text(
+                'Help train better suggestions with the kinds of attraction you choose or turn down. No name, places or location. Turning this off deletes them.',
+                style: text.bodySmall,
+              ),
+              value: sharing,
+              onChanged: _busy
+                  ? null
+                  : (enabled) =>
+                        _save({'action': 'setSharing', 'enabled': enabled}),
+            ),
+          ),
+        ],
         const SizedBox(height: 32),
         const TripSectionTitle('Learned preferences'),
         const SizedBox(height: 14),
@@ -921,7 +941,7 @@ class _PreferencesSkeleton extends StatelessWidget {
           const SizedBox(height: 12),
           const TripBone(width: double.infinity, height: 48),
           const SizedBox(height: 32),
-          for (final gap in const [14.0, 36.0]) ...[
+          for (final gap in const [14.0, 14.0, 36.0]) ...[
             TripCard(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
               child: const Row(

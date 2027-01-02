@@ -11,6 +11,7 @@ from app.auth import get_current_user
 from app.conversation_scope import supported_planning_text
 from app.firebase import firestore_db
 from app.firestore_transactions import transactional
+from app.shared_choice_store import save_answer, sharing, takes_part
 from app.traveller_preferences import FACETS, activated, aggregate_events
 
 router = APIRouter(prefix="/traveller-preferences")
@@ -40,7 +41,7 @@ def read_preferences(db, uid):
 
 class PreferenceChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["setManual", "removeManual", "setLearning", "setAlwaysUse", "reset"]
+    action: Literal["setManual", "removeManual", "setLearning", "setAlwaysUse", "setSharing", "reset"]
     revision: Annotated[str, Field(min_length=1, max_length=40)]
     facet: str | None = None
     value: Literal["like", "avoid"] | None = None
@@ -56,6 +57,7 @@ class PreferenceChange(BaseModel):
             "removeManual": present == {"facet"} and self.facet in FACETS,
             "setLearning": present == {"enabled"} and self.enabled is not None,
             "setAlwaysUse": present == {"enabled"} and self.enabled is not None,
+            "setSharing": present == {"enabled"} and self.enabled is not None,
             "reset": present == {"confirmed"} and self.confirmed is True,
         }
         if not valid[self.action]:
@@ -168,11 +170,16 @@ def stage_learning(transaction, db, uid, baseline, events):
     return document, {**data, "learning": updated, "revision": uuid4().hex}
 
 
+# Adds whether the traveller shares choices. It is saved apart from the preferences, so a reset keeps it.
+def _with_sharing(profile: dict, uid: str) -> dict:
+    return {**profile, "sharing": sharing(firestore_db, uid) is True} if takes_part(uid) else profile
+
+
 # Returns the travel preferences for the app.
 @router.get("")
 def get_preferences(user: Owner):
     try:
-        return public_profile(read_preferences(firestore_db, user["uid"]))
+        return _with_sharing(public_profile(read_preferences(firestore_db, user["uid"])), user["uid"])
     except GoogleAPICallError as exc:
         raise HTTPException(503, "Travel preferences could not be loaded.") from exc
 
@@ -180,7 +187,15 @@ def get_preferences(user: Owner):
 # Changes one travel preference and returns the new state.
 @router.post("")
 def update_preferences(change: PreferenceChange, user: Owner):
+    uid = user["uid"]
     try:
-        return public_profile(_change(firestore_db.transaction(), reference(firestore_db, user["uid"]), change))
+        if change.action == "setSharing":
+            if not takes_part(uid):
+                raise HTTPException(403, "This account cannot share choices.")
+            save_answer(firestore_db, uid, change.enabled)
+            profile = read_preferences(firestore_db, uid)
+        else:
+            profile = _change(firestore_db.transaction(), reference(firestore_db, uid), change)
+        return _with_sharing(public_profile(profile), uid)
     except GoogleAPICallError as exc:
         raise HTTPException(503, "Travel preferences could not be saved.") from exc

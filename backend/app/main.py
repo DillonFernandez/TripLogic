@@ -44,6 +44,7 @@ from app.request_size import RequestSizeLimit
 from app.weather import router as weather_router
 from app.conversation_router import router as conversation_router
 from app.traveller_preference_store import router as traveller_preference_router
+from app.shared_choices import router as shared_choices_router
 from app.supported_destinations import is_covered_point
 
 settings = get_settings()
@@ -98,6 +99,7 @@ app = FastAPI(
 app.add_middleware(RequestSizeLimit)
 app.include_router(conversation_router)
 app.include_router(traveller_preference_router)
+app.include_router(shared_choices_router)
 app.include_router(account_router)
 app.include_router(weather_router)
 

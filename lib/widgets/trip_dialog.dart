@@ -97,6 +97,7 @@ class TripDialog extends StatelessWidget {
     this.danger = false,
     this.busy = false,
     this.onCancel,
+    this.cancelLabel = 'Cancel',
     this.actionLabel,
     this.onAction,
     this.canCancel = true,
@@ -111,6 +112,7 @@ class TripDialog extends StatelessWidget {
   final bool danger;
   final bool busy;
   final VoidCallback? onCancel;
+  final String cancelLabel;
   final String? actionLabel;
   final VoidCallback? onAction;
   final bool canCancel;
@@ -129,7 +131,7 @@ class TripDialog extends StatelessWidget {
     final cancel = FilledButton(
       style: tripQuietButton(context, onPopup: true),
       onPressed: busy ? null : onCancel ?? () => Navigator.of(context).pop(),
-      child: const Text('Cancel'),
+      child: Text(cancelLabel, textAlign: TextAlign.center),
     );
     final action = actionLabel == null
         ? null
