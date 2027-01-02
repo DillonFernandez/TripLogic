@@ -140,6 +140,13 @@ def named_mode(phrase: str | None) -> str | None:
     return modes[0] if len(modes) == 1 and len((phrase or "").split()) <= 6 else None
 
 
+# Returns the single way to travel that a reply offers in its last question, as in "Would you like to switch to a van?"
+def suggested_mode(reply: str) -> str | None:
+    question = re.search(r"[^.?!\n]+\?\s*$", reply)
+    modes = mentioned_modes(question[0]) if question else []
+    return modes[0] if len(modes) == 1 else None
+
+
 # Returns the wording of a way to travel that the app does not support, such as a train or a bicycle.
 def unsupported_mode(text: str) -> str | None:
     plain = _travel_text(text)

@@ -149,7 +149,7 @@ from app.conversation_question_builder import (
 )
 from app.conversation_titles import start_chat_title
 from app.conversation_trip_window import TIMING_FIELDS, sri_lanka_now, window_problem
-from app.transport import SPOKEN_MODES, mode_question, route_mode, travel_signature
+from app.transport import SPOKEN_MODES, mode_question, route_mode, suggested_mode, travel_signature
 from app.trip_constraints import constraint_problem, literal_constraint_turn
 from app.conversation_alternatives import AlternativeRequest, alternative_request, offer_alternatives
 from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
@@ -1068,7 +1068,7 @@ async def _process_conversation_turn(
                 action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST,
                 response_intent="askTravelQuestion",
             )
-        elif state.context.awaiting_trip_decision and _is_simple_confirmation(request.text):
+        elif state.context.awaiting_trip_decision and _is_simple_confirmation(request.text) and not suggested_mode(last_reply):
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
         elif location_choice_context is not None:
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CORRECT_INFORMATION)

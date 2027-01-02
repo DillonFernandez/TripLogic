@@ -98,6 +98,9 @@ def trip_decision(text: str, interpretation: ConversationInterpretation) -> str 
         return "new"
     if modify and not new:
         return "modify"
+    # "Yes" alone does not answer this question, but it can accept a way to travel that was just suggested.
+    if not new and interpretation.context_patch.travel_modes is not None:
+        return "modify"
     if not new and normalized not in {"yes", "no", "maybe", "okay", "ok", "sure", "not sure"} and interpretation.context_patch.model_dump(exclude_none=True):
         return "modify"
     return None
