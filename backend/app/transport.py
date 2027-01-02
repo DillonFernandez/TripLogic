@@ -81,7 +81,7 @@ _MANDATORY = re.compile(
     rf"\bno other (?:transport|way|mode)\b|\b(?:{_ANY_WORD}) (?:and )?nothing else\b", re.I,
 )
 _FLEXIBLE = re.compile(
-    r"\b(?:flexible|(?:don['’]?t|do not) mind (?:a (?:short |little )?walk|walking)|happy to walk|(?:short )?walk(?:s|ing) (?:is|are) (?:ok(?:ay)?|fine)|"
+    r"\b(?:(?:don['’]?t|do not) mind (?:a (?:short |little )?walk|walking)|happy to walk|(?:short )?walk(?:s|ing) (?:is|are) (?:ok(?:ay)?|fine)|"
     r"(?:can|could|will|ll) walk (?:short|between|if|when|a bit|a little|up to))\b", re.I,
 )
 
@@ -181,7 +181,7 @@ def mode_is_open(text: str) -> bool:
 # Tells whether a message makes its way to travel a rule. Returns None when it says nothing about it.
 def mode_is_mandatory(text: str) -> bool | None:
     plain = _travel_text(text)
-    if _FLEXIBLE.search(plain) or re.search(r"\b(?:prefer\w*|ideally|if possible)\b", plain, re.I):
+    if _FLEXIBLE.search(plain) or (mentioned_modes(text) and re.search(r"\b(?:flexible|prefer\w*|ideally|if possible)\b", plain, re.I)):
         return False
     return True if _MANDATORY.search(plain) else None
 
@@ -228,6 +228,7 @@ class WalkRule:
     """How far the traveller may walk instead of taking a bus."""
     metres: int = SHORT_WALK_METRES
     minutes: int | None = None
+    next_door_only: bool = False
 
     # Tells whether one walk stays inside the limit.
     def allows(self, seconds: float, metres: float) -> bool:
@@ -240,7 +241,7 @@ def short_walks(context) -> WalkRule | None:
     if not context.travel_modes or context.travel_modes[0] != "bus" or context.accessibility_needs or context.walking_limit_metres == 0:
         return None
     if context.travel_mode_required:
-        return WalkRule(min(NEXT_DOOR_METRES, context.walking_limit_metres or NEXT_DOOR_METRES))
+        return WalkRule(NEXT_DOOR_METRES, next_door_only=True)
     if context.walking_limit_metres is None and context.walking_limit_minutes is None:
         return WalkRule()
     return WalkRule(context.walking_limit_metres or 5000, context.walking_limit_minutes)

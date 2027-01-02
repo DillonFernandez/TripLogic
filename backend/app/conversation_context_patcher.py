@@ -510,9 +510,9 @@ def _apply_travel_choice(data: dict, text: str, interpretation: ConversationInte
     elif before.unresolved_travel_mode is not None and patch is None:
         data["unresolved_travel_mode"] = None
     named = mentioned_modes(text)
-    if data.get("travel_modes") and named and not is_mode_advice(text):
+    if data.get("travel_modes") and not is_mode_advice(text):
         required = mode_is_mandatory(text)
-        if required is not None:
+        if required is False or (required and named):
             data["travel_mode_required"] = required
         elif data["travel_modes"] == ["bus"] and "walking" in named:
             data["travel_mode_required"] = False
