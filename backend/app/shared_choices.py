@@ -32,7 +32,8 @@ class SharedChoiceChange(BaseModel):
         return self
 
 
-# Loads a chat of the signed-in traveller with a finished itinerary, or returns nothing.
+# Loads a chat of the signed-in traveller with a finished itinerary, or returns nothing. A trip that has
+# already started asks for its time again after a message, but its itinerary still counts.
 def _finished_trip(uid: str, chat_id: str) -> TravelContext | None:
     chat = firestore_db.collection("users").document(uid).collection("chats").document(chat_id).get().to_dict() or {}
     if "deletedAt" in chat or not isinstance(chat.get("travelContext"), dict):
@@ -41,7 +42,8 @@ def _finished_trip(uid: str, chat_id: str) -> TravelContext | None:
         context = TravelContext.model_validate(chat["travelContext"])
     except ValidationError:
         return None
-    return context if context.stage is TravelContextStage.COMPLETED else None
+    finished = context.stage is TravelContextStage.COMPLETED or context.awaiting_trip_decision
+    return context if finished else None
 
 
 # Describes the choices already made in a chat, so that the trip on screen is included when the
