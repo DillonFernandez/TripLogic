@@ -22,7 +22,7 @@ from app.place_quality import (
     _fold,
     confirmed_metres, confirmed_names, disputed_attraction, disputed_eatery, disputed_place, distinct_words,
     folded_words, kept_apart, plain_name,
-    repeated_name_metres, same_place, same_place_metres, sight_key, spelling_key, true_label,
+    repeated_name_metres, same_place, same_place_metres, sight_key, spelling_key, temple_label, true_label,
     known_words, vague_sight, without_town,
 )
 from app.sri_lanka_boundary import is_near_coast
@@ -512,6 +512,7 @@ def _venues(name, lat, lon, radius):
     groups = {}
     for _,_,uid,row in sorted(rows, key=lambda r: r[:3])[:40]:
         _,found,kind,label,x,y,locality,address,*_ = row
+        label = temple_label(found, label)
         groups.setdefault(kind, []).append(dict(
             id=uid, name=found, latitude=y, longitude=x, categories=[dict(id=_category(label) or None, name=label)],
             location=dict(address=address or None, locality=locality or None, country="Sri Lanka",
@@ -563,6 +564,7 @@ def _search(lat, lon, radius, limit, sort, near, query, ids, known_for=None):
                 SELECT p.* FROM spatial s JOIN places p ON p.rowid=s.id
                 WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=? {of_wanted_type}
             """, (lon+dx,lon-dx,lat+dy,lat-dy,*wanted)):
+                row = (*row[:3], temple_label(row[1], row[3]), *row[4:])
                 uid,name,kind,label,x,y,locality,address,_,cuisine,access,sources = row
                 if uid in left_out or disputed_place(uid, name, label):
                     continue

@@ -18,6 +18,7 @@ from app.conversation_models import (
 from app.conversation_context_requirements import is_simple_route_independent_discovery
 from app.conversation_itinerary_timing import overall_allowance_seconds
 from app.conversation_preference_rules import (
+    NO_SPECIFIC_PREFERENCE,
     activity_interests,
     activity_presets,
     food_cuisine_key,
@@ -263,7 +264,9 @@ def _build_group_request(
         )
 
         request.attach_restaurant_preferences(
-            cuisine_preferences=group.cuisine_preferences,
+            cuisine_preferences=[
+                value for value in group.cuisine_preferences if value.casefold() != NO_SPECIFIC_PREFERENCE
+            ],
             dietary_requirements=group.dietary_requirements,
             food_avoidances=group.food_avoidances,
             meal_intents=group.meal_intents,

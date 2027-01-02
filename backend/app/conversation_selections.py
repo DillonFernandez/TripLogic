@@ -19,6 +19,9 @@ from app.venue_accessibility import assess_venue_accessibility
 
 _COMMAND = re.compile(r"^(?:please\s+)?(choose|select|pick|include|add|remove|drop|replace|swap|keep)\s+(.+)$", re.I)
 _REMOVE = re.compile(r"^(please\s+)?(?:leave out|take out|take off|get rid of|skip)\s+(?=\S)", re.I)
+_DISLIKE = re.compile(
+    r"(?:(?:sorry|no|hmm)[,.]?\s+)?(?:i\s+)?(?:really\s+)?"
+    r"(?:(?:do\s+not|don['’]?t)\s+(?:really\s+)?(?:like|want|fancy)|dislike|hate)\s+([^,?]+?)[\s.!]*", re.I)
 _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
              "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
              "eighteenth", "nineteenth")
@@ -205,6 +208,45 @@ def accepted_recommendations(text: str, context: TravelContext, state: dict, gro
     return cards
 
 
+# Returns the card in a message such as "I don't like cafe 1", or None for any other message. A dislike
+# without a card, such as "I don't like temples", is left to the AI.
+def disliked_reference(text: str) -> str | None:
+    match = _DISLIKE.fullmatch(text.strip())
+    return match[1] if match else None
+
+
+# Finds the disliked card. Returns None when the words name no displayed card.
+def disliked_card(raw: str, context: TravelContext, state: dict, groups: list[dict[str, Any]]) -> Result | None:
+    shown = [result for result in _available_results(state, groups) if result.displayed]
+    reference = _normalize(raw).removeprefix("the ")
+    if not (re.search(r"(?:^| )\d{1,3}$|^\d{1,3}(?:st|nd|rd|th)\b", reference)
+            or reference.partition(" ")[0] in {*_ORDINALS, "last"}
+            or any(reference == _normalize(result.name).removeprefix("the ") for result in shown)):
+        return None
+    try:
+        [card] = _reference(raw, shown, context, require_latest=bool(state.get("hasPreviousResults")))
+    except SelectionClarification as error:
+        if str(error).startswith("I could not match"):
+            return None
+        raise
+    return card
+
+
+# Notes that the traveller does not want this card and removes it from the choices.
+def reject_card(
+    card: Result, context: TravelContext, state: dict, groups: list[dict[str, Any]],
+) -> tuple[TravelContext, str, dict]:
+    reply = f"Okay, I've noted that you don't like {card.name}."
+    if any(card.identity in group.selected_place_ids for group in context.request_groups if group.id == card.group_id):
+        context, _, state = apply_selections(f'remove "{card.name}"', context, state, groups)
+        reply += " I also removed it from your choices."
+    rejected = state.get("rejectedResults", {})
+    state = {**state, "rejectedResults": {
+        **rejected, card.group_id: list(dict.fromkeys([*rejected.get(card.group_id, []), card.identity])),
+    }}
+    return context, f'{reply} Say "show me more" to see other options.', state
+
+
 # Returns the chosen cards for planning and stops if one is no longer shown or its
 # coordinates have changed.
 def current_route_selections(
@@ -218,12 +260,44 @@ def current_route_selections(
         for identity in group.selected_place_ids:
             saved = persisted.get(group.id, {}).get(identity)
             place = displayed.get((group.id, identity))
+            if place is None and identity in state.get("keptChoices", {}).get(group.id, []):
+                place = saved
             if (saved is None or place is None or any(saved.get(field) != place.get(field)
                     for field in ("latitude", "longitude"))
                     or not is_supported_coordinate(place.get("latitude"), place.get("longitude"))):
                 raise SelectionClarification("A selection is stale or unverified. Choose the places again from the current displayed cards.")
             verified.setdefault(group.id, {})[identity] = place
     return verified
+
+
+# Returns the saved facts of a chosen card.
+def _saved_choice(place: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in place.items()
+            if key in {"name", "latitude", "longitude", "location", "weatherSuitability", "categories",
+                       "suitabilityWarnings", "constraintEvidence", "venueAccessibility", "route"}}
+
+
+# Keeps the chosen places when a new travel mode needs a new search. A place that is found again gets
+# its new travel times. Any other one stays chosen without the travel times of the old mode.
+def keep_choices(
+    context: TravelContext, earlier: dict, state: dict, groups: list[dict[str, Any]],
+) -> tuple[TravelContext, dict]:
+    found = {(result.group_id, result.identity): result.place for result in _available_results(state, groups)}
+    chosen, shown, kept = {}, {}, {}
+    for group in context.request_groups:
+        for identity, place in earlier.get("selectedResults", {}).get(group.id, {}).items():
+            fresh = found.get((group.id, identity))
+            if fresh is None or any(fresh.get(field) != place.get(field) for field in ("latitude", "longitude")):
+                kept.setdefault(group.id, []).append(identity)
+                fresh = {key: value for key, value in place.items() if key not in {"route", "suitabilityWarnings"}}
+            else:
+                shown.setdefault(group.id, []).append(identity)
+            chosen.setdefault(group.id, {})[identity] = _saved_choice(fresh)
+    groups_with_choices = [group.model_copy(update={"selected_place_ids": list(chosen.get(group.id, {}))})
+                           for group in context.request_groups]
+    total = list(dict.fromkeys(identity for group in groups_with_choices for identity in group.selected_place_ids))
+    context = context.model_copy(update={"request_groups": groups_with_choices, "selected_place_ids": total})
+    return context, {**state, "selectedResults": chosen, "alternativeDisplays": shown, "keptChoices": kept}
 
 
 # Finds the cards that a name, number or group means and asks when several fit. "Museum 2" is card 2
@@ -496,12 +570,7 @@ def apply_selections(
     lookup = {(result.group_id, result.identity): result.place for result in available}
     for key, ids in chosen.items():
         if ids:
-            by_group[key] = {
-                identity: {k: value for k, value in lookup[key, identity].items()
-                           if k in {"name", "latitude", "longitude", "location", "weatherSuitability", "categories",
-                                    "suitabilityWarnings", "constraintEvidence", "venueAccessibility", "route"}}
-                for identity in ids
-            }
+            by_group[key] = {identity: _saved_choice(lookup[key, identity]) for identity in ids}
     return (
         context.model_copy(update={"request_groups": updated_groups, "selected_place_ids": total}),
         reply,

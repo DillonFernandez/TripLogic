@@ -95,8 +95,8 @@ from app.conversation_recommendation_pages import (
 )
 from app.conversation_selections import (
     displayed_cards, structured_command,
-    SelectionClarification, accepted_recommendations, apply_selections, current_route_selections, selection_command,
-    selection_with_itinerary,
+    SelectionClarification, accepted_recommendations, apply_selections, current_route_selections, disliked_card,
+    disliked_reference, keep_choices, reject_card, selection_command, selection_with_itinerary,
 )
 from app.conversation_destinations import (
     confirm_uncovered, coverage_message, decline_alternatives, declines_offer, hold_uncovered_places, named_alternative,
@@ -205,10 +205,11 @@ def resume_saved_chat_edit(
 
 
 # Creates a check value for the details that decide which cards fit. New times, a new end point or
-# access needs do not make verified choices invalid, but a change to the search does.
+# access needs do not make verified choices invalid, but a change to the search does. A new travel mode
+# needs a new search too, but the choices are kept for it.
 def _route_pool_facts(context: TravelContext) -> str:
     return context_key(context.model_copy(update={
-        **dict.fromkeys(TIMING_FIELDS), "requires_complete_itinerary": False, "fixed_places": [],
+        **dict.fromkeys(TIMING_FIELDS), "requires_complete_itinerary": False, "fixed_places": [], "travel_modes": [],
         "custom_constraints": [], "accessibility_needs": [],
     }))
 
@@ -551,7 +552,14 @@ def _pages_for_context(pages: dict, before: TravelContext, after: TravelContext)
     revised.setdefault("alternativeEvidenceKey", pages["contextKey"])
     if constraint_ranking_key(before) != constraint_ranking_key(after):
         revised.setdefault("constraintRankingKey", constraint_ranking_key(before))
+    if before.travel_modes != after.travel_modes:
+        revised.setdefault("searchedModes", list(before.travel_modes))
     return revised
+
+
+# Tells whether the saved cards were found for another travel mode than the trip has now.
+def _searched_for_other_mode(pages: dict, context: TravelContext) -> bool:
+    return pages.get("searchedModes", context.travel_modes) != context.travel_modes
 
 
 # Prepares the summary and waits for the traveller to confirm it.
@@ -977,6 +985,17 @@ async def _process_conversation_turn(
     if kept_plan_reply is not None:
         selection_text = build_choice = page_target = rejected_group = card_acceptance = alternatives = None
 
+    card_dislike = None
+    if (edit is None and not excluded_scope and evidence_notice is None and page_target is None
+            and state.context.is_confirmed and _has_current_confirmation_summary(state.context)
+            and (disliked := disliked_reference(planning_text)) is not None
+            and (saved := await run_in_threadpool(load_recommendation_pages, state)) is not None):
+        try:
+            if (card := disliked_card(disliked, state.context, *saved)) is not None:
+                card_dislike = (card, *saved)
+        except SelectionClarification as error:
+            card_dislike = str(error)
+
     interpret_started_at = perf_counter()
     saved_results = None
     card_question = None
@@ -1015,7 +1034,8 @@ async def _process_conversation_turn(
         )
         if accepts_overrun or declined_overrun_page is not None:
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
-        elif reuse_choice is not None or card_acceptance is not None or kept_plan_reply is not None:
+        elif (reuse_choice is not None or card_acceptance is not None or card_dislike is not None
+                or kept_plan_reply is not None):
             interpretation = ConversationInterpretation(action=ConversationInterpretationAction.CONTINUE_CURRENT_REQUEST)
         elif compound_correction is not None:
             interpretation = ConversationInterpretation.model_validate({
@@ -1241,7 +1261,7 @@ async def _process_conversation_turn(
     if kept_plan_reply is not None:
         decision_reply = kept_plan_reply
     elif (state.context.awaiting_trip_decision and action_validation.explanation is None and evidence_notice is None
-            and page_target is None and selection_text is None and card_acceptance is None
+            and page_target is None and selection_text is None and card_acceptance is None and card_dislike is None
             and not _asks_question_only(interpretation)):
         decision = trip_decision(planning_text, interpretation)
         if decision is None:
@@ -1275,6 +1295,7 @@ async def _process_conversation_turn(
             or selection_text is not None
             or reuse_choice is not None
             or card_acceptance is not None
+            or card_dislike is not None
             or action_validation.explanation is not None
             or (state.context.awaiting_trip_decision and decision is None)
             or (decision == "modify" and decision_reply is not None)
@@ -1609,6 +1630,7 @@ async def _process_conversation_turn(
     selection_reply = None
     route_pages = None
     route_groups = []
+    earlier_pages = None
     recompute_after_removal = False
     route_intent = interpretation.action is ConversationInterpretationAction.REQUEST_ITINERARY
     accepts_summary = (
@@ -1647,6 +1669,8 @@ async def _process_conversation_turn(
             route_pages, route_groups = saved
             if route_pages["contextKey"] != context_key(updated_context):
                 page_update = (route_pages, _pages_for_context(route_pages, state.context, updated_context))
+            if (accepts_summary or can_reuse_confirmation) and _searched_for_other_mode(route_pages, updated_context):
+                earlier_pages, route_pages = route_pages, None
 
     if declined_overrun_page is not None:
         itinerary_notice = "I did not accept the overrun. Your selections are unchanged. Choose a removal or give a longer time window."
@@ -1688,6 +1712,12 @@ async def _process_conversation_turn(
                 selection_reply = "Accepted " + ", ".join(card.name for card in cards) + "."
             except SelectionClarification as error:
                 selection_reply = str(error)
+    elif isinstance(card_dislike, str):
+        selection_reply = card_dislike
+    elif card_dislike is not None:
+        card, page_state, saved_groups = card_dislike
+        updated_context, selection_reply, selection_state = reject_card(card, updated_context, page_state, saved_groups)
+        page_update = (page_state, selection_state)
     elif selection_text is not None:
         saved = None
         if (updated_context.is_confirmed and not updated_context.uncertainties
@@ -1725,6 +1755,14 @@ async def _process_conversation_turn(
                     if route_context.missing_fields and (question := build_next_question(route_context, None)):
                         selection_state = _pages_for_context(selection_state, updated_context, route_context)
                         updated_context, itinerary_notice = route_context, question
+                    elif (not updated_context.requires_complete_itinerary and route_context.is_ready_for_confirmation
+                            and _has_recorded_summary_acceptance(updated_context, state.recent_messages)):
+                        route_context = route_context.model_copy(update={
+                            "stage": TravelContextStage.CONFIRMED, "is_confirmed": True,
+                            "confirmation_summary": build_confirmation_summary(route_context),
+                        })
+                        selection_state = _pages_for_context(selection_state, updated_context, route_context)
+                        updated_context, itinerary_notice, builds_now = route_context, None, True
             except SelectionClarification as error:
                 selection_reply = str(error)
             else:
@@ -1825,6 +1863,16 @@ async def _process_conversation_turn(
                 if route_pages is not None or recommendation_groups
                 else "What kind of place would you like to find and select for the itinerary?"
             )
+        if earlier_pages is not None and recommendation_groups and (kept := list(dict.fromkeys(
+                place["name"] for group in updated_context.request_groups
+                for place in earlier_pages.get("selectedResults", {}).get(group.id, {}).values()))):
+            mode = updated_context.travel_modes[0] if updated_context.travel_modes else None
+            searched_for = f" for {'wheelchair travel' if mode == 'wheelchair' else mode}" if mode else ""
+            offer = ("Would you like me to build an itinerary with these places?" if updated_context.requires_complete_itinerary
+                     else "Ask me to build the itinerary when you're ready.")
+            itinerary_notice = f"I searched again{searched_for} and kept your choices: {', '.join(kept)}. {offer}"
+        else:
+            earlier_pages = None
 
     if recompute_after_removal or (explicit_stops and updated_context.requires_complete_itinerary
                                   and (can_reuse_confirmation or accepts_summary)):
@@ -2082,7 +2130,7 @@ async def _process_conversation_turn(
         })
 
     if (recommendation_groups and updated_context.requires_complete_itinerary
-            and not explicit_stops and not updated_context.awaiting_trip_decision):
+            and not explicit_stops and earlier_pages is None and not updated_context.awaiting_trip_decision):
         next_action = ConversationNextAction.REQUEST_PLACE_SELECTION
     elif (selection_text is not None and next_action is ConversationNextAction.NONE
           and updated_context.is_confirmed and _has_selected_cards(updated_context)):
@@ -2142,6 +2190,8 @@ async def _process_conversation_turn(
     if recommendation_groups and page_target is None and not selection_alternatives:
         recommendation_groups = ranked_groups(recommendation_groups)
         new_pages = new_recommendation_page_state(updated_context, assistant_id, recommendation_groups)
+        if earlier_pages is not None:
+            updated_context, new_pages = keep_choices(updated_context, earlier_pages, new_pages, recommendation_groups)
         for group in recommendation_groups:
             for place in group["result"]["topRecommendations"]:
                 if not place.get("explicitlyRequested") or not has_conflict(place):
@@ -2173,7 +2223,8 @@ async def _process_conversation_turn(
     )
 
     rejection_feedback = {}
-    if rejected_group is not None and page_update is not None and page_update[0] is not None:
+    if ((rejected_group is not None or card_dislike is not None)
+            and page_update is not None and page_update[0] is not None):
         prior, updated = page_update
         for group_id, identities in updated.get("rejectedResults", {}).items():
             new_identities = [identity for identity in identities

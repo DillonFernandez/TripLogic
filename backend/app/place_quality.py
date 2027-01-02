@@ -12,6 +12,8 @@ _DISPUTED = {
     "ov:b3a7e442-7e56-4ebd-989f-8b5bc32a875a": "hotel",
     "ov:d7a21438-bb9d-4afd-90a0-8ed0a3aa04fa": "hotel",
     "ov:e288e26c-9070-4b7d-abe3-83533bce92c2": "hotel",
+    "ov:3c05c5b5-fd1d-4415-9bad-22c5391cdeba": "hotel",
+    "ov:7db3893b-a97a-4338-9f4f-ce4c5be023b4": "resort",
 }
 _DISPUTED |= {
     "ov:3cfbab02-2705-41fa-864a-210b2a6ebd3e": "mountain",
@@ -151,6 +153,9 @@ _WORSHIP = set("""temple viharaya vihara vehera vihare rajamaha raja maha purana
 _SMALL_WORDS = {"the", "a", "an", "of", "at", "in", "by"}
 _FAITHS = ({"viharaya", "vihara", "vehera", "vihare", "buddhist", "devalaya", "dewalaya"},
            {"hindu", "kovil"}, {"church"}, {"mosque", "masjid", "jumma"})
+_BUDDHIST_WORDS = {"viharaya", "vihara", "vehera", "vihare", "viharasthanaya", "buddhist", "buddhists", "buddha",
+                   "bodhi", "bodhiya", "bodiya", "agrabodhi", "stupa", "dagoba", "dagaba", "pansala"}
+_HINDU_WORDS = {"hindu", "kovil"}
 _LODGING_LABELS = {"Hotel", "Lodging", "Guesthouse", "Resort", "Hostel", "Bed And Breakfast", "Chalet", "Motel",
                    "Beach Resort"}
 _EATING_LABELS = {"Casual Eatery", "Café", "Fast Food", "Coffee Shop", "Food Court"}
@@ -264,6 +269,7 @@ _CONFIRMED_SAME = _pairs("""
     nainativu nagapooshani amman temple | nainativu nagapooshani amman
     devils staircase | devils starcase
     ambuluwawa | ambuluwaawa
+    jetavanaramaya | jethavana dagoba
 """)
 _CONFIRMED_NAMES = {name: frozenset().union(*(pair for pair in _CONFIRMED_SAME if name in pair)) - {name}
                     for pair in _CONFIRMED_SAME for name in pair}
@@ -345,6 +351,18 @@ def repeated_name_metres(name, label):
 # Treats a sight whose name ends in "beach" as a beach.
 def true_label(name, label):
     return "Beach" if label in _BROAD_LABELS and (_latin_words(name) or [""])[-1] == "beach" else label
+
+
+# Corrects a temple whose own name shows the other faith, such as Jetavanaramaya filed as a Hindu
+# temple. Names ending in "aramaya" belong to Buddhist monasteries.
+def temple_label(name, label):
+    if label not in {"Buddhist Temple", "Hindu Temple"}:
+        return label
+    words = set(_latin_words(name) or ())
+    buddhist = not _BUDDHIST_WORDS.isdisjoint(words) or any(word.endswith("aramaya") for word in words)
+    if buddhist == (not _HINDU_WORDS.isdisjoint(words)):
+        return label
+    return "Buddhist Temple" if buddhist else "Hindu Temple"
 
 
 # Returns the family of a place and the words that only describe it. "Silver Ray" and "Silver Ray
