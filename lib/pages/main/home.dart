@@ -2350,11 +2350,18 @@ class _Composer extends StatelessWidget {
   final bool Function() canSend;
   final VoidCallback onSend;
 
-  /// Builds the message box, which grows with the text up to five lines.
+  /// Builds the message box, which grows with the text up to five lines. The
+  /// send button stays beside the last line.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = TripColors.of(context);
+    final text = theme.textTheme.bodyLarge!;
+    final oneLineHeight = math.max(
+      54.0,
+      MediaQuery.textScalerOf(context).scale(text.fontSize!) * text.height! +
+          28,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       child: Align(
@@ -2378,13 +2385,15 @@ class _Composer extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 0, 6, 0),
               child: child,
             ),
-            child: Row(
+            child: Stack(
+              alignment: Alignment.centerLeft,
               children: [
-                Expanded(
+                Padding(
+                  padding: const EdgeInsets.only(right: 54),
                   child: TextField(
                     controller: controller,
                     focusNode: focusNode,
-                    style: theme.textTheme.bodyLarge,
+                    style: text,
                     keyboardType: TextInputType.text,
                     textCapitalization: TextCapitalization.sentences,
                     textInputAction: TextInputAction.send,
@@ -2397,35 +2406,38 @@ class _Composer extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                ListenableBuilder(
-                  listenable: controller,
-                  builder: (context, _) {
-                    final active = canSend();
-                    return IconButton(
-                      tooltip: 'Send message',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 48,
-                        height: 48,
-                      ),
-                      onPressed: active ? onSend : null,
-                      icon: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: active ? AppColors.primary : colors.surface3,
-                          shape: BoxShape.circle,
+                Positioned(
+                  right: 0,
+                  bottom: (oneLineHeight - 48) / 2,
+                  child: ListenableBuilder(
+                    listenable: controller,
+                    builder: (context, _) {
+                      final active = canSend();
+                      return IconButton(
+                        tooltip: 'Send message',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
                         ),
-                        child: Icon(
-                          TripIcons.send,
-                          size: 20,
-                          color: active ? AppColors.white : colors.text,
+                        onPressed: active ? onSend : null,
+                        icon: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: active ? AppColors.primary : colors.surface3,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            TripIcons.send,
+                            size: 20,
+                            color: active ? AppColors.white : colors.text,
+                          ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
