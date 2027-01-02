@@ -470,7 +470,6 @@ def apply_selections(
     newly_shown = {}
     concerns = {}
     group_kinds = {group.id: group.kind.value for group in context.request_groups}
-    mode = context.travel_modes[0] if context.travel_modes else None
     today = datetime.now(SRI_LANKA_TIMEZONE).date()
     coastal = []
     for operation, raw in _commands(text, available):
@@ -545,7 +544,7 @@ def apply_selections(
             ]
             if "suitabilityWarnings" not in result.place:
                 access = assess_venue_accessibility(
-                    result.place, group_kinds[result.group_id], tuple(context.accessibility_needs), mode, today=today,
+                    result.place, group_kinds[result.group_id], tuple(context.accessibility_needs), today=today,
                 )
                 if access is not None and access.status != "supported":
                     notices.append(access.explanation())

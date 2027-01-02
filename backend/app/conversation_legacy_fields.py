@@ -3,6 +3,7 @@
 import re
 
 from app.conversation_party import composition_without_quantities
+from app.transport import LEGACY_CYCLING, MODE_LABELS, uses_wheelchair
 
 RETIRED_COUNT_KEYS = frozenset({"travellerCount", "traveller_count"})
 _COUNT_NOTICES = (
@@ -29,13 +30,33 @@ def normalize_legacy_party(data: dict) -> dict:
     return cleaned
 
 
-# Rewrites the traveller line in older confirmation summaries.
+# Updates the way to travel in older saved trips. Cycling is no longer supported, so the traveller is asked
+# again, and a wheelchair is now an access need of a traveller on foot, which gives the same routes.
+def normalize_legacy_travel(data: dict) -> dict:
+    key = "travelModes" if "travelModes" in data else "travel_modes"
+    modes = data.get(key)
+    if not isinstance(modes, list) or not {"cycling", "wheelchair"} & {mode for mode in modes if isinstance(mode, str)}:
+        return data
+    cleaned = {**data, key: list(dict.fromkeys("walking" if mode == "wheelchair" else mode for mode in modes if mode != "cycling"))}
+    if not cleaned[key]:
+        cleaned.pop("unresolved_travel_mode", None)
+        cleaned["unresolvedTravelMode"] = LEGACY_CYCLING
+    if "wheelchair" in modes:
+        needs_key = "accessibilityNeeds" if "accessibilityNeeds" in data else "accessibility_needs"
+        needs = data.get(needs_key) or []
+        if not uses_wheelchair(need for need in needs if isinstance(need, str)):
+            cleaned[needs_key] = [*needs, "Wheelchair access"]
+    return cleaned
+
+
+# Rewrites the lines about the travellers and the car in older confirmation summaries.
 def normalize_legacy_summary(text: str) -> str:
     # Keeps who is travelling and drops the line when nothing else is left.
     def party_line(match):
         composition = composition_without_quantities(match[1])
         return f"• Travellers: {composition}\n" if composition else ""
 
+    text = re.sub(r"^• Travel mode: Driving$", f"• Travel mode: {MODE_LABELS['driving']}", text, flags=re.M)
     return re.sub(r"^• Travellers: ([^\n]+)\n?", party_line, text, flags=re.M).rstrip()
 
 

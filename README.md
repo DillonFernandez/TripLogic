@@ -22,7 +22,7 @@
 - **Conversational planning.** The app asks for missing details, accepts corrections, and searches only after the traveller confirms the trip summary. Sent messages can be edited.
 - **Recommendations.** Attractions, restaurants and hotels are ranked in groups, with reasons and any request that could not be verified. Accessibility needs are checked against sourced venue records. Each group shows up to three places at first, and more on request.
 - **Plan check.** Before the traveller confirms, the assistant points out a plan with too much travel for its days, or a sea activity in an inland town, and suggests what would fit. The traveller may still keep the plan.
-- **Itineraries.** Single-day and multi-day plans use selected and fixed places, visit lengths, travel times, buffers, meals, rests and hotel stays. Finished driving, walking and cycling routes can open in Google Maps.
+- **Itineraries.** Single-day and multi-day plans use selected and fixed places, visit lengths, travel times, buffers, meals, rests and hotel stays. Plans can use a vehicle (car, tuk-tuk, van or truck), a bus with short walks, a motorbike or walking. Finished routes open in Google Maps with the matching mode.
 - **Weather.** Forecasts for today and the next 14 days inform plans and answer weather questions.
 - **Location.** Place names are checked against Sri Lanka's boundary. The phone's location is used only when the traveller asks for it.
 - **Preferences.** Travellers can manage likes and dislikes, ask the app to remember or forget facts about them, choose whether it learns from their choices, and choose whether saved preferences are used without asking first.
@@ -46,7 +46,7 @@ App versions are in [pubspec.yaml](pubspec.yaml) and [pubspec.lock](pubspec.lock
 
 - **OpenAI** reads messages, answers general questions, suggests chat titles and words weather answers. Requests are sent with `store=False`. The backend filters unsupported claims, such as prices, ratings and opening hours, from this wording.
 - **Overture Maps and OpenStreetMap** provide the places. The indexes are included in this repository. See [the index notes](backend/data/places-20261222/README.md) for sources, licences and rebuild steps.
-- **OpenRouteService** covers driving, walking, cycling and wheelchair routes. The backend adds time for usual traffic to driving routes.
+- **OpenRouteService** covers car, heavy vehicle, walking and wheelchair routes. Tuk-tuk, motorbike and bus times are estimates from car routes. The backend adds time for usual traffic to road routes.
 - **Research models** in `backend/app/ml` are fixed exports for controlled demonstrations. They do not affect ordinary accounts. See [their notes](backend/app/ml/FYP.md).
 
 ## Architecture
@@ -219,7 +219,7 @@ The repository has no automated tests, so check changes by running the app and t
 - Trips must be in Sri Lanka, last up to 14 days, and end no later than 14 days from today.
 - A plan can include up to five stops a day. Route requests are limited to 20 locations.
 - The app does not make bookings or payments, and it does not provide opening hours.
-- Driving times do not include live traffic. Accessibility records cover only a few venues.
+- Road times do not include live traffic. Trip Logic has no bus timetables, and Google Maps Transit can also show trains. Accessibility records cover only a few venues.
 - Replies depend on outside services and often take more than three seconds.
 - Only Android is configured. Google and Facebook sign-in are shown but not connected.
 

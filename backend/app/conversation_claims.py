@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 
 from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS
-from app.conversation_decisions import ANSWERING_INTENTS, MODE_SUPPORT
+from app.conversation_decisions import ANSWERING_INTENTS
+from app.transport import MODE_SUPPORT
 
 UNCLEAR_DETAIL = "Which trip detail should I use?"
 
@@ -111,7 +112,7 @@ def grounded_reply(message: str, proposed: str | None, intent: str, evidence: st
         return "You're welcome!" if re.search(r"\b(?:thanks|thank you)\b", text) else "Hi! What would you like to plan?"
     if notice := routing_capability_reply(message) or unverified_information_reply(message):
         return notice
-    if re.search(r"\b(?:travel modes?|route modes?|transport (?:modes?|options)|driving|walking|cycling)\b", text):
+    if re.search(r"\b(?:travel modes?|route modes?|transport (?:modes?|options)|driving|walking|bus|tuk[ -]?tuk|motorbike)\b", text):
         return MODE_SUPPORT + " Compare the route estimates with the time and effort you want to allow."
     return "I don't have verified information to answer that here. I can help narrow the options using your destination, timing and preferences."
 
@@ -119,13 +120,14 @@ def grounded_reply(message: str, proposed: str | None, intent: str, evidence: st
 # Answers questions about train and wheelchair routes with what the app can really do.
 def routing_capability_reply(message: str) -> str | None:
     if re.match(r"\s*(?:can|could) (?:we|i|you) (?:take|use|route by|travel by) (?:the |a )?train\b", message, re.I):
-        return "Train routing is unavailable in Trip Logic. " + MODE_SUPPORT
+        return "Trip Logic can't plan travel by train. " + MODE_SUPPORT
     if re.fullmatch(
         r"\s*(?:does (?:trip logic|the app) support wheelchair (?:routing|routes?)|"
         r"is wheelchair routing available|(?:can|could) (?:we|i) (?:travel|get around) by wheelchair)\s*\?\s*",
         message, re.I,
     ):
-        return MODE_SUPPORT + " Wheelchair estimates describe the mapped journey. Confirm actual route conditions and venue access separately."
+        return ("Yes. Tell me that you use a wheelchair, and journeys on foot then use wheelchair routes. "
+                "Wheelchair estimates describe the mapped journey. Confirm actual route conditions and venue access separately.")
     return None
 
 

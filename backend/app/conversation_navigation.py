@@ -23,5 +23,6 @@ def navigation_plan(context, itinerary: dict, revision: int) -> dict | None:
             return None
         routes.append({"date": day["date"], "points": [
             {key: point[key] for key in ("name", "latitude", "longitude")} for point in points
-        ]})
-    return {"revision": revision, "travelMode": itinerary["travelMode"], "days": routes}
+        ], **({"legModes": day["legModes"]} if day.get("legModes") else {})})
+    return {"revision": revision, "travelMode": itinerary["travelMode"], "days": routes,
+            **({"wheelchairRoute": True} if itinerary.get("wheelchairRoute") else {})}

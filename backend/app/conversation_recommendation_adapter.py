@@ -41,6 +41,7 @@ from app.recommendation_models import (
     TravelMode,
 )
 from app.conversation_trip_window import window_problem
+from app.transport import short_walks
 from app.trip_constraints import constraint_problem, matching_constraints
 
 SUPPORTED_TRAVEL_MODES = frozenset(get_args(TravelMode))
@@ -146,6 +147,7 @@ def build_recommendation_tasks(
             context.travel_party_description, context.traveller_ages,
         )
         request.attach_accessibility_needs(context.accessibility_needs)
+        request.attach_walk_rule(short_walks(context))
         request.attach_custom_constraints(matching_constraints(
             context.custom_constraints, group.kind.value, (group.query, *group.preferences),
         ))

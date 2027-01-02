@@ -24,14 +24,18 @@ WHEELCHAIR_ROUTE_NOTICE = (
 TOWN_DRIVING_SECONDS = 20 * 60
 TOWN_TRAFFIC_FACTOR = 1.5
 OPEN_ROAD_TRAFFIC_FACTOR = 1.15
-DRIVING_TIME_NOTICE = (
-    "Driving times include some extra time for usual traffic. Live traffic isn't included, so leave earlier at busy times."
-)
+BUS_TIME_FACTOR = 1.3
+BUS_WAIT_SECONDS = 15 * 60
 
+# OpenRouteService has no bus, motorbike or tuk-tuk routes, so these use car routes as an estimate.
 TRAVEL_MODE_PROFILES = {
     "driving": "driving-car",
+    "tuk-tuk": "driving-car",
+    "van": "driving-car",
+    "truck": "driving-hgv",
+    "bus": "driving-car",
+    "motorbike": "driving-car",
     "walking": "foot-walking",
-    "cycling": "cycling-regular",
     "wheelchair": "wheelchair",
 }
 
@@ -49,7 +53,7 @@ def _normalize_profile(
     if profile is None:
         raise HTTPException(
             status_code=(status.HTTP_422_UNPROCESSABLE_CONTENT),
-            detail="Travel mode must be driving, walking, cycling, or wheelchair.",
+            detail="Travel mode must be driving, tuk-tuk, van, truck, bus, motorbike or walking.",
         )
 
     return profile
@@ -119,6 +123,11 @@ def _normalize_matrix(
 def with_traffic_allowance(seconds: float) -> float:
     in_town = min(seconds, TOWN_DRIVING_SECONDS)
     return in_town * TOWN_TRAFFIC_FACTOR + (seconds - in_town) * OPEN_ROAD_TRAFFIC_FACTOR
+
+
+# Turns a road time into a careful estimate for a bus, which stops on the way and has to be waited for.
+def with_bus_allowance(seconds: float) -> float:
+    return seconds * BUS_TIME_FACTOR + BUS_WAIT_SECONDS if seconds else 0
 
 
 # Gets travel times and distances between the given places. OpenRouteService expects
@@ -283,11 +292,14 @@ async def get_route_matrix(
         expected_size=location_count,
     )
 
-    if profile == TRAVEL_MODE_PROFILES["driving"]:
+    mode = travel_mode.strip().lower()
+    if profile.startswith("driving"):
         durations = [[None if value is None else with_traffic_allowance(value) for value in row] for row in durations]
+    if mode == "bus":
+        durations = [[None if value is None else with_bus_allowance(value) for value in row] for row in durations]
 
     return {
-        "travelMode": travel_mode.strip().lower(),
+        "travelMode": mode,
         "profile": profile,
         "locations": normalized_locations,
         "durationsSeconds": durations,

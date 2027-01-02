@@ -245,9 +245,12 @@ class TripSummaryCard extends StatelessWidget {
 
 /// The icon for a way of travelling.
 IconData travelModeIcon(String mode) => switch (mode.toLowerCase()) {
-  final value when value.contains('walk') => TripIcons.walk,
-  final value when value.contains('cycl') => TripIcons.cycle,
   final value when value.contains('wheelchair') => TripIcons.wheelchair,
+  final value when value.contains('walk') => TripIcons.walk,
+  final value when value.contains('bus') => TripIcons.bus,
+  final value when value.contains('motorbike') => TripIcons.motorbike,
+  final value when value.contains('van') => TripIcons.van,
+  final value when value.contains('truck') => TripIcons.truck,
   _ => TripIcons.car,
 };
 
@@ -374,6 +377,7 @@ class _DetailRow extends StatelessWidget {
     'Required stop' => TripIcons.pin,
     'Travellers' => TripIcons.people,
     'Travel mode' => travelModeIcon(value),
+    'Short walks' || 'Walking limit' => TripIcons.walk,
     'Accessibility needs' => TripIcons.wheelchair,
     'Saved preferences' || 'General preferences' => TripIcons.heart,
     'General avoidances' => TripIcons.avoid,

@@ -188,11 +188,9 @@ def _assess_attribute(
 # Judges the access of a place for the traveller's needs. If records of several places match,
 # nothing is claimed, and one barrier makes the place unsuitable.
 def assess_venue_accessibility(
-    candidate: dict[str, Any], kind: str, needs: tuple[str, ...], mode: str | None, *, today: date,
+    candidate: dict[str, Any], kind: str, needs: tuple[str, ...], *, today: date,
 ) -> AccessibilityAssessment | None:
-    if not needs and mode != "wheelchair":
-        return None
-    requested = [("wheelchairAccess", _ATTRIBUTES["wheelchairAccess"][0])] if mode == "wheelchair" else []
+    requested = []
     for need in needs:
         if not isinstance(need, str) or not need.strip():
             continue

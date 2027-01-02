@@ -608,16 +608,14 @@ class _HomePageState extends State<HomePage> {
     final chatId = entry.id;
     if (uid == null || chatId == null || !_canOfferNavigation(message)) return;
     final legs = ItineraryNavigation.legs(plan);
-    final mode = ItineraryNavigation.modeLabel(plan);
-    if (legs.isEmpty || mode == null) return;
+    if (legs.isEmpty) return;
     final chosen = await showDialog<MapsLeg>(
       context: context,
       builder: (context) => TripDialog(
         photo: TripPhoto.hillTrain,
         icon: TripIcons.map,
         title: 'Ready to open Google Maps?',
-        message:
-            'Google Maps will open with $mode selected. It calculates its own directions. Review the itinerary and its warnings before leaving.',
+        message: ItineraryNavigation.explanation(plan),
         child: Column(
           children: [
             for (final (index, leg) in legs.indexed) ...[
@@ -1614,7 +1612,7 @@ class _HomePageState extends State<HomePage> {
       _selectedChat.travelContext.revision,
     );
     if (plan == null || !_canOfferNavigation(message)) return null;
-    if (plan['travelMode'] == 'wheelchair') {
+    if (ItineraryNavigation.isWheelchairRoute(plan)) {
       return TripCard(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,

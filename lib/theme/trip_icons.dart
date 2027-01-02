@@ -44,7 +44,10 @@ class TripIcons {
   static const IconData clock = IconData(0xe19a, fontFamily: 'Phosphor');
   static const IconData car = IconData(0xe8cc, fontFamily: 'Phosphor');
   static const IconData walk = IconData(0xe73a, fontFamily: 'Phosphor');
-  static const IconData cycle = IconData(0xe0d6, fontFamily: 'Phosphor');
+  static const IconData van = IconData(0xe826, fontFamily: 'Phosphor');
+  static const IconData truck = IconData(0xe4b4, fontFamily: 'Phosphor');
+  static const IconData bus = IconData(0xe106, fontFamily: 'Phosphor');
+  static const IconData motorbike = IconData(0xe80a, fontFamily: 'Phosphor');
   static const IconData wheelchair = IconData(0xe4e8, fontFamily: 'Phosphor');
   static const IconData hourglass = IconData(0xe2b2, fontFamily: 'Phosphor');
   static const IconData flag = IconData(0xe244, fontFamily: 'Phosphor');

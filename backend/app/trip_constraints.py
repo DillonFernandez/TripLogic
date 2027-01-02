@@ -81,7 +81,7 @@ _ROUTE_LIMIT = re.compile(
 )
 _EXPLICIT_ROUTE = re.compile(
     r"\b(?:one[ -]way|from (?:the |our |my )?(?:trip start|starting point|start location|origin|base|hotel)|"
-    r"(?:by |of )(?:driving|walking|cycling|wheelchair travel)|travel (?:time|distance) limit)\b", re.I,
+    r"(?:by |of )(?:(?:a |the |my |our )?(?:driving|walking|car|taxi|tuk[ -]?tuk|van|truck|lorry|bus|motorbike|motorcycle|scooter)|wheelchair travel)|travel (?:time|distance) limit)\b", re.I,
 )
 _DIFFERENT_ORIGIN = re.compile(r"\b(?:from (?:the |my |our )?(?:hotel|base)|round trip|each leg|between stops|per day|daily)\b", re.I)
 _CLEAR_LIMIT = re.compile(r"\b(?:remove|drop|forget|relax|clear) (?:the |my |our )?(travel time|travel distance) (?:cap|limit)\b", re.I)
@@ -388,9 +388,11 @@ class ConstraintCheck:
         return f'{self.requirement.strength.capitalize()} · {self.status}: {self.requirement.wording}. {self.evidence}'
 
 
-# Checks a place against every requirement. Missing data counts as unknown, never as met.
+# Checks a place against every requirement. Missing data counts as unknown, never as met. The basis says
+# what an estimated route rests on.
 def evaluate_constraints(
     items, access: dict | None, seconds: float | None, metres: float | None, *, venue_categories: tuple[str, ...] = (),
+    basis: str = "",
 ) -> list[ConstraintCheck]:
     result = []
     category_subjects = {word.casefold().replace("é", "e") for name in venue_categories for word in _SUBJECT.findall(name)}
@@ -418,6 +420,6 @@ def evaluate_constraints(
                 within_limit = value < item.value if item.exclusive else value <= item.value
                 status = "met" if within_limit else "conflict"
                 amount = f"{value / 60:.0f} min" if is_time else f"{value / 1000:.1f} km"
-                detail = f"The route is about {amount} one way from the start of your trip."
+                detail = f"The route is about {amount} one way from the start of your trip. {basis}".rstrip()
             result.append(ConstraintCheck(item, status, detail))
     return result

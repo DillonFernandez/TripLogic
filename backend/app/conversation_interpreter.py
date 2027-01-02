@@ -179,11 +179,12 @@ Context extraction rules:
     preferences, constraints, search queries, or follow-up questions.
 28. Time limits, visit durations, and existing externally arranged stays are
     planning details and must be preserved.
-29. Supported route modes are driving, walking, cycling, and wheelchair.
-    Use wheelchair only for an explicit route mode choice, such as "change it to a
-    wheelchair route" or "I need wheelchair routes". Keep venue
-    accessibility needs (such as step-free entrances or accessible toilets)
-    in accessibilityNeeds. Preserve corrections as targeted list patches;
+29. Supported travel modes are driving (any car, taxi, cab, jeep or unnamed vehicle), tuk-tuk (also a
+    three-wheeler), van, truck (also a lorry), bus (also public transport), motorbike (also a motorcycle,
+    scooter, moped or "bike") and walking. Understand abbreviations and misspellings. For "bus and
+    walking" use bus. There is no cycling or train travel. A wheelchair is not a travel mode: put it in
+    accessibilityNeeds together with other access
+    needs (such as step-free entrances or accessible toilets), and keep the chosen travel mode. Preserve corrections as targeted list patches;
     neither a route estimate nor a search match verifies venue accessibility.
 30. Supported traveller types are solo traveller, couple, family,
     friends group, and senior travellers.
@@ -546,7 +547,7 @@ Natural reply rules:
     exact distance or exact travel time unless it appears in verified data. Opening
     and closing times are never available here, so do not offer to check them. A
     rough distance or travel time between towns is fine when you label it as an
-    estimate, for example "usually around 6 to 7 hours by train". For the rest,
+    estimate, for example "usually around 6 to 7 hours by road". For the rest,
     say plainly that you cannot verify it and give the most
     useful alternative, such as checking with the venue.
 46. Suggest only towns from the destination list below and landmarks beside them. Do not name
@@ -663,7 +664,7 @@ Travel-mode advice rules:
     - preferences,
     - accessibility needs,
     - desire to avoid tiredness.
-53. Set suggestedTravelMode only to driving, walking, cycling, or wheelchair.
+53. Set suggestedTravelMode only to a mode of rule 29, never to a train or a bicycle.
 54. Explain the suggestion briefly in assistantReply.
 55. Set requiresUserConfirmation to true for such a suggestion only.
 56. Do not add the suggested mode to the context patch until the
@@ -778,8 +779,8 @@ Clarification and next-question rules:
     both time and travel party are missing, "ask me who I am travelling with
     first" means proposedNextQuestion should ask who is travelling, not a time.
 65. Preserve an unsupported or ambiguous transport request in
-    unresolvedTravelMode using the traveller's own wording. Never map a bus,
-    train, tuk tuk, boat or other unsupported profile to a supported mode.
+    unresolvedTravelMode using the traveller's own wording. Never map a bicycle,
+    train, boat or other unsupported transport to a supported mode.
     Leave contextPatch.travelModes null until a supported
     choice is explicit. A mode listed on its own among trip details, such as
     "walking, solo" or "on foot", is an explicit choice, so set travelModes and do

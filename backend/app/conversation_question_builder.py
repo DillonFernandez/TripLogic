@@ -23,6 +23,7 @@ from app.conversation_trip_window import timing_question
 from app.conversation_preference_rules import (
     build_request_preference_question,
 )
+from app.transport import MODE_QUESTION
 
 QUESTION_BY_MISSING_FIELD: dict[str, str] = {
     MISSING_REQUEST_GROUPS: (
@@ -42,7 +43,7 @@ QUESTION_BY_MISSING_FIELD: dict[str, str] = {
     MISSING_DAILY_START_TIME: ("What time would you like to start?"),
     MISSING_DAILY_END_TIME: ("What time must you finish?"),
     MISSING_TRAVELLER_TYPE: ("Who are you travelling with?"),
-    MISSING_TRAVEL_MODE: "Will you be driving, walking, cycling, or using a wheelchair?",
+    MISSING_TRAVEL_MODE: MODE_QUESTION,
 }
 
 
@@ -94,7 +95,7 @@ def is_relevant_question(context: TravelContext, question: str | None) -> bool:
         "dailyEndTime": r"\b(?:time|when).*(?:end|finish|return)\b|\b(?:end|finish|return).*\btime\b",
         "availableTime": r"\b(?:how long|how much time|duration|hours available)\b",
         "travellerType": r"\b(?:who.*(?:with|travell)|solo|couple|family|friends|party)\b",
-        "travelMode": r"\b(?:transport|travel mode|travel method|driv|walk|cycl)\w*\b|\bhow.*(?:travel|get around)\b",
+        "travelMode": r"\b(?:transport|travel mode|travel method|driv|walk|vehicle|bus|motorbike)\w*\b|\bhow.*(?:travel|get around)\b",
         "requestGroups": r"\b(?:what|which).*(?:help|plan|looking for|place types)\b",
         "restaurantPreference": r"\b(?:eat|food|cuisine|diet|dietary|meal|dining)\b",
         "attractionPreference": r"\b(?:kinds? of places|attraction|attractions|nature|history|temples|adventure)\b",

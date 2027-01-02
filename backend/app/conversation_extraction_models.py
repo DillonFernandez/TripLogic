@@ -100,9 +100,12 @@ CollectionPatchOperation = Literal[
 
 class ExtractedTravelMode(str, Enum):
     DRIVING = "driving"
+    TUK_TUK = "tuk-tuk"
+    VAN = "van"
+    TRUCK = "truck"
+    BUS = "bus"
+    MOTORBIKE = "motorbike"
     WALKING = "walking"
-    CYCLING = "cycling"
-    WHEELCHAIR = "wheelchair"
 
 
 class ExtractedLocationSource(str, Enum):

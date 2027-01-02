@@ -20,6 +20,7 @@ from app.openrouteservice import get_route_matrix
 from app.recommendation_models import MAXIMUM_RECOMMENDATION_DAYS
 from app.sri_lanka_boundary import is_near_coast
 from app.supported_destinations import alternatives_for, covering_destination, describe_alternative
+from app.transport import ROUTE_BASIS, route_mode
 
 _DAY_START, _DAY_END = time(9), time(18)
 _SAME_STOP_METERS = 3000
@@ -27,8 +28,11 @@ _TOWN_VISIT_SECONDS = 90 * 60
 _MOST_TRAVEL_SHARE = 0.6
 _MOST_STOPS = 8
 _ROUTE_TIMEOUT_SECONDS = 12
-_FASTEST_KMH = {"driving": 70, "cycling": 20, "walking": 5, "wheelchair": 5}
-_MODE_WORDS = {"driving": "driving", "cycling": "cycling", "walking": "walking", "wheelchair": "wheelchair travel"}
+_FASTEST_KMH = {"driving": 70, "tuk-tuk": 50, "van": 70, "truck": 60, "bus": 50, "motorbike": 70, "walking": 5, "wheelchair": 5}
+_MODE_WORDS = {
+    "driving": "driving", "tuk-tuk": "travel by tuk-tuk", "van": "driving", "truck": "driving", "bus": "travel by bus",
+    "motorbike": "travel by motorbike", "walking": "walking", "wheelchair": "wheelchair travel",
+}
 _SEA_REACH_METERS = 25_000
 _SEA = {
     "beaches": r"beach(?:es)?|seaside", "surfing": r"(?:kite\s?)?surf\w*", "snorkelling": r"snorkel\w*|scuba\w*|coral reefs?",
@@ -170,7 +174,7 @@ def _nearby(context: TravelContext, around: _Stop, visited: list[_Stop], windows
 # Explains a plan with more travel than its days allow and suggests plans that fit, or returns None.
 # The map service is asked only when the plain distances already look demanding.
 async def _travel_problem(context: TravelContext) -> str | None:
-    mode = context.travel_modes[0] if context.travel_modes else None
+    mode = route_mode(context.travel_modes[0], context.accessibility_needs) if context.travel_modes else None
     first, visited, last = _stops(context)
     if mode not in _MODE_WORDS or not visited or len(visited) > _MOST_STOPS or len(visited) == 1 and first is None:
         return None
@@ -196,7 +200,7 @@ async def _travel_problem(context: TravelContext) -> str | None:
     origin = f" from {first.name}" if first and all(first.name != stop.name for stop in visited) else ""
     finish = f", and ending in {last.name}," if last and all(last.name != stop.name for stop in visited) else ""
     if route is None:
-        return (f"This plan may not work. OpenRouteService found no {_MODE_WORDS[mode]} route that connects {names}{origin}. "
+        return (f"This plan may not work. OpenRouteService found no {'road' if mode in ROUTE_BASIS else _MODE_WORDS[mode]} route that connects {names}{origin}. "
                 "You could choose another way to travel or leave out the place that cannot be reached.")
     total, longest = route
     lines = [f"This plan looks unrealistic for {span}. Visiting {names}{origin}{finish} takes about {_hours(total)} of "
@@ -221,10 +225,10 @@ async def _travel_problem(context: TravelContext) -> str | None:
         choices.append(f"Keep {span if days > 1 else 'the same day'} and visit only {_joined(stop.name for stop in kept)}, "
                        f"with about {_hours(part[1])} of {_MODE_WORDS[mode]}." if part[1] >= 450 else
                        f"Keep {span if days > 1 else 'the same day'} and visit only {_joined(stop.name for stop in kept)}.")
-    if mode != "driving":
+    if mode in {"bus", "walking", "wheelchair"} and not context.travel_mode_required:
         by_car = await _travel_times(points, "driving")
         if by_car and _fits(drive := _best_route(by_car, start, towns, end), len(towns), windows):
-            choices.append(f"Drive instead, which takes about {_hours(drive[0])}.")
+            choices.append(f"Go by car instead, which takes about {_hours(drive[0])}.")
     around = stops[part[0][0]] if part is not None else first or visited[0]
     if near := _nearby(context, around, visited, windows, mode):
         choices.append(f"Choose covered places closer to {around.name} instead, such as {_joined(near)}.")

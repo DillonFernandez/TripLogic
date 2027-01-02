@@ -258,6 +258,8 @@ class RecommendationRoute {
   const RecommendationRoute({
     required this.available,
     this.travelMode,
+    this.suggestedMode,
+    this.wheelchairRoute = false,
     this.durationMinutes,
     this.distanceKilometres,
     this.remainingVisitMinutes,
@@ -276,6 +278,9 @@ class RecommendationRoute {
     return RecommendationRoute(
       available: json['available'] == true,
       travelMode: stringValue(json['travelMode']),
+      suggestedMode: stringValue(json['suggestedMode']),
+      wheelchairRoute:
+          json['wheelchairRoute'] == true || json['travelMode'] == 'wheelchair',
       durationMinutes: _doubleValue(json['durationMinutes']),
       distanceKilometres: _doubleValue(json['distanceKilometres']),
       remainingVisitMinutes: _doubleValue(json['remainingVisitMinutes']),
@@ -293,6 +298,21 @@ class RecommendationRoute {
 
   final bool available;
   final String? travelMode;
+
+  /// A better way to make this one journey, such as walking a short distance
+  /// instead of waiting for a bus.
+  final String? suggestedMode;
+  final bool wheelchairRoute;
+
+  /// How the journey is made, such as "by bus", or null when it is unknown.
+  String? get travelLabel => wheelchairRoute
+      ? 'by wheelchair'
+      : switch (suggestedMode ?? travelMode) {
+          null => null,
+          'driving' => 'by car',
+          'walking' => 'walking',
+          final mode => 'by $mode',
+        };
 
   final double? durationMinutes;
   final double? distanceKilometres;

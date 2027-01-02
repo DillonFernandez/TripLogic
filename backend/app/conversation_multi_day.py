@@ -9,7 +9,8 @@ from fastapi import HTTPException
 from app.conversation_itinerary_builder import (
     ItineraryNotFeasible, MAXIMUM_ITINERARY_STOPS, ORDER_CHANGED, _explicit_candidates, _format_duration,
     _accommodation_access, _fixed_base_candidates, _format_time, _prepare_visits,
-    _route_anchor, _route_endpoint, _verify_itinerary_constraints,
+    _route_anchor, _route_endpoint, _verify_itinerary_constraints, over_walking_limit, travel_notices, wet_places,
+    within_walking_limit,
 )
 from app.conversation_itinerary_access import access_notices, access_order_penalty
 from app.conversation_itinerary_stays import Stay, accommodation_plan
@@ -22,8 +23,10 @@ from app.conversation_trip_window import window_problem
 from app.conversation_weather import (
     forecast_coverage, forecast_observation_text, load_confirmed_forecasts, load_weather_early, visit_weather,
 )
-from app.openrouteservice import DRIVING_TIME_NOTICE, MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
+from app.journeys import Journeys, load_journeys
+from app.openrouteservice import MAXIMUM_MATRIX_LOCATIONS, WHEELCHAIR_ROUTE_NOTICE
 from app.sri_lanka_boundary import is_supported_coordinate
+from app.transport import ROUTE_BASIS, TRAVEL_STEPS, WalkRule, route_mode, short_walks
 
 Point = tuple[float, float]
 Venue = tuple[str, float, float]
@@ -98,7 +101,7 @@ def _location(venue: Venue) -> dict:
 
 # Loads the travel times and distances between all places. A failed or incomplete answer keeps the
 # choices and asks what to do next.
-async def _matrices(points, mode):
+async def _matrices(points, mode, rule: WalkRule | None = None) -> Journeys:
     if len(points) > MAXIMUM_MATRIX_LOCATIONS:
         raise ItineraryNotFeasible(
             f"This route has {len(points)} distinct locations. The current route calculation supports "
@@ -106,25 +109,26 @@ async def _matrices(points, mode):
             "All choices are saved. Which stops should I plan in this trip?"
         )
     if len(points) == 1:
-        return [[0]], [[0]]
+        return Journeys([[0]], [[0]])
     try:
-        returned = await get_route_matrix(locations=points, travel_mode=mode)
+        journeys = await load_journeys(points, mode, rule)
     except HTTPException as error:
         label = "Wheelchair route" if mode == "wheelchair" else "Route"
         raise ItineraryNotFeasible(
             f"{label} durations and distances are unavailable. Your selections are unchanged. "
             "Would you like to try again or change a route point?"
         ) from error
-    metrics = returned.get("durationsSeconds"), returned.get("distancesMeters")
-    if not all(isinstance(matrix, list) for matrix in metrics):
+    if not all(isinstance(matrix, list) for matrix in (journeys.durations, journeys.distances)):
         raise ItineraryNotFeasible("The route service did not supply both distances and times. Your selections are unchanged.")
-    return metrics
+    return journeys
 
 
 @dataclass(slots=True)
 class Schedule:
     candidates: list[dict]
-    metrics: tuple[list, list]
+    mode: str
+    # The times, distances and walked legs of each day, because the weather can rule out a walk.
+    travel: dict[date, tuple[list, list, frozenset]]
     indexes: dict[Point, int]
     forecasts: dict | None = None
     keep_order: bool = True
@@ -164,14 +168,16 @@ class Schedule:
         if origin == destination:
             return route
         i, j = self.indexes[origin], self.indexes[destination]
-        duration, distance = (matrix_value(metric, i, j) for metric in self.metrics)
+        *metrics, walks = self.travel[route.finish.date()]
+        duration, distance = (matrix_value(metric, i, j) for metric in metrics)
         if duration is None or distance is None:
             return None
         seconds = scheduled_travel_seconds(duration)
         buffer = leg_buffer_seconds(seconds)
         if route.work_seconds and route.work_seconds + seconds + buffer > REST_AFTER_SECONDS:
             route = self._append(route, "rest", REST_SECONDS)
-        route = self._append(route, "travel", seconds, destination=name, distanceMeters=distance)
+        route = self._append(route, "travel", seconds, destination=name, distanceMeters=distance,
+                             travelMode="walking" if (i, j) in walks else self.mode)
         route = self._append(route, "buffer", buffer)
         return Route(route.finish, route.distance + distance, route.events, route.visits, route.mask, route.work_seconds)
 
@@ -361,17 +367,21 @@ def _day_data(day: Day, route: Route) -> dict:
                                     ("reservedBufferSeconds", "buffer"),
                                     ("accommodationSeconds", "accommodation"), ("stayWaitSeconds", "waiting"),
                                     ("mealWaitSeconds", "mealWait"))}
+    modes = (event["travelMode"] for event in route.events if event["type"] == "travel")
+    points = [_point(day.origin), *(_point(stop) for stop in route.visits), _point(day.end)]
+    leg_modes = [next(modes) if source != target else None for source, target in zip(points, points[1:])]
     return {"date": day.start.date().isoformat(), "startTime": day.start.isoformat(),
             "arrivalTime": route.finish.isoformat(), "endTime": day.deadline.isoformat(),
             "base": _location(day.origin), "endpoint": _location(day.end), "stops": list(route.visits),
             "events": list(route.events), "totalDurationSeconds": sum(totals.values()),
+            **({"legModes": leg_modes} if "walking" in leg_modes else {}),
             "routeDistanceMeters": round(route.distance, 3),
             "overnightBase": day.overnight.data() if day.overnight else None, **totals}
 
 
 # Writes the itinerary as text, with weather and access notes at the end. Neighbouring buffers
 # become one line.
-def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
+def _text(context, days, routes, weather_shift, scheduler, bases, weather_kept_bus) -> str:
     lines = ["Your multi-day itinerary (Sri Lanka local time)"]
     for day, route in zip(days, routes, strict=True):
         lines.extend(("", f"{day.start:%d %b %Y} · {_format_time(day.start)} {day.origin[0]} → "
@@ -387,7 +397,7 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
             label = event.get("name") or {
                 "rest": "Rest", "buffer": "Extra time for delays", "waiting": "Free time before the hotel",
                 "mealWait": "Free time before the meal",
-                "travel": f"Travel to {event.get('destination')}",
+                "travel": f"{TRAVEL_STEPS.get(event.get('travelMode'), 'Travel')} to {event.get('destination')}",
             }.get(kind, kind)
             if meal := event.get("meal"):
                 label = f"{meal.capitalize()} at {label}"
@@ -426,9 +436,16 @@ def _text(days, routes, mode, weather_shift, scheduler, bases) -> str:
             skipped.setdefault(meal, []).append(f"{day.start:%d %b}")
     for meal, dates in skipped.items():
         lines.append(f"No {meal} stop is planned on {', '.join(dates)}. Choose a restaurant if you'd like one added.")
-    if mode == "driving":
-        lines.append(DRIVING_TIME_NOTICE)
-    if mode == "wheelchair":
+    legs = [[event for event in route.events if event["type"] == "travel"] for route in routes]
+    travelled = [
+        ([leg["travelMode"] for leg in day_legs], [day.origin[0], *(leg["destination"] for leg in day_legs)],
+         [leg["distanceMeters"] for leg in day_legs])
+        for day, day_legs in zip(days, legs, strict=True)
+    ]
+    lines.extend(travel_notices(context, travelled, weather_kept_bus))
+    if any(leg["travelMode"] in ROUTE_BASIS for day_legs in legs for leg in day_legs):
+        lines.append("I can't confirm that you'll arrive by your finish times, because the travel times are estimates.")
+    if scheduler.mode == "wheelchair":
         lines.append(WHEELCHAIR_ROUTE_NOTICE)
     if any(day.overnight for day in days):
         lines.append("Accommodation times are for planning. Confirm the actual check-in and checkout times with the hotel.")
@@ -505,11 +522,17 @@ async def build_multi_day_itinerary(
                                 *(_point(place) for day in destinations for place in (day.origin, day.end))]))
     if not all(is_supported_coordinate(*point) for point in points):
         raise ItineraryNotFeasible("I could not verify every route point in Sri Lanka. Which location should I correct?")
-    mode = context.travel_modes[0]
+    mode = route_mode(context.travel_modes[0], context.accessibility_needs)
     load_weather_early(context, points)
-    metrics = await _matrices(points, mode)
+    journeys = await _matrices(points, mode, short_walks(context))
+    wet = await wet_places(context, journeys, points, [(day.start, day.deadline) for day in destinations])
+    metrics = journeys.durations, journeys.distances
+    names = {_point(place): place[0] for day in destinations for place in (day.origin, day.end)}
+    names.update({_point(stop): stop["name"] for stop in candidates})
     custom_notes = _verify_itinerary_constraints(context, [*choices, *_fixed_base_candidates(context)], metrics, points, _point(origin))
-    scheduler = Schedule(candidates, metrics, {point: index for index, point in enumerate(points)})
+    allowed = within_walking_limit(context, journeys, [names[point] for point in points])
+    scheduler = Schedule(candidates, mode, {day: allowed.metrics(places) for day, places in wet.items()},
+                         {point: index for index, point in enumerate(points)})
     routes = None
     ordered = sum(candidate.get("ordered") is not None for candidate in candidates) > 1
     for any_meal, keep_order in ((False, True), (True, True), *(((True, False),) if ordered else ())):
@@ -525,6 +548,8 @@ async def build_multi_day_itinerary(
         if routes is not None:
             break
     if routes is None:
+        if allowed is not journeys:
+            raise ItineraryNotFeasible(f"I could not fit every stop into your days. {over_walking_limit(context)}")
         some_missing = any(
             matrix_value(matrix, i, j) is None
             for matrix in metrics for i in range(len(points)) for j in range(len(points)) if i != j
@@ -552,7 +577,8 @@ async def build_multi_day_itinerary(
     )}
     totals["routeDistanceMeters"] = round(totals["routeDistanceMeters"], 3)
     itinerary = {"date": context.trip_start_date.isoformat(), "endDate": context.trip_end_date.isoformat(),
-                 "timezone": "Asia/Colombo", "travelMode": mode, "days": daily,
+                 "timezone": "Asia/Colombo", "travelMode": context.travel_modes[0], "days": daily,
+                 **({"wheelchairRoute": True} if mode == "wheelchair" else {}),
                  "overnightStays": [stay.data() for stay in stays], "weatherReordered": weather_shift,
                  **({"accommodationAccessibility": base_access} if base_access else {}),
                  **({"constraintNotes": custom_notes} if custom_notes else {}),
@@ -565,7 +591,7 @@ async def build_multi_day_itinerary(
                          **{_point(place): place[0] for day in destinations for place in (day.origin, day.end)},
                      }.items()
                  ], **totals}
-    text = _text(destinations, routes, mode, weather_shift, scheduler, base_access)
+    text = _text(context, destinations, routes, weather_shift, scheduler, base_access, any(wet.values()))
     if not scheduler.keep_order:
         text += f"\n\n{ORDER_CHANGED}"
     if custom_notes:

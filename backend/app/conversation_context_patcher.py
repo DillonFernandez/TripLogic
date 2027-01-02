@@ -25,7 +25,6 @@ from app.conversation_extraction_models import (
     TextListPatch,
     TimeFieldPatch,
     TravelContextPatch,
-    TravelModeListPatch,
     TravellerTypeFieldPatch,
 )
 from app.conversation_models import (
@@ -53,10 +52,11 @@ from app.conversation_party import (
     composition_without_quantities,
 )
 from app.conversation_decisions import (
-    SUPPORTED_MODE_WORDS, is_mode_advice, named_travel_mode, requests_wheelchair_mode, stated_travel_mode, unresolved_mode_request,
+    is_mode_advice, leaves_wheelchair, requests_wheelchair_mode, travel_choice,
 )
 from app.conversation_preference_rules import activity_presets
 from app.conversation_scope import supported_preferences
+from app.transport import clears_walking_limit, mentioned_modes, mode_is_mandatory, uses_wheelchair, walking_limit
 from app.trip_constraints import ConstraintConflict, TripConstraint, update_constraints
 from app.conversation_combined_requests import literal_combined_discovery, literal_duration_and_groups
 from app.venue_accessibility import accessibility_attribute
@@ -255,6 +255,7 @@ _WHEELCHAIR_USER = re.compile(
     r"(?<!not )(?<!n't )(?<!no longer )\b(?:(?:am|is|are|'s|'m|who|father|mother|dad|mum|mom|grand\w+|gran|wife|husband|partner|friend|son|daughter)"
     r"(?: is)? in a|uses? a|using a|needs? a|has a|have a|with a) wheelchair\b(?![- ]accessib)", re.I,
 )
+WHEELCHAIR_NEED = "Wheelchair access"
 _VENUES_TO_AVOID = re.compile(
     r"(?<!don't )(?<!do not )(?<!don’t )\bavoid(?:ing)?\s+((?:any\s+)?(?:places?|venues?|restaurants?|hotels?|spots?|bars?|caf[eé]s?)\s+"
     r"(?:that|which|who|where|with|serving|selling|playing|near|full of)\b[^.,;!?\n]*?)(?=\s+(?:and|but)\s|[.,;!?\n]|$)", re.I)
@@ -493,6 +494,55 @@ def _new_timing_only(patch: TravelContextPatch, current_context: TravelContext) 
     return TravelContextPatch(**fields) if fields else None
 
 
+# Saves the chosen way to travel and whether it is a rule. An unclear choice is kept as a question.
+def _apply_travel_choice(data: dict, text: str, interpretation: ConversationInterpretation, before: TravelContext) -> None:
+    mode, unclear = travel_choice(text, interpretation, before.unresolved_travel_mode)
+    patch = interpretation.context_patch.travel_modes
+    if unclear is not None:
+        data.update(unresolved_travel_mode=unclear, stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
+        return
+    if mode is not None:
+        if data.get("travel_modes") != [mode]:
+            data["travel_mode_required"] = False
+        data.update(travel_modes=[mode], unresolved_travel_mode=None)
+    elif patch is not None and patch.operation is PatchOperation.CLEAR:
+        data.update(travel_modes=[], unresolved_travel_mode=None, travel_mode_required=False)
+    elif before.unresolved_travel_mode is not None and patch is None:
+        data["unresolved_travel_mode"] = None
+    named = mentioned_modes(text)
+    if data.get("travel_modes") and named and not is_mode_advice(text):
+        required = mode_is_mandatory(text)
+        if required is not None:
+            data["travel_mode_required"] = required
+        elif data["travel_modes"] == ["bus"] and "walking" in named:
+            data["travel_mode_required"] = False
+
+
+# Saves a wheelchair as an access need, whatever the way to travel, and how far the traveller wants to walk.
+def _apply_wheelchair_and_walking(data: dict, text: str) -> None:
+    needs = data.get("accessibility_needs") or []
+    if leaves_wheelchair(text):
+        needs = [need for need in needs if not uses_wheelchair([need])]
+    elif (requests_wheelchair_mode(text) and not is_mode_advice(text) or _WHEELCHAIR_USER.search(text)) and not uses_wheelchair(needs):
+        needs = [*needs, WHEELCHAIR_NEED]
+    limit = None if is_mode_advice(text) else walking_limit(text)
+    if limit is not None and limit.metres != 0:
+        needs = [need for need in needs if walking_limit(need) is None]
+    data["accessibility_needs"] = needs
+    if clears_walking_limit(text) or (limit is not None and limit.metres == 0 and uses_wheelchair(needs)):
+        data.update(walking_limit_metres=None, walking_limit_minutes=None)
+    elif limit is not None:
+        data.update(walking_limit_metres=limit.metres, walking_limit_minutes=limit.minutes)
+        if limit.metres == 0 and data.get("travel_modes") == ["walking"]:
+            data.update(travel_modes=[], unresolved_travel_mode=limit.wording)
+
+
+# Removes a walking limit from the text, so it is not read as a limit on every journey too.
+def _without_walking_limit(text: str) -> str:
+    limit = walking_limit(text)
+    return text.replace(limit.wording, " ") if limit is not None and limit.metres != 0 else text
+
+
 # Applies everything the AI understood to a copy of the trip and checks the result. A duration
 # replaces the old dates but keeps the first day and the daily times, and booked hotel nights count
 # until checkout. Ages belong to the group they were given for. Travel mode is asked only when a
@@ -522,7 +572,7 @@ def apply_conversation_interpretation(
         }
         and (interpretation.requires_clarification or interpretation.uncertainties)
     ):
-        unresolved_mode = unresolved_mode_request(traveller_message, interpretation)
+        _, unresolved_mode = travel_choice(traveller_message, interpretation, current_context.unresolved_travel_mode)
         if unresolved_mode is not None:
             context_data.update(unresolved_travel_mode=unresolved_mode,
                 stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None,
@@ -694,39 +744,7 @@ def apply_conversation_interpretation(
             context_data["travel_party_description"] = None
     context_data["traveller_ages"] = ages
 
-    unresolved_mode = unresolved_mode_request(traveller_message, interpretation)
-    clear_mode = named_travel_mode(unresolved_mode) or (
-        stated_travel_mode(traveller_message) if unresolved_mode is None and patch.travel_modes is None else None)
-    if confirmed_question and "do you mean a bicycle" in confirmed_question:
-        context_data.update(travel_modes=["cycling"], unresolved_travel_mode=None)
-    elif clear_mode is not None:
-        context_data.update(travel_modes=[clear_mode], unresolved_travel_mode=None)
-    elif unresolved_mode is not None:
-        context_data["unresolved_travel_mode"] = unresolved_mode
-        context_data.update(stage=TravelContextStage.COLLECTING, is_confirmed=False, confirmation_summary=None)
-    elif (patch.travel_modes is None and not context_data.get("travel_modes")
-            and re.search(r"(?:^|,)\s*(?:walking|on foot|by foot)\s*(?:,|[.!]?$)", traveller_message, re.I)):
-        context_data["travel_modes"] = ["walking"]
-        context_data["unresolved_travel_mode"] = None
-    elif requests_wheelchair_mode(traveller_message) and not is_mode_advice(traveller_message):
-        context_data["travel_modes"] = ["wheelchair"]
-        context_data["unresolved_travel_mode"] = None
-    elif patch.travel_modes is not None and not is_mode_advice(traveller_message) and (
-        current_context.unresolved_travel_mode is None
-        or SUPPORTED_MODE_WORDS.search(traveller_message)
-        or patch.travel_modes.operation is PatchOperation.CLEAR
-    ):
-        if "wheelchair" not in patch.travel_modes.values or re.search(
-            r"\bwheelchair\b(?=.*\b(?:routes?|routing|journeys?|directions|travel(?:ling|ing)?|get around)\b)|"
-            r"\b(?:routes?|routing|journeys?|directions|travel(?:ling|ing)?|get around)\b.*\bwheelchair\b", traveller_message, re.I,
-        ):
-            context_data["travel_modes"] = _apply_enum_list_patch(
-                current_values=context_data.get("travel_modes", []),
-                patch=patch.travel_modes,
-            )
-            context_data["unresolved_travel_mode"] = None
-    elif current_context.unresolved_travel_mode is not None and patch.travel_modes is None:
-        context_data["unresolved_travel_mode"] = None
+    _apply_travel_choice(context_data, traveller_message, interpretation, current_context)
 
     if patch.request_groups is not None:
         group_patch = _separate_explicit_attraction_groups(patch.request_groups, traveller_message)
@@ -840,10 +858,7 @@ def apply_conversation_interpretation(
             patch=patch.accessibility_needs,
         )
 
-    # A traveller in a wheelchair who chose no wheelchair route still needs places they can enter.
-    if (_WHEELCHAIR_USER.search(traveller_message) and context_data.get("travel_modes") != ["wheelchair"]
-            and not context_data.get("accessibility_needs")):
-        context_data["accessibility_needs"] = ["Wheelchair access"]
+    _apply_wheelchair_and_walking(context_data, traveller_message)
 
     if patch.avoidances is not None:
         context_data["avoidances"] = _apply_text_list_patch(
@@ -863,7 +878,8 @@ def apply_conversation_interpretation(
     try:
         custom = update_constraints(
             [] if interpretation.action is ConversationInterpretationAction.START_NEW_TRIP else current_context.custom_constraints,
-            traveller_message, patch.custom_constraint_quotes or [],
+            _without_walking_limit(traveller_message),
+            [quote for quote in patch.custom_constraint_quotes or [] if walking_limit(quote) is None],
             hotel_is_origin=current_context.starting_location is None and base is not None,
         )
     except ConstraintConflict as error:
@@ -881,7 +897,7 @@ def apply_conversation_interpretation(
     context_data["accessibility_needs"] = [
         value for value in context_data.get("accessibility_needs", [])
         if accessibility_attribute(value) not in scoped_attributes | previously_scoped
-        or value in current_context.accessibility_needs
+        or value in current_context.accessibility_needs or (value == WHEELCHAIR_NEED and requests_wheelchair_mode(traveller_message))
     ]
     if custom:
         context_data["custom_constraints"] = [item.model_dump(mode="python") for item in custom]
@@ -898,7 +914,7 @@ def apply_conversation_interpretation(
         )
 
     issues = [*(issue for issue in interpretation.uncertainties if not asks_for_headcount(issue)
-                and not (context_data.get("travel_modes") and re.search(r"\b(?:walking|route mode|travel mode)\b", issue, re.I))),
+                and not (context_data.get("travel_modes") and re.search(r"\b(?:walking|route mode|travel mode|transport)\b", issue, re.I))),
               *timing_issues]
     if party_issue:
         issues.insert(0, party_issue)
@@ -1121,28 +1137,6 @@ def _apply_text_list_patch(
     remove_values = {value.casefold() for value in supported}
 
     return [value for value in values if value.casefold() not in remove_values]
-
-
-# Adds, replaces or removes travel modes.
-def _apply_enum_list_patch(
-    *,
-    current_values: list[str],
-    patch: TravelModeListPatch,
-) -> list[str]:
-    patch_values = [value.value for value in patch.values]
-
-    if patch.operation is PatchOperation.CLEAR:
-        return []
-
-    if patch.operation is PatchOperation.REPLACE:
-        return _unique_strings(patch_values)
-
-    if patch.operation is PatchOperation.ADD:
-        return _unique_strings([*current_values, *patch_values])
-
-    remove_values = {value.casefold() for value in patch_values}
-
-    return [value for value in current_values if value.casefold() not in remove_values]
 
 
 # Adds, replaces or removes searches. "Hiking and good coffee" refines one search and adds another.

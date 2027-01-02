@@ -10,30 +10,24 @@ from app.conversation_extraction_models import (
     ExtractedLocationSource, PatchOperation,
 )
 from app.conversation_models import ConversationDeviceLocation, TravelContext
+from app.transport import mentioned_modes, mode_is_open, named_mode, ordered_modes, stated_modes, unsupported_mode
 
 ANSWERING_INTENTS = frozenset({"requestAdvice", "askTravelQuestion", "socialChat"})
 TRIP_DECISION_QUESTION = "Would you like to modify the current trip or start a new trip?"
-MODE_SUPPORT = "Trip Logic supports driving, walking and cycling, as well as wheelchair routing."
-MODE_QUESTION = (
-    MODE_SUPPORT + " "
-    "Which of these would you like to use? I will not substitute a different mode."
-)
-SUPPORTED_MODE_WORDS = re.compile(r"\b(?:driving|drive|car|taxi|walking|walk|on foot|cycling|cycle|bicycle|bike)\b", re.I)
 _WHEELCHAIR_MODE = re.compile(
     r"^\s*(?:please )?(?:use )?(?:a |my |our )?wheelchair(?: (?:routing|mode|travel))?[.!?\s]*$|"
     r"\b(?:by|(?:travel(?:l?ing)?|go(?:ing)?|get(?:ting)? around) (?:in|by|using))\s+(?:a |my |our |the )?wheelchair\b(?![- ]accessib)|"
     r"\b(?:\d ?[ap]m|today|tomorrow),? in a wheelchair\b(?![- ]accessib)|"
     r"\b(?:use|choose|want|need|prefer|switch to) wheelchair (?:routing|mode|travel)\b|"
-    r"\b(?:using (?:a |my |our )?wheelchair to (?:travel|get around)|"
-    r"(?:or|versus) wheelchair|wheelchair (?:or|versus))\b|"
+    r"\busing (?:a |my |our )?wheelchair to (?:travel|get around)\b|"
     r"\b(?:change|switch|set|make|turn|convert)\b[^.;!?]{0,40}?\b(?:to|into|as) (?:a |the )?wheelchair\b(?![- ](?:accessib|friendly|access))|"
     r"\bwheelchair(?:[- ](?:accessible|friendly))? (?:routes?|routing|directions?)\b|"
     r"\b(?:travel|transport|route) (?:mode|method)(?: (?:to|is|as|should be|will be))?:? (?:a )?wheelchair\b(?![- ](?:accessib|friendly|access))",
     re.I,
 )
-UNSUPPORTED_MODE_WORDS = re.compile(
-    r"\b(?:bus|buses|train|rail|railway|tuk[ -]?tuk|three[ -]wheeler|motorcycle|motorbike|"
-    r"scooter|boat|ferry|plane|airplane|flight|helicopter|public transport|transit)\b", re.I,
+_LEAVES_WHEELCHAIR = re.compile(
+    r"\b(?:no longer|don['’]?t|do not|not|without|instead of|rather than|from)(?: (?:need|use|using|want|in))* (?:an? |the |my |our )?"
+    r"wheelchair\b(?![- ](?:accessib|friendly|access))", re.I,
 )
 
 
@@ -55,59 +49,38 @@ def requests_wheelchair_mode(text: str) -> bool:
     )
 
 
-# Returns the wording that leaves the travel mode unclear or names an unsupported one. "Car" is a
-# clear choice, "not driving" names no other vehicle, and questions about what is possible do not
-# change a mode already given.
-def unresolved_mode_request(text: str, interpretation: ConversationInterpretation) -> str | None:
-    normalized = text.casefold()
-    if is_mode_advice(text):
-        return None
-    unsupported = UNSUPPORTED_MODE_WORDS.search(text)
-    negated = unsupported and re.search(r"\b(?:not|no|don't|do not|instead of|rather than)\s+(?:a |the )?$", text[:unsupported.start()], re.I)
-    mode_statement = re.search(r"\b(?:travel|travelling|traveling|transport|use|take|by|aboard|ride|wheelchair)\b", text, re.I)
-    if unsupported and not negated and (mode_statement or normalized.strip(' .!?') == unsupported[0].casefold()):
-        return text[:300]
-    modes = len(SUPPORTED_MODE_WORDS.findall(text)) + int(requests_wheelchair_mode(text))
-    if modes > 1 and re.search(r"\b(?:or|either|not sure|maybe)\b", text, re.I):
-        return text[:300]
-    if modes and re.search(r"\b(?:maybe|perhaps|not sure|unsure)\b", text, re.I):
-        return text[:300]
-    if re.search(r"\bbike\b", text, re.I) and not re.search(r"\b(?:bicycle|cycling|cycle|pedal|(?:push|mountain) ?bike|bike (?:rides?|riding|tours?|paths?|trails?))\b", text, re.I):
-        return text[:300]
-    named = (interpretation.unresolved_travel_mode or "").strip(" .!?")
-    if not unsupported and (SUPPORTED_MODE_WORDS.fullmatch(named) and modes == 1 and not re.search(r"\bcable car\b", text, re.I) or re.search(r"\b(?:not|no|don't|dont|can't|cant|without)\s+(?:a\s+)?(?:driving|drive|car)\b", text, re.I)):
-        return None
-    if len(text.split()) <= 2 and not unsupported and not modes and interpretation.unresolved_travel_mode and (
-        interpretation.unresolved_travel_mode.casefold() not in normalized
-    ):
-        return None
-    return interpretation.unresolved_travel_mode
+# Tells whether the traveller no longer uses a wheelchair.
+def leaves_wheelchair(text: str) -> bool:
+    return bool(_LEAVES_WHEELCHAIR.search(text))
 
 
-_NAMED_MODES = {
-    "driving": r"(?:car|taxi|driving|drive)", "walking": r"(?:walking|walk|foot)", "cycling": r"(?:cycling|cycle|bicycle)",
-}
-_STATED_MODE = {
-    "driving": r"(?:by|in) (?:(?:my|our|a|own|hired?|rental|private) ){0,2}(?:car|taxi)",
-    "walking": r"(?:on|by) foot", "cycling": r"by bicycle",
-}
-
-
-# Returns the travel mode when the text names exactly one, such as "car" or "by car". The AI sometimes
-# reports such a clear choice as unclear or leaves it out.
-def named_travel_mode(value: str | None) -> str | None:
-    words = re.sub(r"^(?:by|on|in|using) |\b(?:my|our|a|the|own|hired?|rental|private) ", "", (value or "").casefold().strip(" .!?"))
-    return next((mode for mode, pattern in _NAMED_MODES.items() if re.fullmatch(pattern, words)), None)
-
-
-# Returns the only travel mode that a message states in clear words, such as "Kandy on Saturday by car".
-def stated_travel_mode(text: str) -> str | None:
-    if "?" in text or UNSUPPORTED_MODE_WORDS.search(text) or requests_wheelchair_mode(text) or is_mode_advice(text):
-        return None
-    if re.search(r"\b(?:not|no|don't|dont|can't|cant|without|or|maybe|instead of|rather than)\s+(?:(?:by|on|in|a|my) )*(?:car|taxi|foot|bicycle|driv\w*|walk\w*|cycl\w*)\b", text, re.I):
-        return None
-    modes = {mode for mode, pattern in _STATED_MODE.items() if re.search(rf"\b{pattern}\b", text, re.I)}
-    return modes.pop() if len(modes) == 1 and len(SUPPORTED_MODE_WORDS.findall(text)) <= 1 else None
+# Reads the travel choice in a message. Returns the chosen way to travel, or the wording that leaves it
+# unclear or names an unsupported one. Clear words decide before the AI, which may overlook or misread them, but
+# a question such as "how long is it by bus?" chooses nothing.
+def travel_choice(text: str, interpretation: ConversationInterpretation, open_question: str | None) -> tuple[str | None, str | None]:
+    patch = interpretation.context_patch.travel_modes
+    asks = "?" in text
+    if is_mode_advice(text) or (asks and patch is None and re.match(r"\s*(?:how|what|which|is|are|does|do|will)\b", text, re.I)):
+        return None, None
+    if unsupported_mode(text) or mode_is_open(text):
+        return None, text[:300]
+    if not asks and (stated := stated_modes(text)):
+        return stated[0], None
+    if requests_wheelchair_mode(text):
+        return "walking", None
+    if patch is not None and patch.operation not in {PatchOperation.CLEAR, PatchOperation.REMOVE}:
+        modes = ordered_modes(value.value for value in patch.values)
+        if len([mode for mode in modes if mode != "walking"]) > 1:
+            return None, text[:300]
+        if modes and (open_question is None or mentioned_modes(text) or modes[0] in mentioned_modes(open_question)):
+            return modes[0], None
+    unclear = (interpretation.unresolved_travel_mode or "").strip(" .!?")
+    if not unclear or (len(text.split()) <= 2 and unclear.casefold() not in text.casefold()):
+        return None, None
+    if mode := named_mode(unclear):
+        return (mode if mode in mentioned_modes(text) else None), None
+    refused = re.search(r"\b(?:not|no|don't|dont|can't|cant|without)\s+(?:a\s+)?(?:driving|drive|car)\b", text, re.I)
+    return None, None if refused else unclear[:300]
 
 
 # Tells whether the traveller wants a new trip or a change to this one. A short correction such as

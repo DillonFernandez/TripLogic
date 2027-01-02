@@ -18,10 +18,9 @@ def fixed_place_access(
         "location": {"locality": location.locality_name, "country": location.country_code},
         "categories": [{"name": name} for name in location.provider_venue_categories],
     }
-    needs, mode = ((tuple(context.accessibility_needs), context.travel_modes[0])
-                   if specific_needs is None else (specific_needs, None))
+    needs = tuple(context.accessibility_needs) if specific_needs is None else specific_needs
     kinds = ("hotel",) if accommodation else ("attraction", "restaurant", "hotel")
-    assessments = [assess_venue_accessibility(facts, kind, needs, mode, today=today) for kind in kinds]
+    assessments = [assess_venue_accessibility(facts, kind, needs, today=today) for kind in kinds]
     matched = next((item for item in assessments if item and any(attr.sources for attr in item.attributes)), None)
     resolved = matched or assessments[0]
     return resolved.payload() if resolved is not None else None

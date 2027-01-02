@@ -16,6 +16,7 @@ from app.conversation_models import (
 from app.conversation_preference_rules import (
     NO_SPECIFIC_PREFERENCE,
 )
+from app.transport import MODE_LABELS, route_mode, short_walks, walking_limit_text
 
 TRAVELLER_TYPE_LABELS: dict[TravellerType, str] = {
     TravellerType.SOLO_TRAVELLER: "Solo traveller",
@@ -277,8 +278,15 @@ def _trip_detail_lines(
 
     if context.travel_modes:
         lines.append(
-            f"• Travel mode: {_format_values(context.travel_modes)}"
+            f"• Travel mode: {', '.join(MODE_LABELS.get(mode, mode) for mode in context.travel_modes)}"
+            + (" only" if context.travel_mode_required else "")
+            + (" (wheelchair routes)" if route_mode(context.travel_modes[0], context.accessibility_needs) == "wheelchair" else "")
         )
+    if rule := short_walks(context):
+        distance = walking_limit_text(context) or f"Up to {rule.metres / 1000:g} km at a time"
+        lines.append(f"• Short walks: {distance}, when quicker than waiting for a bus")
+    elif limit := walking_limit_text(context):
+        lines.append(f"• Walking limit: {limit}")
 
     if context.preferences:
         lines.append(f"• General preferences: {_format_values(context.preferences)}")

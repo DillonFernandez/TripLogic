@@ -370,13 +370,7 @@ List<(String, String, String)> _metrics(RecommendationRoute? route) {
     if (route.available && metres != null && metres.isFinite && metres >= 0)
       ((metres / 1000).toStringAsFixed(1), ' km', 'One-way distance'),
     if (route.available && seconds != null)
-      (
-        _minutes(seconds),
-        ' min',
-        route.travelMode == null
-            ? 'One-way travel'
-            : 'One-way ${route.travelMode}',
-      ),
+      (_minutes(seconds), ' min', 'One-way ${route.travelLabel ?? 'travel'}'),
     if (visit != null && visit.isFinite && visit > 0)
       (
         '${(visit / 60).round()}',
@@ -447,7 +441,7 @@ String? _wholeJourney(RecommendationRoute? route, TravelRequestKind kind) {
     case 'unknown':
       note('Venue accessibility is unverified.');
     default:
-      if (route?.travelMode == 'wheelchair') {
+      if (route?.wheelchairRoute ?? false) {
         note('Venue accessibility is unverified.');
       }
   }

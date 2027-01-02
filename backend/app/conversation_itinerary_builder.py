@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from itertools import combinations, permutations
 from typing import Any
@@ -30,7 +30,12 @@ from app.conversation_itinerary_timing import (
     visit_duration,
     visit_seconds,
 )
-from app.openrouteservice import DRIVING_TIME_NOTICE, WHEELCHAIR_ROUTE_NOTICE, get_route_matrix
+from app.journeys import Journeys, load_journeys
+from app.openrouteservice import WHEELCHAIR_ROUTE_NOTICE
+from app.transport import (
+    LONG_WALK_METRES, MODE_QUESTION, ROUTE_BASIS, ROUTE_NOTICES, TRAVEL_STEPS, route_mode, short_walks,
+    walking_limit_text,
+)
 from app.venue_accessibility import assess_venue_accessibility
 from app.conversation_weather import (
     forecast_coverage, forecast_observation_text, load_confirmed_forecasts, load_weather_early, visit_weather,
@@ -148,19 +153,23 @@ async def build_conversation_itinerary(
         point = base["latitude"], base["longitude"]
         if point not in locations:
             locations.append(point)
-    travel_mode = context.travel_modes[0]
+    travel_mode = route_mode(context.travel_modes[0], context.accessibility_needs)
     load_weather_early(context, locations[1:len(candidates) + 1])
     try:
-        matrix = await get_route_matrix(locations=locations, travel_mode=travel_mode)
+        journeys = await load_journeys(locations, travel_mode, short_walks(context))
     except HTTPException as error:
         label = "Wheelchair route" if travel_mode == "wheelchair" else "Route"
         raise ItineraryNotFeasible(f"{label} durations and distances are unavailable, so I could not verify a schedule.") from error
-    metrics = matrix.get("durationsSeconds"), matrix.get("distancesMeters")
-    if not all(isinstance(value, list) for value in metrics):
+    if not all(isinstance(value, list) for value in (journeys.durations, journeys.distances)):
         raise ItineraryNotFeasible("Route durations or distances are unavailable, so I could not verify a schedule.")
+    wet = await wet_places(context, journeys, locations, [(start, deadline)])
+    *metrics, walks = journeys.metrics(wet[start.date()])
     custom_notes = _verify_itinerary_constraints(context, [*candidates, *fixed_bases], metrics, locations, locations[0])
+    if walking_limit_text(context) and context.travel_modes[0] == "walking":
+        names = [base_name, *(candidate["name"] for candidate in candidates), *([endpoint[0]] if endpoint_index else [])]
+        *metrics, walks = within_walking_limit(context, journeys, names).metrics()
 
-    schedule_args = (start, base_name, endpoint[0], travel_mode, candidates)
+    schedule_args = (start, base_name, endpoint[0], (travel_mode, walks, endpoint_index), candidates)
     positions = tuple(range(1, len(candidates) + 1))
     options = await asyncio.to_thread(_route_options, schedule_args, positions, metrics, endpoint_index, allowance)
     requested = [option for option in options if keeps_requested_order(option[0].order, candidates)]
@@ -172,6 +181,8 @@ async def build_conversation_itinerary(
         if not any(_route_legs(metrics[0], order, endpoint_index) is not None
                    and _route_legs(metrics[1], order, endpoint_index, rounded=False) is not None
                    for order in permutations(positions)):
+            if travel_mode == "walking" and walking_limit_text(context):
+                raise ItineraryNotFeasible(f"No order of your stops keeps every walk short enough. {over_walking_limit(context)}")
             raise ItineraryNotFeasible("Route durations or distances are unavailable for a complete route through every selected and required stop.")
         raise ItineraryNotFeasible("I could not place every selected and required visit within the same Sri Lankan day. Your choices are unchanged.")
     shortest, route = options[0]
@@ -223,16 +234,22 @@ async def build_conversation_itinerary(
         + (f", {_format_duration(route.wait_seconds)} free time" if route.wait_seconds else "")
         + ")."
     )
+    leg_modes = _leg_modes((travel_mode, walks, endpoint_index), route.order)
     if not overrun:
-        text += f"\nTime remaining before {_format_time(deadline)}: {_format_duration(allowance - total)}."
+        estimated = not ROUTE_BASIS.keys().isdisjoint(leg_modes)
+        text += (f"\n{'Estimated time' if estimated else 'Time'} remaining before {_format_time(deadline)}: "
+                 f"{_format_duration(allowance - total)}.")
+        if estimated:
+            text += f"\nI can't confirm that you'll be back by {_format_time(deadline)}, because the travel times are estimates."
     text += f"\nRoute distance: {route.distance / 1000:.1f} km."
     for stop, seconds in zip(route.order, visits, strict=True):
         if notice := shortened_notice(candidates[stop - 1]["name"], seconds, candidates[stop - 1]["visit"]):
             text += f"\n{notice}"
     if skipped := missing_meals(start, finish, {stop.get("meal") for stop in stops}):
         text += f"\nNo {' or '.join(skipped)} stop is planned. Choose a restaurant if you'd like one added."
-    if travel_mode == "driving":
-        text += f"\n{DRIVING_TIME_NOTICE}"
+    leg_names = [base_name, *(stop["name"] for stop in stops), endpoint[0]]
+    for notice in travel_notices(context, [(leg_modes, leg_names, route.distances)], bool(wet[start.date()])):
+        text += f"\n{notice}"
     for notice in access_notices([*stops, *base_access]):
         text += f"\n{notice}"
     if order_changed:
@@ -261,7 +278,9 @@ async def build_conversation_itinerary(
         "date": context.trip_start_date.isoformat(),
         "startTime": context.daily_start_time,
         "endTime": context.daily_end_time,
-        "travelMode": travel_mode,
+        "travelMode": context.travel_modes[0],
+        **({"wheelchairRoute": True} if travel_mode == "wheelchair" else {}),
+        **({"legModes": leg_modes} if walks else {}),
         "base": {"name": base_name, "latitude": base_latitude, "longitude": base_longitude},
         "endpoint": {"name": endpoint[0], "latitude": endpoint[1], "longitude": endpoint[2]},
         "stops": stops,
@@ -295,6 +314,69 @@ async def build_conversation_itinerary(
         )
         raise SelectedRouteOverrun(total, allowance, suggestions, text, itinerary)
     return text, itinerary
+
+
+# Finds the places where bad weather is likely on each day, so the traveller is not sent there on foot. The
+# forecast is only needed when a walk could replace a bus.
+async def wet_places(context, journeys: Journeys, points, days) -> dict:
+    wet = {start.date(): frozenset() for start, _ in days}
+    if journeys.walks:
+        used = sorted({index for pair in journeys.walks for index in pair})
+        forecasts = await load_confirmed_forecasts(context, [points[index] for index in used])
+        for start, finish in days:
+            wet[start.date()] = frozenset(
+                index for index in used if visit_weather(forecasts.get(points[index], {}), start, finish)["status"] == "high")
+    return wet
+
+
+# Leaves out the walks of a walking trip that are longer than the traveller wants, so no plan uses them. A place
+# that no allowed walk reaches is named at once.
+def within_walking_limit(context, journeys: Journeys, names) -> Journeys:
+    limit = walking_limit_text(context)
+    if context.travel_modes[0] != "walking" or limit is None:
+        return journeys
+    metres, minutes = context.walking_limit_metres, context.walking_limit_minutes
+    size = range(len(names))
+    seconds, distances = ([[matrix_value(matrix, i, j) for j in size] for i in size] for matrix in (journeys.durations, journeys.distances))
+    for i in size:
+        for j in size:
+            if seconds[i][j] is None or distances[i][j] is None or (
+                    distances[i][j] > metres if metres is not None else seconds[i][j] > minutes * 60):
+                seconds[i][j] = distances[i][j] = None
+    for index, name in enumerate(names[1:], 1):
+        if all(seconds[other][index] is None for other in size if other != index):
+            raise ItineraryNotFeasible(f"{name} can't be reached within your walking limit. {over_walking_limit(context)}")
+    return replace(journeys, durations=seconds, distances=distances)
+
+
+# Explains that the walking limit rules out a plan and what the traveller can do.
+def over_walking_limit(context) -> str:
+    limit = walking_limit_text(context)
+    return (f"I kept to your limit ({limit[0].lower()}{limit[1:]}) and your choices are saved. You could change the limit, "
+            f"remove a stop or travel another way. {MODE_QUESTION}")
+
+
+# Explains what the travel times rest on, where walking replaces a bus and which walks are long.
+def travel_notices(context, routes, weather_kept_bus: bool) -> list[str]:
+    mode = context.travel_modes[0]
+    notices = [ROUTE_NOTICES[mode]] if mode in ROUTE_NOTICES else []
+    legs = [(leg_mode, source, target, metres) for modes, names, distances in routes
+            for leg_mode, source, target, metres in zip(modes, names[:-1], names[1:], distances, strict=True) if metres > 0]
+    if mode == "bus":
+        walked = sum(leg_mode == "walking" for leg_mode, *_ in legs)
+        if walked and walked == len(legs):
+            notices[:] = ["All the stops are close together, so you can walk and need no bus. Ask for \"bus only\" if you'd rather not walk."]
+        elif walked:
+            notices.append("I suggest walking between the stops that are close together, because it's quicker than waiting for a bus. "
+                           "Ask for \"bus only\" if you'd rather not walk.")
+        if weather_kept_bus:
+            notices.append("I kept the bus for some short distances, because bad weather is likely there.")
+        if context.accessibility_needs:
+            notices.append("I can't confirm that the buses or their stops suit your accessibility needs, so ask the operator first.")
+    if mode == "walking" and not context.travel_mode_required:
+        notices += [f"{source} to {target} is {metres / 1000:.1f} km on foot. Tell me if you'd rather go by bus or vehicle."
+                    for _, source, target, metres in legs if metres >= LONG_WALK_METRES]
+    return notices
 
 
 ORDER_CHANGED = "The stops on the way did not fit in the order you gave, so I changed their order."
@@ -451,7 +533,8 @@ def _verify_itinerary_constraints(context, candidates, metrics, coordinates, ori
             tuple(matrix_value(metric, first, target) for metric in metrics) if target is not None else (None, None)
         )
         for check in evaluate_constraints(matched, candidate.get("constraintAccess"), seconds, metres,
-                                          venue_categories=tuple(candidate.get("categories", []))):
+                                          venue_categories=tuple(candidate.get("categories", [])),
+                                          basis=ROUTE_BASIS.get(context.travel_modes[0], "")):
             if check.requirement.strength == "required" and check.status != "met":
                 problem = ("does not meet" if check.status == "conflict" else "cannot be verified against")
                 raise ItineraryNotFeasible(
@@ -507,13 +590,13 @@ def _explicit_candidates(
                     or not is_supported_coordinate(place.get("latitude"), place.get("longitude"))):
                 raise ItineraryNotFeasible("A selected stop could not be verified against the saved results. Please select it again from the current cards.")
             access = assess_venue_accessibility(
-                place, group.kind.value, tuple(context.accessibility_needs), context.travel_modes[0],
+                place, group.kind.value, tuple(context.accessibility_needs),
                 today=sri_lanka_now().date(),
             )
             declared = constraint_access_needs(matching_constraints(
                 context.custom_constraints, group.kind.value, (group.query, *group.preferences),
             ))
-            constraint_access = (assess_venue_accessibility(place, group.kind.value, declared, None, today=sri_lanka_now().date())
+            constraint_access = (assess_venue_accessibility(place, group.kind.value, declared, today=sri_lanka_now().date())
                                  if declared else None)
             candidates.setdefault(identity, {
                 "id": identity, "name": place["name"], "latitude": place["latitude"],
@@ -686,10 +769,16 @@ def _meal_slot(candidate, used, arrival, seconds):
     return min(slots) if slots else None
 
 
+# Returns how each leg of a route is travelled, which is on foot for the walked ones.
+def _leg_modes(travel: tuple, order: tuple[int, ...]) -> list[str]:
+    mode, walks, endpoint = travel
+    return ["walking" if pair in walks else mode for pair in zip((0, *order), (*order, endpoint), strict=True)]
+
+
 # Writes the timeline for one order of stops with rests and meals. If a restaurant comes first, the
 # traveller leaves later instead of waiting there. A plan that runs past midnight is refused.
 def _build_schedule(
-    start, origin, endpoint, mode, candidates, order, visits, legs, distances, *, meals=False, rest=False,
+    start, origin, endpoint, travel, candidates, order, visits, legs, distances, *, meals=False, rest=False,
 ):
     cursor = start
     worked = resting = waiting = missed = 0
@@ -697,6 +786,7 @@ def _build_schedule(
     lines = [f"Your itinerary for {start.strftime('%d %b %Y')}", f"{_format_time(start)} Start at {origin}"]
     stops = []
     buffers = [leg_buffer_seconds(seconds) for seconds in legs]
+    modes = _leg_modes(travel, order)
     for position, (seconds, buffer) in enumerate(zip(legs, buffers, strict=True)):
         index = order[position] - 1 if position < len(order) else None
         candidate = candidates[index] if index is not None else None
@@ -716,7 +806,7 @@ def _build_schedule(
         departure = cursor
         travel_end = cursor + timedelta(seconds=seconds)
         arrival = travel_end + timedelta(seconds=buffer)
-        lines.append(f"{_format_time(cursor)} to {_format_time(travel_end)} {_travel_label(mode)} to {destination}")
+        lines.append(f"{_format_time(cursor)} to {_format_time(travel_end)} {TRAVEL_STEPS[modes[position]]} to {destination}")
         slack = buffer + (STOP_BUFFER_SECONDS if candidate else 0)
         lines.append(f"{_format_time(travel_end)} to {_format_time(travel_end + timedelta(seconds=slack))} "
                      f"Extra time for delays ({_format_duration(slack)})")
@@ -794,18 +884,3 @@ def _format_time(
     value: datetime,
 ) -> str:
     return value.strftime("%H:%M:%S" if value.second else "%H:%M")
-
-
-# Returns the word for travelling in this mode. The app recognises travel steps by these words.
-def _travel_label(
-    travel_mode: str,
-) -> str:
-    return {
-        "driving": "Drive",
-        "walking": "Walk",
-        "cycling": "Cycle",
-        "wheelchair": "Travel by wheelchair",
-    }.get(
-        travel_mode,
-        "Travel",
-    )

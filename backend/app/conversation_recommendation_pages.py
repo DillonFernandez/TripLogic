@@ -7,6 +7,8 @@ import json
 import re
 from typing import Any
 
+from pydantic.alias_generators import to_camel
+
 from app.conversation_models import MAXIMUM_REQUESTED_RECOMMENDATIONS, TravelContext
 from app.conversation_legacy_fields import RETIRED_COUNT_KEYS, strip_retired_card_data
 from app.traveller_preferences import _normalize
@@ -118,12 +120,17 @@ def restore_page_context(paging: dict, context: TravelContext, saved_context: di
     facts = _context_facts(context)
     for key in RETIRED_COUNT_KEYS & saved_context.keys():
         facts["traveller_count"] = saved_context[key]
+    if {"cycling", "wheelchair"} & set(saved_context.get("travelModes", saved_context.get("travel_modes")) or ()):
+        for key in ("travel_modes", "accessibility_needs", "unresolved_travel_mode"):
+            facts[key] = saved_context.get(to_camel(key), saved_context.get(key, facts[key]))
     facts["travel_party_description"] = saved_context.get("travelPartyDescription", saved_context.get("travel_party_description"))
     if _digest(facts) != old_key:
         return None
     migrated = {**paging, "contextKey": current_key}
     if migrated.get("alternativeEvidenceKey") == old_key:
         migrated["alternativeEvidenceKey"] = current_key
+    if "cycling" in facts["travel_modes"]:
+        migrated.setdefault("searchedModes", facts["travel_modes"])
     return strip_retired_card_data(migrated)
 
 

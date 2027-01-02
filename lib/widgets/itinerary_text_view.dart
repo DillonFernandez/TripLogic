@@ -18,7 +18,7 @@ class ItineraryStep {
   final String label;
 
   static final RegExp _travel = RegExp(
-    r'^(Drive|Walk|Cycle|Travel by wheelchair|Travel) to ',
+    r'^(Drive|Tuk-tuk|Bus|Ride|Walk|Cycle|Travel by wheelchair|Travel) to ',
   );
   static final RegExp _placeOnly = RegExp(
     r'^(?:(?:Breakfast|Lunch|Dinner) at |Planned [a-z -]+ at )',
@@ -47,8 +47,12 @@ class ItineraryStep {
     _StepKind.travel =>
       label.startsWith('Walk')
           ? TripIcons.walk
+          : label.startsWith('Bus')
+          ? TripIcons.bus
+          : label.startsWith('Ride')
+          ? TripIcons.motorbike
           : label.startsWith('Cycle')
-          ? TripIcons.cycle
+          ? TripIcons.route
           : label.startsWith('Travel by wheelchair')
           ? TripIcons.wheelchair
           : TripIcons.car,
@@ -823,7 +827,7 @@ class ItineraryNotes extends StatelessWidget {
     if (text.startsWith('route distance')) return TripIcons.route;
     if (text.startsWith('planned time') ||
         text.startsWith('total ') ||
-        text.startsWith('time remaining') ||
+        text.contains('time remaining') ||
         text.contains(' scheduled')) {
       return TripIcons.timer;
     }
@@ -842,6 +846,9 @@ class ItineraryNotes extends StatelessWidget {
     if (text.contains('weather') || text.contains('forecast')) {
       return TripIcons.rain;
     }
+    if (text.contains('motorbike')) return TripIcons.motorbike;
+    if (RegExp(r'\bbus(es)?\b').hasMatch(text)) return TripIcons.bus;
+    if (text.contains('on foot')) return TripIcons.walk;
     if (text.contains('traffic')) return TripIcons.car;
     return TripIcons.info;
   }

@@ -13,6 +13,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from app.transport import WalkRule, route_mode
 from app.trip_constraints import TripConstraint
 
 
@@ -31,9 +32,12 @@ RecommendationType = Literal[
 
 TravelMode = Literal[
     "driving",
+    "tuk-tuk",
+    "van",
+    "truck",
+    "bus",
+    "motorbike",
     "walking",
-    "cycling",
-    "wheelchair",
 ]
 
 TravelPartner = Literal[
@@ -236,6 +240,7 @@ class PlaceFilter(BaseModel):
 
 class RecommendationRequest(BaseModel):
     _accessibility_needs: tuple[str, ...] = PrivateAttr(default=())
+    _walk_rule: WalkRule | None = PrivateAttr(default=None)
     _custom_constraints: tuple[TripConstraint, ...] = PrivateAttr(default=())
     _usual_preferences: dict[str, str] = PrivateAttr(default_factory=dict)
     _usual_choices: dict[str, tuple[int, int]] = PrivateAttr(default_factory=dict)
@@ -611,6 +616,20 @@ class RecommendationRequest(BaseModel):
     # Adds the interests from the chat.
     def attach_place_preferences(self, preferences: list[str]) -> None:
         self._place_preferences = tuple(preferences)
+
+    # Adds how far the traveller may walk instead of taking a bus.
+    def attach_walk_rule(self, rule: WalkRule | None) -> None:
+        self._walk_rule = rule
+
+    # Returns how far the traveller may walk instead of taking a bus.
+    @property
+    def walk_rule(self) -> WalkRule | None:
+        return self._walk_rule
+
+    # Returns the route profile, which is the wheelchair one for a wheelchair user on foot.
+    @property
+    def route_mode(self) -> str | None:
+        return None if self.travel_mode is None else route_mode(self.travel_mode, self._accessibility_needs)
 
     # Adds who is travelling and their ages.
     def attach_party_context(self, description: str | None, ages: list[int]) -> None:

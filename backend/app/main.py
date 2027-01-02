@@ -38,6 +38,7 @@ from app.recommendation_engine import (
 )
 from app.recommendation_models import (
     RecommendationRequest,
+    TravelMode,
 )
 from app.request_size import RequestSizeLimit
 from app.weather import router as weather_router
@@ -155,11 +156,14 @@ class RouteMatrixRequest(BaseModel):
         description=("Locations used to calculate the route matrix."),
     )
 
-    travel_mode: str = Field(
+    travel_mode: TravelMode = Field(
         alias="travelMode",
-        min_length=1,
-        max_length=30,
-        description="Driving, walking, cycling, or wheelchair.",
+        description="Driving (car), tuk-tuk, van, truck, bus, motorbike or walking.",
+    )
+
+    wheelchair: bool = Field(
+        default=False,
+        description="Uses wheelchair routes for a traveller on foot.",
     )
 
     model_config = ConfigDict(
@@ -338,7 +342,7 @@ async def calculate_route_matrix(
 
     return await get_route_matrix(
         locations=locations,
-        travel_mode=request.travel_mode,
+        travel_mode="wheelchair" if request.wheelchair and request.travel_mode == "walking" else request.travel_mode,
     )
 
 

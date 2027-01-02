@@ -149,12 +149,13 @@ from app.conversation_question_builder import (
 )
 from app.conversation_titles import start_chat_title
 from app.conversation_trip_window import TIMING_FIELDS, sri_lanka_now, window_problem
+from app.transport import SPOKEN_MODES, mode_question, route_mode, travel_signature
 from app.trip_constraints import constraint_problem, literal_constraint_turn
 from app.conversation_alternatives import AlternativeRequest, alternative_request, offer_alternatives
 from app.conversation_scope import SCOPE_NOTICE, supported_planning_text
 from app.conversation_time_parser import QUANTITY_PATTERN, parse_duration_seconds
 from app.conversation_decisions import (
-    ANSWERING_INTENTS, MODE_QUESTION, TRIP_DECISION_QUESTION, trip_decision, validate_requested_action,
+    ANSWERING_INTENTS, TRIP_DECISION_QUESTION, trip_decision, validate_requested_action,
 )
 from app.conversation_store import (
     ConversationInProgress,
@@ -210,6 +211,7 @@ def resume_saved_chat_edit(
 def _route_pool_facts(context: TravelContext) -> str:
     return context_key(context.model_copy(update={
         **dict.fromkeys(TIMING_FIELDS), "requires_complete_itinerary": False, "fixed_places": [], "travel_modes": [],
+        "travel_mode_required": False, "walking_limit_metres": None, "walking_limit_minutes": None,
         "custom_constraints": [], "accessibility_needs": [],
     }))
 
@@ -527,15 +529,6 @@ def _same_trip_for_itinerary(before: TravelContext, after: TravelContext) -> boo
             == {key: value for key, value in second.items() if key not in ignored})
 
 
-# Explains which travel modes are supported. "Bike" may mean a bicycle, so that is asked first.
-def _unsupported_mode_question(mode: str) -> str:
-    return (
-        "I can plan driving, walking, cycling or wheelchair routes, but not motorbike ones. By bike, do you mean a bicycle?"
-        if re.search(r"\bbike\b", mode, re.I)
-        else f"That travel method is unsupported or unclear. {MODE_QUESTION}"
-    )
-
-
 # Tells whether the traveller has seen a summary that still matches the trip.
 def _has_current_confirmation_summary(context: TravelContext) -> bool:
     return (
@@ -552,14 +545,15 @@ def _pages_for_context(pages: dict, before: TravelContext, after: TravelContext)
     revised.setdefault("alternativeEvidenceKey", pages["contextKey"])
     if constraint_ranking_key(before) != constraint_ranking_key(after):
         revised.setdefault("constraintRankingKey", constraint_ranking_key(before))
-    if before.travel_modes != after.travel_modes:
-        revised.setdefault("searchedModes", list(before.travel_modes))
+    if travel_signature(before) != travel_signature(after):
+        revised.setdefault("searchedModes", travel_signature(before))
     return revised
 
 
-# Tells whether the saved cards were found for another travel mode than the trip has now.
+# Tells whether the saved cards were found for another way to travel than the trip has now.
 def _searched_for_other_mode(pages: dict, context: TravelContext) -> bool:
-    return pages.get("searchedModes", context.travel_modes) != context.travel_modes
+    signature = travel_signature(context)
+    return pages.get("searchedModes", signature) != signature
 
 
 # Prepares the summary and waits for the traveller to confirm it.
@@ -1324,7 +1318,7 @@ async def _process_conversation_turn(
         if (state.context.is_confirmed and _has_current_confirmation_summary(state.context)
                 and (patched_context.uncertainties or patched_context.unresolved_travel_mode)
                 and _settled_facts(patched_context) == _settled_facts(state.context)):
-            held_question = (_unsupported_mode_question(patched_context.unresolved_travel_mode)
+            held_question = (mode_question(patched_context.unresolved_travel_mode)
                              if patched_context.unresolved_travel_mode else patched_context.uncertainties[0])
             patched_context = state.context
             patch_needs_clarification = True
@@ -1867,7 +1861,7 @@ async def _process_conversation_turn(
                 place["name"] for group in updated_context.request_groups
                 for place in earlier_pages.get("selectedResults", {}).get(group.id, {}).values()))):
             mode = updated_context.travel_modes[0] if updated_context.travel_modes else None
-            searched_for = f" for {'wheelchair travel' if mode == 'wheelchair' else mode}" if mode else ""
+            searched_for = f" for travel {SPOKEN_MODES[route_mode(mode, updated_context.accessibility_needs)]}" if mode else ""
             offer = ("Would you like me to build an itinerary with these places?" if updated_context.requires_complete_itinerary
                      else "Ask me to build the itinerary when you're ready.")
             itinerary_notice = f"I searched again{searched_for} and kept your choices: {', '.join(kept)}. {offer}"
@@ -2044,7 +2038,7 @@ async def _process_conversation_turn(
         next_action = ConversationNextAction.ASK_QUESTION
 
     elif updated_context.unresolved_travel_mode is not None:
-        assistant_text = _unsupported_mode_question(updated_context.unresolved_travel_mode)
+        assistant_text = mode_question(updated_context.unresolved_travel_mode)
         message_type = ConversationMessageType.TEXT
         next_action = ConversationNextAction.ASK_QUESTION
 

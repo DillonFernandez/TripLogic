@@ -21,7 +21,7 @@ from pydantic.alias_generators import to_camel
 from app.conversation_scope import obsolete_scope_key, supported_planning_text, supported_preferences
 from app.sri_lanka_boundary import is_supported_coordinate
 from app.conversation_party import MAXIMUM_RECORDED_AGES
-from app.conversation_legacy_fields import normalize_legacy_party, strip_retired_card_data
+from app.conversation_legacy_fields import normalize_legacy_party, normalize_legacy_travel, strip_retired_card_data
 from app.trip_constraints import TripConstraint
 
 Identifier = Annotated[
@@ -422,6 +422,13 @@ class TravelContext(CamelModel):
         if self.destination_image is None:
             result.pop("destination_image", None)
             result.pop("destinationImage", None)
+        if not self.travel_mode_required:
+            result.pop("travel_mode_required", None)
+            result.pop("travelModeRequired", None)
+        for key in ("walking_limit_metres", "walking_limit_minutes"):
+            if getattr(self, key) is None:
+                result.pop(key, None)
+                result.pop(to_camel(key), None)
         return result
 
     # Ignores retired limits, so older chats load without being rewritten. If that changes
@@ -436,7 +443,7 @@ class TravelContext(CamelModel):
         if not isinstance(data, dict):
             return data
 
-        cleaned = {key: value for key, value in data.items() if not obsolete_scope_key(key)}
+        cleaned = normalize_legacy_travel({key: value for key, value in data.items() if not obsolete_scope_key(key)})
         for field in ("preferences", "accessibility_needs", "avoidances", "uncertainties", "missing_fields"):
             for key in {field, to_camel(field)}:
                 values = cleaned.get(key)
@@ -510,6 +517,9 @@ class TravelContext(CamelModel):
     )
 
     unresolved_travel_mode: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
+    travel_mode_required: bool = False
+    walking_limit_metres: int | None = Field(default=None, ge=0, le=100_000)
+    walking_limit_minutes: int | None = Field(default=None, ge=1, le=1440)
     awaiting_trip_decision: bool = False
     use_usual_preferences: bool | None = None
     destination_image: Annotated[str, StringConstraints(pattern=r"^[a-z_]{2,40}$")] | None = None

@@ -30,6 +30,8 @@ from app.conversation_itinerary_timing import (
 )
 from app.weather import WMO_CODES, forecast_conditions, get_weather_forecast, searching_places
 from app.venue_accessibility import ACCESS_ORDER, AccessibilityAssessment, assess_venue_accessibility
+from app.journeys import Journeys, load_journeys
+from app.transport import ROUTE_BASIS, SPOKEN_MODES
 from app.trip_constraints import constraint_access_needs, evaluate_constraints
 from app.group_suitability import group_points, group_type_match
 from app.recommendation_warnings import has_conflict, suitability_warnings
@@ -722,7 +724,7 @@ def _route_score(
     *,
     route: dict[str, Any],
 ) -> float:
-    if route.get("travelMode") == "wheelchair" and route.get("available") is not True:
+    if route.get("wheelchairRoute") and route.get("available") is not True:
         return 0.0
     if route.get("timeFeasible") is False and route.get("plannedVisitSeconds") is not None:
         return 0.0
@@ -859,13 +861,6 @@ def _minutes_text(minutes: float) -> str:
     return f"about {rounded} minute{'' if rounded == 1 else 's'}"
 
 
-# Returns the wording for a travel mode.
-def _travel_mode_label(
-    travel_mode: str,
-) -> str:
-    return "car" if travel_mode == "driving" else travel_mode
-
-
 # Explains why a place is recommended and names everything that could not be checked.
 def _build_explanation(
     *,
@@ -883,7 +878,7 @@ def _build_explanation(
 
     if accessibility is not None:
         explanation_parts.append(accessibility.explanation())
-    if request.travel_mode == "wheelchair":
+    if request.route_mode == "wheelchair":
         if route.get("available") is not True:
             explanation_parts.append("A wheelchair route estimate is unavailable for this journey.")
         elif accessibility is not None and accessibility.status != "unknown":
@@ -898,12 +893,14 @@ def _build_explanation(
 
     if route.get("available") is True and duration_seconds is not None and _nonnegative_finite(duration_seconds):
         duration_minutes = duration_seconds / 60
+        walked = route.get("suggestedMode") == "walking"
+        travelling = SPOKEN_MODES["walking" if walked else request.route_mode]
 
         if request.recommendation_type == "hotel":
             explanation_parts.append(
                 (
                     f"The trip takes {_minutes_text(duration_minutes)} "
-                    f"one way by {_travel_mode_label(request.travel_mode)}."
+                    f"one way {travelling}."
                 )
             )
         elif route.get("endpointName"):
@@ -915,8 +912,12 @@ def _build_explanation(
             explanation_parts.append(
                 "The round trip takes "
                 f"{_minutes_text(duration_minutes)} "
-                f"by {_travel_mode_label(request.travel_mode)}."
+                f"{travelling}."
             )
+        if walked:
+            explanation_parts.append("That is quicker than waiting for a bus.")
+        elif basis := ROUTE_BASIS.get(request.travel_mode):
+            explanation_parts.append(basis)
 
     remaining_visit_minutes = _number_or_none(route.get("remainingVisitMinutes"))
 
@@ -929,7 +930,8 @@ def _build_explanation(
             duration_label = "your" if route["visitDurationSource"] == "traveller" else "an estimated"
             explanation_parts.append(
                 f"With {duration_label} {visit:g}-minute visit and extra time for delays, "
-                + ("this stop fits the supplied time allowance." if feasible else "this stop exceeds the supplied time allowance.")
+                + (f"this stop {'should fit' if request.travel_mode in ROUTE_BASIS else 'fits'} the supplied time allowance." if feasible
+                   else "this stop exceeds the supplied time allowance.")
             )
     elif (
         request.recommendation_type
@@ -1265,12 +1267,15 @@ async def _load_route_information(
         return
 
     route_origin = request.route_origin
+    on_wheels = request.route_mode == "wheelchair"
+    wheelchair = {"wheelchairRoute": True} if on_wheels else {}
 
     if route_origin is None or request.travel_mode is None:
         for candidate in candidates:
             candidate["route"] = {
                 "available": False,
                 "travelMode": request.travel_mode,
+                **wheelchair,
                 "outboundDurationSeconds": None,
                 "returnDurationSeconds": None,
                 "roundTripDurationSeconds": None,
@@ -1304,11 +1309,12 @@ async def _load_route_information(
 
         if (
             not is_number(latitude) or not is_number(longitude)
-            or (request.travel_mode == "wheelchair" and not is_supported_coordinate(latitude, longitude))
+            or (on_wheels and not is_supported_coordinate(latitude, longitude))
         ):
             candidate["route"] = {
                 "available": False,
                 "travelMode": request.travel_mode,
+                **wheelchair,
                 "outboundDurationSeconds": None,
                 "returnDurationSeconds": None,
                 "roundTripDurationSeconds": None,
@@ -1352,20 +1358,17 @@ async def _load_route_information(
         route_locations.append((endpoint.latitude, endpoint.longitude))
 
     try:
-        matrix = await get_route_matrix(
-            locations=route_locations,
-            travel_mode=request.travel_mode,
-        )
+        journeys = await load_journeys(route_locations, request.route_mode, request.walk_rule)
     except HTTPException as error:
-        matrix = None
-        if (request.travel_mode == "wheelchair" and len(routable_candidates) > 4
+        journeys = None
+        if (on_wheels and len(routable_candidates) > 4
                 and any(item.kind in {"travelTimeLimit", "travelDistanceLimit"} for item in request.custom_constraints)
                 and isinstance(error, RouteSearchTooLargeError)):
-            matrix = await _wheelchair_constraint_legs(route_locations, routable_candidates, final_index)
-    if matrix is None:
+            journeys = await _wheelchair_constraint_legs(route_locations, routable_candidates, final_index)
+    if journeys is None:
         for candidate in candidates:
             fallback_distance = (
-                None if request.travel_mode == "wheelchair"
+                None if on_wheels
                 else _number_or_none(candidate.get("distanceMeters"))
             )
 
@@ -1382,6 +1385,7 @@ async def _load_route_information(
             candidate["route"] = {
                 "available": False,
                 "travelMode": request.travel_mode,
+                **wheelchair,
                 "outboundDurationSeconds": None,
                 "returnDurationSeconds": None,
                 "roundTripDurationSeconds": None,
@@ -1399,17 +1403,20 @@ async def _load_route_information(
 
         return
 
-    raw_durations = matrix.get("durationsSeconds")
-    raw_distances = matrix.get("distancesMeters")
-
-    durations = raw_durations if isinstance(raw_durations, list) else []
-    distances = raw_distances if isinstance(raw_distances, list) else []
+    durations = journeys.durations if isinstance(journeys.durations, list) else []
+    distances = journeys.distances if isinstance(journeys.distances, list) else []
 
     for candidate, matrix_index in routable_candidates:
+        there, back = (0, matrix_index), (matrix_index, final_index)
+        walked = there in journeys.walks and (request.recommendation_type == "hotel" or back in journeys.walks)
         outbound_duration = matrix_value(durations, 0, matrix_index)
         return_duration = matrix_value(durations, matrix_index, final_index)
         outbound_distance = matrix_value(distances, 0, matrix_index)
         return_distance = matrix_value(distances, matrix_index, final_index)
+
+        if walked:
+            outbound_duration, outbound_distance = journeys.walks[there]
+            return_duration, return_distance = journeys.walks.get(back, (return_duration, return_distance))
 
         round_trip_duration = (
             outbound_duration + return_duration
@@ -1463,6 +1470,8 @@ async def _load_route_information(
             "directedEstimateSource": "OpenRouteService",
             "originName": route_origin.display_name,
             "travelMode": request.travel_mode,
+            **wheelchair,
+            **({"suggestedMode": "walking"} if walked else {}),
             "outboundDurationSeconds": outbound_duration,
             "returnDurationSeconds": return_duration,
             "roundTripDurationSeconds": round_trip_duration if final_index == 0 else None,
@@ -1492,7 +1501,7 @@ async def _load_route_information(
 
 # Loads wheelchair journeys in groups of four, because the provider allows only small searches. A
 # failed group leaves its places without a route.
-async def _wheelchair_constraint_legs(locations, candidates, endpoint: int) -> dict:
+async def _wheelchair_constraint_legs(locations, candidates, endpoint: int) -> Journeys:
     results = {metric: [[None] * len(locations) for _ in locations]
                for metric in ("durationsSeconds", "distancesMeters")}
     candidate_indexes = [index for _, index in candidates]
@@ -1513,7 +1522,7 @@ async def _wheelchair_constraint_legs(locations, candidates, endpoint: int) -> d
             for local_index, index in enumerate(indexes[1:local_end] if endpoint else indexes[1:], 1):
                 target[0][index] = matrix_value(values, 0, local_index)
                 target[index][endpoint] = matrix_value(values, local_index, local_end)
-    return results
+    return Journeys(results["durationsSeconds"], results["distancesMeters"])
 
 
 # Works out whether the visit fits the traveller's time with both journeys and extra
@@ -1657,7 +1666,7 @@ def _score_candidates(
         preference_evidence = evaluate_preferences(request, candidate)
         preference_score = min(len(preference_evidence.matched), 3) * 2
         accessibility = assess_venue_accessibility(
-            candidate, request.recommendation_type, request.accessibility_needs, request.travel_mode, today=today,
+            candidate, request.recommendation_type, request.accessibility_needs, today=today,
         )
         if accessibility is not None:
             candidate["venueAccessibility"] = accessibility.payload()
@@ -1672,12 +1681,13 @@ def _score_candidates(
         checks = []
         if request.custom_constraints:
             declared = constraint_access_needs(request.custom_constraints)
-            custom_access = (assess_venue_accessibility(candidate, request.recommendation_type, declared, None, today=today)
+            custom_access = (assess_venue_accessibility(candidate, request.recommendation_type, declared, today=today)
                              if declared else None)
             verified = route.get("directedEstimateSource") == "OpenRouteService" and route.get("travelMode") == request.travel_mode
             checks = evaluate_constraints(request.custom_constraints, custom_access.payload() if custom_access else None,
                                           route.get("outboundDurationSeconds") if verified else None,
                                           route.get("outboundDistanceMeters") if verified else None,
+                                          basis="" if route.get("suggestedMode") else ROUTE_BASIS.get(request.travel_mode, ""),
                                           venue_categories=tuple(category["name"] for category in candidate.get("categories", [])
                                                                  if isinstance(category, dict) and isinstance(category.get("name"), str)))
             candidate["constraintEvidence"] = [
